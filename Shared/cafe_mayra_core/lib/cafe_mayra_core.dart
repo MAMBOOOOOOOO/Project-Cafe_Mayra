@@ -1,0 +1,26 @@
+library cafe_mayra_core;
+
+export 'firebase_options.dart';
+export 'src/models/app_user.dart';
+export 'src/models/cafe_settings.dart';
+export 'src/models/customer_display_state.dart';
+export 'src/models/enums.dart';
+export 'src/models/inventory_item.dart';
+export 'src/models/menu_item.dart';
+export 'src/models/order_model.dart';
+export 'src/models/promo_model.dart';
+export 'src/models/shift_model.dart';
+export 'src/services/auth_service.dart';
+export 'src/services/customer_display_repository.dart';
+export 'src/services/debug_reset_service.dart';
+export 'src/services/inventory_repository.dart';
+export 'src/services/menu_repository.dart';
+export 'src/services/order_repository.dart';
+export 'src/services/promo_repository.dart';
+export 'src/services/settings_repository.dart';
+export 'src/services/shift_repository.dart';
+export 'src/utils/formatters.dart';
+export 'src/utils/order_calculator.dart';
+export 'src/utils/smooth_scroll_behavior.dart';
+export 'src/widgets/catalog_category_chip.dart';
+export 'src/widgets/user_profile_avatar.dart';

@@ -1,0 +1,18 @@
+# Firebase & local cache
+.firebase/
+*.log
+
+# Flutter / Dart build & tool artifacts
+**/.dart_tool/
+**/build/
+**/.flutter-plugins-dependencies
+**/.pub-cache/
+**/.pub/
+**/coverage/
+
+# IDE & OS files
+**/.idea/
+*.iml
+*.swp
+.DS_Store
+Thumbs.db

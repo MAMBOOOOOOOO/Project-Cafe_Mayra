@@ -1,0 +1,146 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRole() {
+      return hasUserDoc() ? userDoc().data.role : '';
+    }
+
+    function isStaffActive() {
+      return hasUserDoc() && userDoc().data.get('is_active', true) == true;
+    }
+
+    function isAdmin() {
+      return isStaffActive() && userRole() == 'admin';
+    }
+
+    function isManager() {
+      return isStaffActive() && (userRole() == 'manager' || userRole() == 'admin');
+    }
+
+    function isBarista() {
+      return isStaffActive() && (userRole() == 'barista' || isManager());
+    }
+
+    function isStaff() {
+      return isStaffActive() && userRole() in ['barista', 'manager', 'admin'];
+    }
+
+    // Users collection: RBAC & profile protection
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isStaff());
+
+      // Self-registration is strictly limited to customer role;
+      // Admin can create any user role, or bootstrap first admin if no role elevation conflict.
+      allow create: if isSignedIn() && (
+        (request.auth.uid == uid && request.resource.data.role == 'customer') ||
+        isAdmin()
+      );
+
+      // Users can update their own display name without changing role/is_active;
+      // Admin can manage any user account.
+      allow update: if isSignedIn() && (
+        isAdmin() ||
+        (request.auth.uid == uid &&
+          request.resource.data.role == resource.data.role &&
+          request.resource.data.get('is_active', true) == resource.data.get('is_active', true))
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // Menus collection: public read for catalog, Manager/Admin write
+    match /menus/{menuId} {
+      allow read: if true;
+      allow create, update, delete: if isManager();
+    }
+
+    // Orders collection: real-time sync between Customer Android & Web POS/Barista
+    match /orders/{orderId} {
+      allow read: if isStaff() || (isSignedIn() && resource.data.customer_id == request.auth.uid);
+
+      allow create: if isSignedIn() && (
+        isBarista() ||
+        (
+          request.resource.data.customer_id == request.auth.uid &&
+          request.resource.data.tipe_order == 'app_android' &&
+          request.resource.data.status_bayar != 'void'
+        )
+      );
+
+      allow update: if isSignedIn() && (
+        isManager() ||
+        (
+          isBarista() &&
+          (
+            request.resource.data.status_bayar != 'void' ||
+            (
+              request.resource.data.void_authorized_by != null &&
+              request.resource.data.void_reason != null
+            )
+          )
+        )
+      );
+
+      // Debug reset & cleanup allowed for authenticated active staff; void remains standard flow.
+      allow delete: if isStaff();
+    }
+
+    // Inventory collection: staff read, Manager/Admin CRUD, Barista/POS can decrement stock on checkout
+    match /inventory/{itemId} {
+      allow read: if isStaff();
+      allow create, delete: if isManager();
+      allow update: if isBarista() || isManager();
+    }
+
+    // Stock mutation logs (opname, restock, sales deduction, void restore)
+    match /stock_logs/{logId} {
+      allow read: if isStaff();
+      allow create: if isStaff();
+      allow delete: if isStaff();
+    }
+
+    // Cashier shifts collection (operated by Barista/POS & Manager/Admin)
+    match /shifts/{shiftId} {
+      allow read: if isBarista();
+      allow create, update: if isBarista();
+      allow delete: if isStaff();
+    }
+
+    // Cafe settings: public read (tax/payment options/receipt profile), Admin write
+    match /settings/{docId} {
+      allow read: if true;
+      allow write: if isAdmin() || isManager();
+    }
+
+    // Promos collection: public read for Customer & POS, Manager/Admin write
+    match /promos/{promoId} {
+      allow read: if true;
+      allow create, update, delete: if isManager();
+    }
+
+    // Customer-facing POS display state: public read, Barista/Manager/Admin write
+    match /pos_display/{docId} {
+      allow read: if true;
+      allow write: if isBarista();
+    }
+
+    // Daily sequential transaction counters (TRX-ddMM-yyyy-NNN)
+    match /order_counters/{dateKey} {
+      allow read, create, update: if isSignedIn();
+      allow delete: if isStaff();
+    }
+  }
+}

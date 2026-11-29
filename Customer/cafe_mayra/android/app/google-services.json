@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "623961276374",
+    "project_id": "db-cafe-mayra",
+    "storage_bucket": "db-cafe-mayra.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:623961276374:android:9d5358a0cc88a6172c6e77",
+        "android_client_info": {
+          "package_name": "com.example.cafe_mayra"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBtC3mR7rZIYvKhYIALiKMYeVL61aLv1MU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

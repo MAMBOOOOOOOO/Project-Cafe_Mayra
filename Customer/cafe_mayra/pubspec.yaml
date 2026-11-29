@@ -1,0 +1,29 @@
+name: cafe_mayra
+description: "Aplikasi Customer Android Cafe Mayra"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  cafe_mayra_core:
+    path: ../../Shared/cafe_mayra_core
+  firebase_core: ^5.2.0
+  firebase_auth: any
+  cloud_firestore: any
+  intl: any
+  qr_flutter: any
+  pdf: any
+  printing: any
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

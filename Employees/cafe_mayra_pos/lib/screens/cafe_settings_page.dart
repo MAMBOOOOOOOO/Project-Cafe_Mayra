@@ -1,0 +1,1405 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:cafe_mayra_core/cafe_mayra_core.dart';
+import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import '../services/image_picker_helper.dart';
+import '../services/settings_backup_service.dart';
+import '../services/thermal_printer_service.dart';
+import '../theme/pos_theme.dart';
+import '../widgets/unsaved_settings_bar.dart';
+
+class CafeSettingsPage extends StatefulWidget {
+  const CafeSettingsPage({
+    super.key,
+    required this.settings,
+    this.settingsRepo,
+    this.orders = const [],
+    this.menus = const [],
+    this.inventory = const [],
+    this.promos = const [],
+    this.shifts = const [],
+    this.onSaveSettings,
+    this.onOpenReports,
+    this.onOpenDebugReset,
+  });
+
+  final CafeSettings settings;
+  final SettingsRepository? settingsRepo;
+  final List<OrderModel> orders;
+  final List<MenuItemModel> menus;
+  final List<InventoryItem> inventory;
+  final List<PromoModel> promos;
+  final List<ShiftModel> shifts;
+  final Future<void> Function(CafeSettings updated)? onSaveSettings;
+  final VoidCallback? onOpenReports;
+  final VoidCallback? onOpenDebugReset;
+
+  @override
+  State<CafeSettingsPage> createState() => _CafeSettingsPageState();
+}
+
+class _BankAccountControllers {
+  _BankAccountControllers(TransferBankAccount account)
+      : bank = TextEditingController(text: account.bankName),
+        number = TextEditingController(text: account.accountNumber),
+        holder = TextEditingController(text: account.accountHolder);
+
+  final TextEditingController bank;
+  final TextEditingController number;
+  final TextEditingController holder;
+
+  TransferBankAccount toModel() => TransferBankAccount(
+        bankName: bank.text.trim(),
+        accountNumber: number.text.trim(),
+        accountHolder: holder.text.trim(),
+      );
+
+  void dispose() {
+    bank.dispose();
+    number.dispose();
+    holder.dispose();
+  }
+}
+
+class _CafeSettingsPageState extends State<CafeSettingsPage> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _sloganCtrl;
+  late final TextEditingController _addressCtrl;
+  late final TextEditingController _headerCtrl;
+  late final TextEditingController _footerCtrl;
+  late final TextEditingController _taxCtrl;
+  late final TextEditingController _serviceCtrl;
+  late final TextEditingController _qrisIdCtrl;
+
+  final List<_BankAccountControllers> _bankCtrls = [];
+
+  late CafeSettings _baseline;
+  late String _printMode;
+  late String _selectedPrinterName;
+  late int _paperMm;
+  late bool _printLogo;
+  late bool _autoPrintReceipt;
+  late bool _tunai;
+  late bool _qris;
+  late bool _debit;
+  late bool _kredit;
+  late String _qrisImageBase64;
+
+  Uint8List? _cachedQrisBytes;
+  String _cachedQrisSource = '';
+  bool _saving = false;
+  bool _testingPrint = false;
+
+  void _onChanged() => setState(() {});
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController()..addListener(_onChanged);
+    _phoneCtrl = TextEditingController()..addListener(_onChanged);
+    _sloganCtrl = TextEditingController()..addListener(_onChanged);
+    _addressCtrl = TextEditingController()..addListener(_onChanged);
+    _headerCtrl = TextEditingController()..addListener(_onChanged);
+    _footerCtrl = TextEditingController()..addListener(_onChanged);
+    _taxCtrl = TextEditingController()..addListener(_onChanged);
+    _serviceCtrl = TextEditingController()..addListener(_onChanged);
+    _qrisIdCtrl = TextEditingController()..addListener(_onChanged);
+    _syncFromWidget(widget.settings);
+  }
+
+  @override
+  void didUpdateWidget(covariant CafeSettingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.settings != widget.settings && !_saving) {
+      _syncFromWidget(widget.settings);
+    }
+  }
+
+  void _clearBankControllers() {
+    for (final c in _bankCtrls) {
+      c.dispose();
+    }
+    _bankCtrls.clear();
+  }
+
+  void _setBankControllers(List<TransferBankAccount> accounts) {
+    _clearBankControllers();
+    final source = accounts.isEmpty
+        ? const [
+            TransferBankAccount(
+              bankName: 'BCA',
+              accountNumber: '000-000-000',
+              accountHolder: 'Cafe Mayra',
+            ),
+          ]
+        : accounts.take(3).toList();
+    for (final acc in source) {
+      final ctrl = _BankAccountControllers(acc);
+      ctrl.bank.addListener(_onChanged);
+      ctrl.number.addListener(_onChanged);
+      ctrl.holder.addListener(_onChanged);
+      _bankCtrls.add(ctrl);
+    }
+  }
+
+  void _syncFromWidget(CafeSettings s) {
+    _baseline = s;
+    _nameCtrl.text = s.namaKafe;
+    _phoneCtrl.text = s.telepon;
+    _sloganCtrl.text = s.slogan;
+    _addressCtrl.text = s.alamat;
+    _headerCtrl.text = s.headerStruk;
+    _footerCtrl.text = s.footerStruk;
+    _taxCtrl.text = s.pajakPersen.toString();
+    _serviceCtrl.text = s.servicePersen.toString();
+    _qrisIdCtrl.text = s.qrisMerchantId;
+    _printMode = s.printMode;
+    _selectedPrinterName = s.selectedPrinterName;
+    _paperMm = s.paperSizeMm;
+    _printLogo = s.printLogo;
+    _autoPrintReceipt = s.autoPrintReceipt;
+    _tunai = s.tunaiEnabled;
+    _qris = s.qrisEnabled;
+    _debit = s.debitEnabled;
+    _kredit = s.kreditEnabled;
+    _qrisImageBase64 = s.qrisImageBase64;
+    _setBankControllers(s.transferAccounts);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _sloganCtrl.dispose();
+    _addressCtrl.dispose();
+    _headerCtrl.dispose();
+    _footerCtrl.dispose();
+    _taxCtrl.dispose();
+    _serviceCtrl.dispose();
+    _qrisIdCtrl.dispose();
+    _clearBankControllers();
+    super.dispose();
+  }
+
+  List<TransferBankAccount> get _currentAccounts => _bankCtrls
+      .map((c) => c.toModel())
+      .where(
+        (a) =>
+            a.bankName.isNotEmpty ||
+            a.accountNumber.isNotEmpty ||
+            a.accountHolder.isNotEmpty,
+      )
+      .toList();
+
+  CafeSettings get _draftSettings => _baseline.copyWith(
+        namaKafe: _nameCtrl.text.trim(),
+        slogan: _sloganCtrl.text.trim(),
+        alamat: _addressCtrl.text.trim(),
+        telepon: _phoneCtrl.text.trim(),
+        headerStruk: _headerCtrl.text.trim(),
+        footerStruk: _footerCtrl.text.trim(),
+        pajakPersen: double.tryParse(_taxCtrl.text.trim()) ?? 0,
+        servicePersen: double.tryParse(_serviceCtrl.text.trim()) ?? 0,
+        printMode: _printMode,
+        selectedPrinterName: _selectedPrinterName,
+        paperSizeMm: _paperMm,
+        printLogo: _printLogo,
+        autoPrintReceipt: _autoPrintReceipt,
+        tunaiEnabled: _tunai,
+        qrisEnabled: _qris,
+        debitEnabled: _debit,
+        kreditEnabled: _kredit,
+        qrisMerchantId: _qrisIdCtrl.text.trim(),
+        qrisImageBase64: _qrisImageBase64,
+        transferAccounts: _currentAccounts,
+      );
+
+  bool _listEquals<T>(List<T> a, List<T> b) {
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  bool get _hasChanges {
+    final b = _baseline;
+    final d = _draftSettings;
+    return d.namaKafe != b.namaKafe.trim() ||
+        d.slogan != b.slogan.trim() ||
+        d.alamat != b.alamat.trim() ||
+        d.telepon != b.telepon.trim() ||
+        d.headerStruk != b.headerStruk.trim() ||
+        d.footerStruk != b.footerStruk.trim() ||
+        d.pajakPersen != b.pajakPersen ||
+        d.servicePersen != b.servicePersen ||
+        d.printMode != b.printMode ||
+        d.selectedPrinterName != b.selectedPrinterName ||
+        d.paperSizeMm != b.paperSizeMm ||
+        d.printLogo != b.printLogo ||
+        d.autoPrintReceipt != b.autoPrintReceipt ||
+        d.tunaiEnabled != b.tunaiEnabled ||
+        d.qrisEnabled != b.qrisEnabled ||
+        d.debitEnabled != b.debitEnabled ||
+        d.kreditEnabled != b.kreditEnabled ||
+        d.qrisMerchantId != b.qrisMerchantId.trim() ||
+        d.qrisImageBase64 != b.qrisImageBase64 ||
+        !_listEquals(d.transferAccounts, b.transferAccounts);
+  }
+
+  Uint8List? _decodedQrisBytes() {
+    if (_qrisImageBase64.isEmpty) {
+      _cachedQrisSource = '';
+      _cachedQrisBytes = null;
+      return null;
+    }
+    if (_cachedQrisSource == _qrisImageBase64 && _cachedQrisBytes != null) {
+      return _cachedQrisBytes;
+    }
+    try {
+      final bytes = base64Decode(_qrisImageBase64);
+      _cachedQrisSource = _qrisImageBase64;
+      _cachedQrisBytes = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _save({String message = 'Pengaturan Cafe Mayra disimpan.'}) async {
+    setState(() => _saving = true);
+    try {
+      final updated = _draftSettings;
+      if (widget.onSaveSettings != null) {
+        await widget.onSaveSettings!(updated);
+      } else if (widget.settingsRepo != null) {
+        await widget.settingsRepo!.saveSettings(updated);
+      }
+      if (!mounted) return;
+      setState(() => _baseline = updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PosColors.sage,
+          content: Text(message),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _handleTestPrint() async {
+    setState(() => _testingPrint = true);
+    try {
+      await ThermalPrinterService.printTestReceipt(_draftSettings);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PosColors.danger,
+          content: Text('Gagal membuka preview tes print: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _testingPrint = false);
+    }
+  }
+
+  Future<void> _openPrinterDialog() async {
+    final ctrl = TextEditingController(text: _selectedPrinterName);
+    final presets = [
+      'POS-58 Thermal USB',
+      'RPP02N Bluetooth Printer',
+      'Epson TM-T82X (80mm)',
+      'Print Dialog Browser / PDF',
+    ];
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pilih Printer Nota'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _printMode == 'bluetooth'
+                        ? 'Pastikan printer Bluetooth aktif & sudah di-pair di perangkat, lalu pilih atau ketik nama printer:'
+                        : 'Masukkan nama printer default atau pilih preset untuk referensi kasir:',
+                    style: const TextStyle(
+                        fontSize: 12.5, color: PosColors.mutedText),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: ctrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama Printer',
+                      hintText: 'Contoh: RPP02N Bluetooth Printer',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: presets
+                        .map(
+                          (p) => ActionChip(
+                            label:
+                                Text(p, style: const TextStyle(fontSize: 12)),
+                            onPressed: () => ctrl.text = p,
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Simpan Printer'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (selected != null && mounted) {
+      setState(() => _selectedPrinterName = selected);
+    }
+  }
+
+  Future<void> _pickQrisImage() async {
+    final encoded = await pickImageAsBase64(maxDimension: 680);
+    if (!mounted) return;
+    if (encoded == null || encoded.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Tidak ada gambar yang dipilih (atau upload tidak didukung di platform ini).'),
+        ),
+      );
+      return;
+    }
+    setState(() => _qrisImageBase64 = encoded);
+    await _save(message: 'Foto QRIS toko diperbarui.');
+  }
+
+  Future<void> _downloadBackup() async {
+    final filename = SettingsBackupService.downloadBackupJson(
+      settings: _draftSettings,
+      orders: widget.orders,
+      menus: widget.menus,
+      inventory: widget.inventory,
+      promos: widget.promos,
+      shifts: widget.shifts,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: PosColors.sage,
+        content: Text('Backup data diunduh ($filename).'),
+      ),
+    );
+  }
+
+  void _addBankAccount() {
+    if (_bankCtrls.length >= 3) return;
+    setState(() {
+      final ctrl = _BankAccountControllers(
+        const TransferBankAccount(
+          bankName: '',
+          accountNumber: '',
+          accountHolder: '',
+        ),
+      );
+      ctrl.bank.addListener(_onChanged);
+      ctrl.number.addListener(_onChanged);
+      ctrl.holder.addListener(_onChanged);
+      _bankCtrls.add(ctrl);
+    });
+  }
+
+  void _removeBankAccount(int index) {
+    if (_bankCtrls.length <= 1) {
+      _bankCtrls[index].bank.clear();
+      _bankCtrls[index].number.clear();
+      _bankCtrls[index].holder.clear();
+      setState(() {});
+      return;
+    }
+    setState(() {
+      final removed = _bankCtrls.removeAt(index);
+      removed.dispose();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dirty = _hasChanges;
+
+    return Stack(
+      children: [
+        Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1040),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(20, 20, 20, dirty ? 96 : 28),
+              children: [
+                const Text(
+                  'PENGATURAN',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.5,
+                    color: PosColors.espresso,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _buildReportsCard(),
+                const SizedBox(height: 14),
+                _buildStoreProfileCard(),
+                const SizedBox(height: 14),
+                _buildPrinterCard(),
+                const SizedBox(height: 14),
+                _buildDemoDataCard(),
+                const SizedBox(height: 14),
+                _buildPaymentMethodsCard(),
+              ],
+            ),
+          ),
+        ),
+        UnsavedSettingsBar(
+          visible: dirty,
+          saving: _saving,
+          onSave: () => _save(),
+          onReset: () => setState(() => _syncFromWidget(_baseline)),
+        ),
+      ],
+    );
+  }
+
+  Widget _sectionCard({
+    required Widget child,
+    EdgeInsetsGeometry padding = const EdgeInsets.all(20),
+  }) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(padding: padding, child: child),
+    );
+  }
+
+  Widget _fieldLabel(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.9,
+          color: PosColors.mutedText,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReportsCard() {
+    return CustomPaint(
+      painter: _DashedRoundedBorderPainter(
+        color: PosColors.sage.withValues(alpha: 0.45),
+        radius: 14,
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                const Text(
+                  'Laporan Keuangan & HPP',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: PosColors.espresso,
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: PosColors.sage.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Text(
+                    'TERINTEGRASI',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.6,
+                      color: PosColors.sage,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Pemasukan, HPP bahan baku, laba-rugi harian/bulanan, dan performa produk. Setiap transaksi kasir otomatis masuk ke laporan.',
+              style: TextStyle(fontSize: 12.5, color: PosColors.mutedText),
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: widget.onOpenReports,
+              style: FilledButton.styleFrom(
+                backgroundColor: PosColors.sage,
+                foregroundColor: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              icon: const Icon(Icons.bar_chart_rounded, size: 18),
+              label: const Text('Buka Laporan Keuangan'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStoreProfileCard() {
+    return _sectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Profil toko',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: PosColors.espresso,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Dipakai di header, nota cetak/PDF, dan pesan WhatsApp.',
+            style: TextStyle(fontSize: 12.5, color: PosColors.mutedText),
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, c) {
+              final twoCol = c.maxWidth >= 560;
+              final nameField = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _fieldLabel('NAMA TOKO'),
+                  TextField(
+                    controller: _nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama Kafe',
+                      floatingLabelBehavior: FloatingLabelBehavior.never,
+                    ),
+                  ),
+                ],
+              );
+              final phoneField = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _fieldLabel('WHATSAPP / TELEPON'),
+                  TextField(
+                    controller: _phoneCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nomor Telepon',
+                      floatingLabelBehavior: FloatingLabelBehavior.never,
+                      hintText: '0812-0000-0000',
+                    ),
+                  ),
+                ],
+              );
+              if (twoCol) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: nameField),
+                    const SizedBox(width: 12),
+                    Expanded(child: phoneField),
+                  ],
+                );
+              }
+              return Column(
+                children: [
+                  nameField,
+                  const SizedBox(height: 12),
+                  phoneField,
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('SLOGAN'),
+          TextField(
+            controller: _sloganCtrl,
+            decoration: const InputDecoration(
+              hintText: 'Ngopi santai, cerita panjang',
+            ),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('ALAMAT'),
+          TextField(
+            controller: _addressCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Alamat Kafe',
+              floatingLabelBehavior: FloatingLabelBehavior.never,
+            ),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('HEADER NOTA'),
+          TextField(
+            controller: _headerCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Header Struk',
+              floatingLabelBehavior: FloatingLabelBehavior.never,
+            ),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('FOOTER NOTA'),
+          TextField(
+            controller: _footerCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(
+              labelText: 'Footer Struk',
+              floatingLabelBehavior: FloatingLabelBehavior.never,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _fieldLabel('PAJAK (%)'),
+                    TextField(
+                      controller: _taxCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Pajak (%)',
+                        floatingLabelBehavior: FloatingLabelBehavior.never,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _fieldLabel('BIAYA LAYANAN (%)'),
+                    TextField(
+                      controller: _serviceCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Biaya Layanan (%)',
+                        floatingLabelBehavior: FloatingLabelBehavior.never,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPrinterCard() {
+    final isBluetooth = _printMode == 'bluetooth';
+    return _sectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Printer nota',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: PosColors.espresso,
+            ),
+          ),
+          const SizedBox(height: 12),
+          _fieldLabel('CARA CETAK'),
+          Row(
+            children: [
+              Expanded(
+                child: _printModeOption(
+                  label: 'Bluetooth',
+                  selected: isBluetooth,
+                  onTap: () => setState(() => _printMode = 'bluetooth'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _printModeOption(
+                  label: 'Jendela print',
+                  selected: !isBluetooth,
+                  onTap: () => setState(() => _printMode = 'window'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            isBluetooth
+                ? 'Nyalakan printer Bluetooth, lalu tekan Pilih printer. Dipakai untuk printer Bluetooth thermal yang terdaftar di perangkat.'
+                : 'Menggunakan dialog print sistem / browser saat mencetak nota dan tiket dapur PDF.',
+            style: const TextStyle(fontSize: 12, color: PosColors.mutedText),
+          ),
+          if (_selectedPrinterName.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Printer terpilih: $_selectedPrinterName',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: PosColors.sage,
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 16,
+            runSpacing: 10,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Kertas',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: PosColors.espresso,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: 132,
+                    child: DropdownButtonFormField<int>(
+                      initialValue: _paperMm,
+                      isDense: true,
+                      decoration: const InputDecoration(
+                        contentPadding: EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 58, child: Text('58 mm')),
+                        DropdownMenuItem(value: 80, child: Text('80 mm')),
+                      ],
+                      onChanged: (v) => setState(() => _paperMm = v ?? 58),
+                    ),
+                  ),
+                ],
+              ),
+              InkWell(
+                onTap: () => setState(() => _printLogo = !_printLogo),
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Checkbox(
+                        value: _printLogo,
+                        activeColor: PosColors.caramel,
+                        onChanged: (v) =>
+                            setState(() => _printLogo = v ?? true),
+                      ),
+                      const Text(
+                        'Logo',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              InkWell(
+                onTap: () =>
+                    setState(() => _autoPrintReceipt = !_autoPrintReceipt),
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Checkbox(
+                        value: _autoPrintReceipt,
+                        activeColor: PosColors.caramel,
+                        onChanged: (v) =>
+                            setState(() => _autoPrintReceipt = v ?? true),
+                      ),
+                      const Flexible(
+                        child: Text(
+                          'Cetak otomatis setelah transaksi',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _testingPrint ? null : _handleTestPrint,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: PosColors.caramel,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(44),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: const Icon(Icons.print_outlined, size: 18),
+                  label: Text(_testingPrint ? 'Membuat...' : 'Tes print'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _openPrinterDialog,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(44),
+                  ),
+                  child: const Text('Pilih printer'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _printModeOption({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+        decoration: BoxDecoration(
+          color: selected
+              ? PosColors.sage.withValues(alpha: 0.08)
+              : Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: selected ? PosColors.sage : PosColors.border,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: PosColors.espresso,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDemoDataCard() {
+    return _sectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Data demo',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: PosColors.espresso,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Kembalikan data contoh (transaksi, antrean & stok) ke kondisi awal atau unduh cadangan data.',
+            style: TextStyle(fontSize: 12.5, color: PosColors.mutedText),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              OutlinedButton.icon(
+                onPressed: widget.onOpenDebugReset,
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 12),
+                ),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Kembalikan data demo'),
+              ),
+              FilledButton.icon(
+                onPressed: _downloadBackup,
+                style: FilledButton.styleFrom(
+                  backgroundColor: PosColors.sage,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                icon: const Icon(Icons.description_outlined, size: 18),
+                label: const Text('Download backup (.json)'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaymentMethodsCard() {
+    final qrisBytes = _decodedQrisBytes();
+    return _sectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Metode pembayaran',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: PosColors.espresso,
+            ),
+          ),
+          const SizedBox(height: 14),
+          _fieldLabel('METODE BAYAR AKTIF'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _methodPill(
+                label: 'Tunai',
+                selected: _tunai,
+                onTap: () => setState(() => _tunai = !_tunai),
+              ),
+              _methodPill(
+                label: 'QRIS',
+                selected: _qris,
+                onTap: () => setState(() => _qris = !_qris),
+              ),
+              _methodPill(
+                label: 'Transfer',
+                selected: _debit,
+                onTap: () => setState(() => _debit = !_debit),
+              ),
+              _methodPill(
+                label: 'Kredit',
+                selected: _kredit,
+                onTap: () => setState(() => _kredit = !_kredit),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          _fieldLabel('REKENING UNTUK PEMBAYARAN TRANSFER'),
+          const Text(
+            'Tercetak di nota dan tampil di layar kasir bila cara bayar Transfer. Maksimal 3 rekening.',
+            style: TextStyle(fontSize: 12, color: PosColors.mutedText),
+          ),
+          const SizedBox(height: 10),
+          for (int i = 0; i < _bankCtrls.length; i++) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: LayoutBuilder(
+                builder: (context, bankC) {
+                  final deleteBtn = IconButton(
+                    tooltip: 'Hapus rekening',
+                    onPressed: () => _removeBankAccount(i),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: PosColors.danger,
+                    ),
+                  );
+                  if (bankC.maxWidth >= 560) {
+                    return Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: _bankCtrls[i].bank,
+                            decoration:
+                                const InputDecoration(hintText: 'Bank (BCA)'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: _bankCtrls[i].number,
+                            decoration:
+                                const InputDecoration(hintText: 'No. Rekening'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: _bankCtrls[i].holder,
+                            decoration:
+                                const InputDecoration(hintText: 'Atas Nama'),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        deleteBtn,
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _bankCtrls[i].bank,
+                              decoration:
+                                  const InputDecoration(hintText: 'Bank (BCA)'),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          deleteBtn,
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _bankCtrls[i].number,
+                              decoration: const InputDecoration(
+                                  hintText: 'No. Rekening'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _bankCtrls[i].holder,
+                              decoration:
+                                  const InputDecoration(hintText: 'Atas Nama'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+          const SizedBox(height: 4),
+          if (_bankCtrls.length < 3)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton(
+                onPressed: _addBankAccount,
+                child: const Text('+ Tambah rekening'),
+              ),
+            ),
+          const SizedBox(height: 18),
+          _fieldLabel('FOTO QRIS TOKO'),
+          const Text(
+            'Tampil di layar Pembayaran saat cara bayar QRIS, untuk dipindai pelanggan.',
+            style: TextStyle(fontSize: 12, color: PosColors.mutedText),
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, c) {
+              final narrow = c.maxWidth < 520;
+              final qrisPreview = Container(
+                width: 170,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: PosColors.border),
+                ),
+                child: qrisBytes != null
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.memory(
+                          qrisBytes,
+                          width: 150,
+                          height: 180,
+                          fit: BoxFit.contain,
+                        ),
+                      )
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            decoration: BoxDecoration(
+                              color: PosColors.danger,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              'QRIS',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _nameCtrl.text.trim().isEmpty
+                                ? 'CAFE MAYRA'
+                                : _nameCtrl.text.trim().toUpperCase(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: PosColors.espresso,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          QrImageView(
+                            data: OrderCalculator.buildQrisPayload(
+                              merchantId: _qrisIdCtrl.text.trim(),
+                              orderNumber: 'PREVIEW',
+                              totalHarga: 0,
+                            ),
+                            size: 118,
+                            backgroundColor: Colors.white,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _qrisIdCtrl.text.trim().isEmpty
+                                ? 'ID.CO.CAFEMAYRA.QRIS'
+                                : _qrisIdCtrl.text.trim(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 9,
+                              color: PosColors.mutedText,
+                            ),
+                          ),
+                        ],
+                      ),
+              );
+
+              final qrisControls = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: _qrisIdCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Merchant ID QRIS',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton(
+                    onPressed: _saving ? null : _pickQrisImage,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: PosColors.caramel,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(42),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: const Text('Ganti foto QRIS'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    onPressed: _qrisImageBase64.isEmpty
+                        ? null
+                        : () => setState(() => _qrisImageBase64 = ''),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(40),
+                    ),
+                    child: const Text('Hapus foto'),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Foto/screenshot QRIS dari bank atau aplikasi e-wallet. Pastikan kode QR terlihat jelas dan tidak terpotong.',
+                    style:
+                        TextStyle(fontSize: 11.5, color: PosColors.mutedText),
+                  ),
+                ],
+              );
+
+              if (narrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(child: qrisPreview),
+                    const SizedBox(height: 12),
+                    qrisControls,
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  qrisPreview,
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 320),
+                      child: qrisControls,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _methodPill({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? PosColors.softCream : Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? PosColors.caramel : PosColors.border,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              selected ? Icons.check_rounded : Icons.add_rounded,
+              size: 14,
+              color: selected ? PosColors.caramel : PosColors.mutedText,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? PosColors.espresso : PosColors.mutedText,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedRoundedBorderPainter extends CustomPainter {
+  _DashedRoundedBorderPainter({
+    required this.color,
+    required this.radius,
+  });
+
+  final Color color;
+  final double radius;
+
+  Size? _cachedSize;
+  double? _cachedRadius;
+  Path? _cachedDashPath;
+
+  Path _dashPathFor(Size size) {
+    if (_cachedSize == size &&
+        _cachedRadius == radius &&
+        _cachedDashPath != null) {
+      return _cachedDashPath!;
+    }
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+    final source = Path()..addRRect(rrect);
+    final dashed = Path();
+    const dashWidth = 6.0;
+    const dashSpace = 4.0;
+    for (final metric in source.computeMetrics()) {
+      double distance = 0.0;
+      while (distance < metric.length) {
+        final next = (distance + dashWidth).clamp(0.0, metric.length);
+        dashed.addPath(metric.extractPath(distance, next), Offset.zero);
+        distance = next + dashSpace;
+      }
+    }
+    _cachedSize = size;
+    _cachedRadius = radius;
+    _cachedDashPath = dashed;
+    return dashed;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    canvas.drawPath(_dashPathFor(size), paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedRoundedBorderPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.radius != radius;
+}
