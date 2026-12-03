@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'menu_item.dart';
 
 class CatalogCategoryIconOption {
   const CatalogCategoryIconOption({
@@ -309,105 +310,107 @@ class TransferBankAccount {
   int get hashCode => Object.hash(bankName, accountNumber, accountHolder);
 }
 
-class OrderChannelOption {
-  const OrderChannelOption({
-    required this.name,
-    required this.colorValue,
+class CafeBranch {
+  const CafeBranch({
+    required this.branchId,
+    required this.nama,
+    this.alamat = '',
+    this.telepon = '',
+    this.jamOperasional = '08.00 - 22.00 WIB',
+    this.isOpen = true,
   });
 
-  final String name;
-  final int colorValue;
-  Color get color => Color(colorValue);
+  final String branchId;
+  final String nama;
+  final String alamat;
+  final String telepon;
+  final String jamOperasional;
+  final bool isOpen;
+
+  factory CafeBranch.fromMap(Map<String, dynamic> map) {
+    return CafeBranch(
+      branchId: (map['branch_id'] as String?) ?? '',
+      nama: (map['nama'] as String?) ?? '',
+      alamat: (map['alamat'] as String?) ?? '',
+      telepon: (map['telepon'] as String?) ?? '',
+      jamOperasional:
+          (map['jam_operasional'] as String?) ?? '08.00 - 22.00 WIB',
+      isOpen: (map['is_open'] as bool?) ?? true,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'branch_id': branchId,
+        'nama': nama,
+        'alamat': alamat,
+        'telepon': telepon,
+        'jam_operasional': jamOperasional,
+        'is_open': isOpen,
+      };
 }
 
-class OrderChannelGroup {
-  const OrderChannelGroup({
+class CustomerHomeShelf {
+  static const String ruleManual = 'manual';
+  static const String ruleSpecial = 'special';
+  static const String ruleNew = 'new';
+
+  const CustomerHomeShelf({
+    required this.shelfId,
     required this.title,
-    required this.options,
+    this.autoRule = ruleManual,
+    this.menuIds = const [],
+    this.isActive = true,
   });
 
+  final String shelfId;
   final String title;
-  final List<OrderChannelOption> options;
-}
+  final String autoRule;
+  final List<String> menuIds;
+  final bool isActive;
 
-class OrderChannelCatalog {
-  static const List<String> defaultActive = [
-    'Direct',
-    'GoFood',
-    'GrabFood',
-    'ShopeeFood',
-  ];
+  bool get usesAutoRule =>
+      menuIds.isEmpty && (autoRule == ruleSpecial || autoRule == ruleNew);
 
-  static const List<OrderChannelGroup> groups = [
-    OrderChannelGroup(
-      title: 'LANGSUNG & CHAT',
-      options: [
-        OrderChannelOption(name: 'Direct', colorValue: 0xFF7B6D65),
-        OrderChannelOption(name: 'WhatsApp', colorValue: 0xFF22C55E),
-        OrderChannelOption(name: 'Instagram', colorValue: 0xFFDB2777),
-        OrderChannelOption(name: 'Facebook', colorValue: 0xFF2563EB),
-        OrderChannelOption(name: 'TikTok', colorValue: 0xFF18181B),
-        OrderChannelOption(name: 'Website', colorValue: 0xFF475569),
-        OrderChannelOption(name: 'Telepon', colorValue: 0xFF8B5E3C),
-      ],
-    ),
-    OrderChannelGroup(
-      title: 'OJEK ONLINE',
-      options: [
-        OrderChannelOption(name: 'GoFood', colorValue: 0xFF16A34A),
-        OrderChannelOption(name: 'GrabFood', colorValue: 0xFF15803D),
-        OrderChannelOption(name: 'ShopeeFood', colorValue: 0xFFEA580C),
-        OrderChannelOption(name: 'Maxim Food', colorValue: 0xFFEAB308),
-      ],
-    ),
-    OrderChannelGroup(
-      title: 'MARKETPLACE',
-      options: [
-        OrderChannelOption(name: 'Shopee', colorValue: 0xFFEA580C),
-        OrderChannelOption(name: 'Tokopedia', colorValue: 0xFF16A34A),
-        OrderChannelOption(name: 'TikTok Shop', colorValue: 0xFF18181B),
-        OrderChannelOption(name: 'Lazada', colorValue: 0xFF1E3A8A),
-        OrderChannelOption(name: 'Blibli', colorValue: 0xFF0284C7),
-      ],
-    ),
-    OrderChannelGroup(
-      title: 'KURIR INSTAN',
-      options: [
-        OrderChannelOption(name: 'GoSend', colorValue: 0xFF16A34A),
-        OrderChannelOption(name: 'GrabExpress', colorValue: 0xFF15803D),
-        OrderChannelOption(name: 'Shopee Express', colorValue: 0xFFEA580C),
-        OrderChannelOption(name: 'Maxim', colorValue: 0xFFEAB308),
-        OrderChannelOption(name: 'Lalamove', colorValue: 0xFFF97316),
-        OrderChannelOption(name: 'Paxel', colorValue: 0xFF7C3AED),
-        OrderChannelOption(name: 'Kurir toko', colorValue: 0xFF7B6D65),
-      ],
-    ),
-    OrderChannelGroup(
-      title: 'EKSPEDISI',
-      options: [
-        OrderChannelOption(name: 'JNE', colorValue: 0xFF1D4ED8),
-        OrderChannelOption(name: 'J&T Express', colorValue: 0xFFDC2626),
-        OrderChannelOption(name: 'SiCepat', colorValue: 0xFFB91C1C),
-        OrderChannelOption(name: 'Lion Parcel', colorValue: 0xFFE11D48),
-        OrderChannelOption(name: 'AnterAja', colorValue: 0xFF7C3AED),
-        OrderChannelOption(name: 'Pos Indonesia', colorValue: 0xFFEA580C),
-        OrderChannelOption(name: 'Ninja Xpress', colorValue: 0xFFBE123C),
-        OrderChannelOption(name: 'ID Express', colorValue: 0xFFDC2626),
-        OrderChannelOption(name: 'TIKI', colorValue: 0xFF1E40AF),
-        OrderChannelOption(name: 'Wahana', colorValue: 0xFF166534),
-        OrderChannelOption(name: 'SAP Express', colorValue: 0xFFE11D48),
-      ],
-    ),
-  ];
+  factory CustomerHomeShelf.fromMap(Map<String, dynamic> map) {
+    final rawRule =
+        (map['auto_rule'] as String?)?.trim().toLowerCase() ?? ruleManual;
+    final normalizedRule =
+        rawRule == ruleSpecial || rawRule == ruleNew ? rawRule : ruleManual;
+    return CustomerHomeShelf(
+      shelfId: (map['shelf_id'] as String?)?.trim() ?? '',
+      title: (map['title'] as String?)?.trim() ?? '',
+      autoRule: normalizedRule,
+      menuIds: (map['menu_ids'] as List<dynamic>?)
+              ?.whereType<String>()
+              .where((e) => e.trim().isNotEmpty)
+              .toList() ??
+          const <String>[],
+      isActive: (map['is_active'] as bool?) ?? true,
+    );
+  }
 
-  static Color colorForName(String name) {
-    final target = name.trim().toLowerCase();
-    for (final g in groups) {
-      for (final opt in g.options) {
-        if (opt.name.toLowerCase() == target) return opt.color;
-      }
-    }
-    return const Color(0xFFB8733B);
+  Map<String, dynamic> toMap() => {
+        'shelf_id': shelfId,
+        'title': title,
+        'auto_rule': autoRule,
+        'menu_ids': menuIds,
+        'is_active': isActive,
+      };
+
+  CustomerHomeShelf copyWith({
+    String? shelfId,
+    String? title,
+    String? autoRule,
+    List<String>? menuIds,
+    bool? isActive,
+  }) {
+    return CustomerHomeShelf(
+      shelfId: shelfId ?? this.shelfId,
+      title: title ?? this.title,
+      autoRule: autoRule ?? this.autoRule,
+      menuIds: menuIds ?? this.menuIds,
+      isActive: isActive ?? this.isActive,
+    );
   }
 }
 
@@ -418,6 +421,37 @@ class CafeSettings {
       accountNumber: '000-000-000',
       accountHolder: 'Cafe Mayra',
     ),
+  ];
+
+  static const List<String> defaultSugarLevels = [
+    'Normal',
+    'Less Sugar',
+    'No Sugar',
+  ];
+
+  static const List<String> defaultIceLevels = [
+    'Normal',
+    'Less Ice',
+    'No Ice',
+    'Hot',
+  ];
+
+  static const List<String> defaultQuickNotes = [
+    'Tanpa Sedotan',
+    'Pisah Es',
+    'Hangat',
+    'Kemasan Terpisah',
+  ];
+
+  static const List<String> defaultInventoryUnits = [
+    'gram',
+    'kg',
+    'ml',
+    'liter',
+    'pcs',
+    'pack',
+    'botol',
+    'sachet',
   ];
 
   const CafeSettings({
@@ -438,27 +472,38 @@ class CafeSettings {
     this.transferAccounts = defaultTransferAccounts,
     this.paperSizeMm = 58,
     this.printMode = 'window',
+    this.serialBaudRate = 9600,
     this.selectedPrinterName = '',
     this.printLogo = true,
     this.autoPrintReceipt = true,
-    this.themeId = 'kopi_senja',
-    this.activeOrderChannels = OrderChannelCatalog.defaultActive,
-    this.customOrderChannels = const [],
+    this.enableSecondDisplay = true,
     this.managerVoidPin = '123456',
     this.carouselTransition = 'slide',
     this.carouselIntervalSeconds = 4,
     this.carouselTransitionDurationMs = 450,
     this.carouselAutoPlay = true,
-    this.displayTitle = 'Produk Unggulan & Promo Hari Ini',
+    this.displayTitle = 'Produk Unggulan Hari Ini',
     this.displayWelcomeMessage =
         'Rincian pesanan & QRIS pembayaran akan muncul otomatis di layar ini saat kasir menginput pesanan.',
     this.displayShowShowcase = true,
-    this.displayShowPromos = true,
     this.displayShowMenus = true,
     this.displayShowQrisConfirmButton = true,
     this.displayPromoteApp = true,
     this.displayCustomSlides = const [],
     this.catalogCategories = CatalogCategoryConfig.defaults,
+    this.branches = const [],
+    this.customerSpecialTitle = 'Spesial Hari Ini',
+    this.customerSpecialMenuIds = const [],
+    this.customerNewTitle = 'Baru!',
+    this.customerNewMenuIds = const [],
+    this.customerHomeShelves = const [],
+    this.customerHomeShelvesCustomized = false,
+    this.presetDrinkAddons = MenuAddonOption.defaultDrinkAddons,
+    this.presetFoodAddons = MenuAddonOption.defaultFoodAddons,
+    this.sugarLevelOptions = defaultSugarLevels,
+    this.iceLevelOptions = defaultIceLevels,
+    this.quickNotePresets = defaultQuickNotes,
+    this.inventoryUnits = defaultInventoryUnits,
   });
 
   final String namaKafe;
@@ -478,12 +523,11 @@ class CafeSettings {
   final List<TransferBankAccount> transferAccounts;
   final int paperSizeMm;
   final String printMode;
+  final int serialBaudRate;
   final String selectedPrinterName;
   final bool printLogo;
   final bool autoPrintReceipt;
-  final String themeId;
-  final List<String> activeOrderChannels;
-  final List<String> customOrderChannels;
+  final bool enableSecondDisplay;
   final String managerVoidPin;
   final String carouselTransition;
   final int carouselIntervalSeconds;
@@ -492,12 +536,203 @@ class CafeSettings {
   final String displayTitle;
   final String displayWelcomeMessage;
   final bool displayShowShowcase;
-  final bool displayShowPromos;
   final bool displayShowMenus;
   final bool displayShowQrisConfirmButton;
   final bool displayPromoteApp;
   final List<DisplayCustomSlide> displayCustomSlides;
   final List<CatalogCategoryConfig> catalogCategories;
+  final List<CafeBranch> branches;
+  final String customerSpecialTitle;
+  final List<String> customerSpecialMenuIds;
+  final String customerNewTitle;
+  final List<String> customerNewMenuIds;
+  final List<CustomerHomeShelf> customerHomeShelves;
+  final bool customerHomeShelvesCustomized;
+  final List<MenuAddonOption> presetDrinkAddons;
+  final List<MenuAddonOption> presetFoodAddons;
+  final List<String> sugarLevelOptions;
+  final List<String> iceLevelOptions;
+  final List<String> quickNotePresets;
+  final List<String> inventoryUnits;
+
+  List<MenuAddonOption> get allPresetAddons {
+    final result = <MenuAddonOption>[];
+    final seen = <String>{};
+    for (final addon in [...presetDrinkAddons, ...presetFoodAddons]) {
+      if (seen.add(addon.nama.trim().toLowerCase())) {
+        result.add(addon);
+      }
+    }
+    return result;
+  }
+
+  /// Mengembalikan daftar Add-On efektif untuk [menu] dengan memprioritaskan
+  /// customAddons milik menu lalu preset global kafe sesuai kategori.
+  List<MenuAddonOption> resolveAddonsForMenu(MenuItemModel menu) {
+    if (menu.customAddons != null) return menu.customAddons!;
+    final cats = menu.resolvedCategories;
+    if (cats.any(categoryUsesDrinkOptions)) return presetDrinkAddons;
+    if (cats.any((c) {
+      final lower = c.toLowerCase();
+      return lower.contains('makan') || lower.contains('bowl');
+    })) {
+      return presetFoodAddons;
+    }
+    return const [];
+  }
+
+  /// Mengembalikan susunan rak Beranda Aplikasi Customer secara dinamis.
+  /// Jika manager belum mengkustomisasi daftar rak (`!customerHomeShelvesCustomized`),
+  /// fallback otomatis memakai 2 rak bawaan (`customerSpecialTitle` & `customerNewTitle`).
+  List<CustomerHomeShelf> resolveCustomerHomeShelves() {
+    if (customerHomeShelvesCustomized || customerHomeShelves.isNotEmpty) {
+      return customerHomeShelves;
+    }
+    return [
+      CustomerHomeShelf(
+        shelfId: 'shelf_special',
+        title: customerSpecialTitle,
+        autoRule: customerSpecialMenuIds.isNotEmpty
+            ? CustomerHomeShelf.ruleManual
+            : CustomerHomeShelf.ruleSpecial,
+        menuIds: customerSpecialMenuIds,
+      ),
+      CustomerHomeShelf(
+        shelfId: 'shelf_new',
+        title: customerNewTitle,
+        autoRule: customerNewMenuIds.isNotEmpty
+            ? CustomerHomeShelf.ruleManual
+            : CustomerHomeShelf.ruleNew,
+        menuIds: customerNewMenuIds,
+      ),
+    ];
+  }
+
+  /// Mengembalikan daftar menu untuk satu [CustomerHomeShelf] tertentu.
+  List<MenuItemModel> resolveItemsForShelf(
+    CustomerHomeShelf shelf,
+    List<MenuItemModel> all, {
+    List<MenuItemModel> priorItems = const [],
+  }) {
+    if (!shelf.isActive || all.isEmpty) return const [];
+    if (shelf.menuIds.isNotEmpty) {
+      final byId = {for (final m in all) m.menuId: m};
+      final picked = <MenuItemModel>[];
+      for (final id in shelf.menuIds) {
+        final item = byId[id];
+        if (item != null) picked.add(item);
+      }
+      if (picked.isNotEmpty) return picked.take(12).toList();
+    }
+    final available = all.where((m) => m.isAvailable).toList();
+    final source = available.isNotEmpty ? available : all;
+    if (shelf.autoRule == CustomerHomeShelf.ruleSpecial) {
+      final highlighted = source
+          .where((m) =>
+              m.hasDiscount ||
+              (m.labelVisual.isNotEmpty &&
+                  !m.labelVisual.toLowerCase().contains('baru')))
+          .toList();
+      if (highlighted.isNotEmpty) {
+        return highlighted.take(8).toList();
+      }
+      return source.take((source.length / 2).ceil().clamp(1, 6)).toList();
+    }
+    if (shelf.autoRule == CustomerHomeShelf.ruleNew) {
+      final priorIds = priorItems.map((m) => m.menuId).toSet();
+      final taggedNew = source
+          .where((m) => m.labelVisual.toLowerCase().contains('baru'))
+          .toList();
+      final rest = source.where((m) => !priorIds.contains(m.menuId)).toList();
+      final combined = <MenuItemModel>[
+        ...taggedNew,
+        ...rest.where((m) => !taggedNew.any((n) => n.menuId == m.menuId)),
+      ];
+      return combined.take(8).toList();
+    }
+    return const [];
+  }
+
+  /// Mengembalikan daftar menu untuk rak pertama Beranda Aplikasi Customer.
+  List<MenuItemModel> resolveCustomerSpecialMenus(List<MenuItemModel> all) {
+    if (all.isEmpty) return const [];
+    if (customerSpecialMenuIds.isNotEmpty) {
+      final byId = {for (final m in all) m.menuId: m};
+      final picked = <MenuItemModel>[];
+      for (final id in customerSpecialMenuIds) {
+        final item = byId[id];
+        if (item != null) picked.add(item);
+      }
+      if (picked.isNotEmpty) return picked.take(12).toList();
+    }
+    final available = all.where((m) => m.isAvailable).toList();
+    final source = available.isNotEmpty ? available : all;
+    final highlighted = source
+        .where((m) =>
+            m.hasDiscount ||
+            (m.labelVisual.isNotEmpty &&
+                !m.labelVisual.toLowerCase().contains('baru')))
+        .toList();
+    if (highlighted.isNotEmpty) {
+      return highlighted.take(8).toList();
+    }
+    return source.take((source.length / 2).ceil().clamp(1, 6)).toList();
+  }
+
+  /// Mengembalikan daftar menu untuk rak kedua Beranda Aplikasi Customer.
+  List<MenuItemModel> resolveCustomerNewMenus(
+    List<MenuItemModel> all,
+    List<MenuItemModel> specials,
+  ) {
+    if (all.isEmpty) return const [];
+    if (customerNewMenuIds.isNotEmpty) {
+      final byId = {for (final m in all) m.menuId: m};
+      final picked = <MenuItemModel>[];
+      for (final id in customerNewMenuIds) {
+        final item = byId[id];
+        if (item != null) picked.add(item);
+      }
+      if (picked.isNotEmpty) return picked.take(12).toList();
+    }
+    final available = all.where((m) => m.isAvailable).toList();
+    final source = available.isNotEmpty ? available : all;
+    final specialIds = specials.map((m) => m.menuId).toSet();
+    final taggedNew = source
+        .where((m) => m.labelVisual.toLowerCase().contains('baru'))
+        .toList();
+    final rest = source.where((m) => !specialIds.contains(m.menuId)).toList();
+    final combined = <MenuItemModel>[
+      ...taggedNew,
+      ...rest.where((m) => !taggedNew.any((n) => n.menuId == m.menuId)),
+    ];
+    return combined.take(8).toList();
+  }
+
+  /// Mengembalikan daftar cabang aktif perusahaan. Secara default berawal dari 1 cabang utama.
+  List<CafeBranch> resolveBranches() {
+    if (branches.isNotEmpty) return branches;
+    return [
+      CafeBranch(
+        branchId: 'cabang_utama',
+        nama: namaKafe.trim().isNotEmpty ? namaKafe.trim() : 'Cafe Mayra',
+        alamat: alamat.trim(),
+        telepon: telepon.trim(),
+      ),
+    ];
+  }
+
+  String get primaryBranchId => resolveBranches().first.branchId;
+
+  CafeBranch resolveBranchById(String? branchId) {
+    final all = resolveBranches();
+    final clean = (branchId ?? '').trim();
+    if (clean.isNotEmpty) {
+      for (final b in all) {
+        if (b.branchId == clean) return b;
+      }
+    }
+    return all.first;
+  }
 
   List<String> resolveCatalogCategories([
     Iterable<String> existingMenuCategories = const [],
@@ -577,26 +812,54 @@ class CafeSettings {
             .where((c) => c.nama.isNotEmpty)
             .toList() ??
         const <CatalogCategoryConfig>[];
+    final rawBranches = map['branches'] as List<dynamic>?;
+    final parsedBranches = rawBranches
+            ?.whereType<Map<String, dynamic>>()
+            .map(CafeBranch.fromMap)
+            .where((b) => b.nama.trim().isNotEmpty)
+            .toList() ??
+        const <CafeBranch>[];
+    final hasCustomShelvesField = map.containsKey('customer_home_shelves');
+    final rawShelves = map['customer_home_shelves'] as List<dynamic>?;
+    final parsedShelves = rawShelves
+            ?.whereType<Map<String, dynamic>>()
+            .map(CustomerHomeShelf.fromMap)
+            .where((s) => s.title.isNotEmpty || s.menuIds.isNotEmpty)
+            .toList() ??
+        const <CustomerHomeShelf>[];
+    final customizedShelvesFlag =
+        (map['customer_home_shelves_customized'] as bool?) ??
+            (hasCustomShelvesField && parsedShelves.isNotEmpty);
+    List<MenuAddonOption> parseAddonList(
+      String key,
+      List<MenuAddonOption> fallback,
+    ) {
+      if (!map.containsKey(key) || map[key] is! List<dynamic>) {
+        return fallback;
+      }
+      return (map[key] as List<dynamic>)
+          .whereType<Map<String, dynamic>>()
+          .map(MenuAddonOption.fromMap)
+          .where((a) => a.nama.isNotEmpty)
+          .toList();
+    }
+
+    List<String> parseStringOptions(String key, List<String> fallback) {
+      if (!map.containsKey(key) || map[key] is! List<dynamic>) {
+        return fallback;
+      }
+      return (map[key] as List<dynamic>)
+          .whereType<String>()
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
     final rawAccounts = map['transfer_accounts'] as List<dynamic>?;
     final parsedAccounts = rawAccounts
             ?.whereType<Map<String, dynamic>>()
             .map(TransferBankAccount.fromMap)
             .toList() ??
         CafeSettings.defaultTransferAccounts;
-    final rawActiveChannels = map['active_order_channels'] as List<dynamic>?;
-    final parsedActiveChannels = rawActiveChannels
-            ?.whereType<String>()
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty)
-            .toList() ??
-        OrderChannelCatalog.defaultActive;
-    final rawCustomChannels = map['custom_order_channels'] as List<dynamic>?;
-    final parsedCustomChannels = rawCustomChannels
-            ?.whereType<String>()
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty)
-            .toList() ??
-        const <String>[];
     return CafeSettings(
       namaKafe: (map['nama_kafe'] as String?) ?? 'Cafe Mayra',
       slogan:
@@ -619,14 +882,11 @@ class CafeSettings {
       transferAccounts: parsedAccounts,
       paperSizeMm: ((map['paper_size_mm'] as num?) ?? 58).toInt(),
       printMode: (map['print_mode'] as String?) ?? 'window',
+      serialBaudRate: ((map['serial_baud_rate'] as num?) ?? 9600).toInt(),
       selectedPrinterName: (map['selected_printer_name'] as String?) ?? '',
       printLogo: (map['print_logo'] as bool?) ?? true,
       autoPrintReceipt: (map['auto_print_receipt'] as bool?) ?? true,
-      themeId: (map['theme_id'] as String?) ?? 'kopi_senja',
-      activeOrderChannels: parsedActiveChannels.isEmpty
-          ? const ['Direct']
-          : parsedActiveChannels,
-      customOrderChannels: parsedCustomChannels,
+      enableSecondDisplay: (map['enable_second_display'] as bool?) ?? true,
       managerVoidPin: (map['manager_void_pin'] as String?) ?? '123456',
       carouselTransition:
           (map['carousel_transition'] as String?) ?? 'slide',
@@ -638,11 +898,10 @@ class CafeSettings {
               .clamp(200, 1200),
       carouselAutoPlay: (map['carousel_auto_play'] as bool?) ?? true,
       displayTitle: (map['display_title'] as String?) ??
-          'Produk Unggulan & Promo Hari Ini',
+          'Produk Unggulan Hari Ini',
       displayWelcomeMessage: (map['display_welcome_message'] as String?) ??
           'Rincian pesanan & QRIS pembayaran akan muncul otomatis di layar ini saat kasir menginput pesanan.',
       displayShowShowcase: (map['display_show_showcase'] as bool?) ?? true,
-      displayShowPromos: (map['display_show_promos'] as bool?) ?? true,
       displayShowMenus: (map['display_show_menus'] as bool?) ?? true,
       displayShowQrisConfirmButton:
           (map['display_show_qris_confirm_button'] as bool?) ?? true,
@@ -654,6 +913,55 @@ class CafeSettings {
       catalogCategories: parsedCategories.isEmpty
           ? CatalogCategoryConfig.defaults
           : parsedCategories,
+      branches: parsedBranches,
+      customerSpecialTitle:
+          (map['customer_special_title'] as String?)?.trim().isNotEmpty == true
+              ? (map['customer_special_title'] as String).trim()
+              : 'Spesial Hari Ini',
+      customerSpecialMenuIds:
+          (map['customer_special_menu_ids'] as List<dynamic>?)
+                  ?.whereType<String>()
+                  .where((e) => e.trim().isNotEmpty)
+                  .toList() ??
+              const <String>[],
+      customerNewTitle:
+          (map['customer_new_title'] as String?)?.trim().isNotEmpty == true
+              ? (map['customer_new_title'] as String).trim()
+              : 'Baru!',
+      customerNewMenuIds: (map['customer_new_menu_ids'] as List<dynamic>?)
+              ?.whereType<String>()
+              .where((e) => e.trim().isNotEmpty)
+              .toList() ??
+          const <String>[],
+      customerHomeShelves: parsedShelves,
+      customerHomeShelvesCustomized: customizedShelvesFlag,
+      presetDrinkAddons: parseAddonList(
+        'preset_drink_addons',
+        MenuAddonOption.defaultDrinkAddons,
+      ),
+      presetFoodAddons: parseAddonList(
+        'preset_food_addons',
+        MenuAddonOption.defaultFoodAddons,
+      ),
+      sugarLevelOptions: parseStringOptions(
+        'sugar_level_options',
+        defaultSugarLevels,
+      ),
+      iceLevelOptions: parseStringOptions(
+        'ice_level_options',
+        defaultIceLevels,
+      ),
+      quickNotePresets: parseStringOptions(
+        'quick_note_presets',
+        defaultQuickNotes,
+      ),
+      inventoryUnits: () {
+        final parsed = parseStringOptions(
+          'inventory_units',
+          defaultInventoryUnits,
+        );
+        return parsed.isEmpty ? defaultInventoryUnits : parsed;
+      }(),
     );
   }
 
@@ -676,12 +984,11 @@ class CafeSettings {
       'transfer_accounts': transferAccounts.map((a) => a.toMap()).toList(),
       'paper_size_mm': paperSizeMm,
       'print_mode': printMode,
+      'serial_baud_rate': serialBaudRate,
       'selected_printer_name': selectedPrinterName,
       'print_logo': printLogo,
       'auto_print_receipt': autoPrintReceipt,
-      'theme_id': themeId,
-      'active_order_channels': activeOrderChannels,
-      'custom_order_channels': customOrderChannels,
+      'enable_second_display': enableSecondDisplay,
       'manager_void_pin': managerVoidPin,
       'carousel_transition': carouselTransition,
       'carousel_interval_seconds': carouselIntervalSeconds,
@@ -690,7 +997,6 @@ class CafeSettings {
       'display_title': displayTitle,
       'display_welcome_message': displayWelcomeMessage,
       'display_show_showcase': displayShowShowcase,
-      'display_show_promos': displayShowPromos,
       'display_show_menus': displayShowMenus,
       'display_show_qris_confirm_button': displayShowQrisConfirmButton,
       'display_promote_app': displayPromoteApp,
@@ -698,6 +1004,20 @@ class CafeSettings {
           displayCustomSlides.map((s) => s.toMap()).toList(),
       'catalog_categories':
           catalogCategories.map((c) => c.toMap()).toList(),
+      'branches': branches.map((b) => b.toMap()).toList(),
+      'customer_special_title': customerSpecialTitle,
+      'customer_special_menu_ids': customerSpecialMenuIds,
+      'customer_new_title': customerNewTitle,
+      'customer_new_menu_ids': customerNewMenuIds,
+      'customer_home_shelves':
+          customerHomeShelves.map((s) => s.toMap()).toList(),
+      'customer_home_shelves_customized': customerHomeShelvesCustomized,
+      'preset_drink_addons': presetDrinkAddons.map((a) => a.toMap()).toList(),
+      'preset_food_addons': presetFoodAddons.map((a) => a.toMap()).toList(),
+      'sugar_level_options': sugarLevelOptions,
+      'ice_level_options': iceLevelOptions,
+      'quick_note_presets': quickNotePresets,
+      'inventory_units': inventoryUnits,
     };
   }
 
@@ -719,12 +1039,11 @@ class CafeSettings {
     List<TransferBankAccount>? transferAccounts,
     int? paperSizeMm,
     String? printMode,
+    int? serialBaudRate,
     String? selectedPrinterName,
     bool? printLogo,
     bool? autoPrintReceipt,
-    String? themeId,
-    List<String>? activeOrderChannels,
-    List<String>? customOrderChannels,
+    bool? enableSecondDisplay,
     String? managerVoidPin,
     String? carouselTransition,
     int? carouselIntervalSeconds,
@@ -733,12 +1052,24 @@ class CafeSettings {
     String? displayTitle,
     String? displayWelcomeMessage,
     bool? displayShowShowcase,
-    bool? displayShowPromos,
     bool? displayShowMenus,
     bool? displayShowQrisConfirmButton,
     bool? displayPromoteApp,
     List<DisplayCustomSlide>? displayCustomSlides,
     List<CatalogCategoryConfig>? catalogCategories,
+    List<CafeBranch>? branches,
+    String? customerSpecialTitle,
+    List<String>? customerSpecialMenuIds,
+    String? customerNewTitle,
+    List<String>? customerNewMenuIds,
+    List<CustomerHomeShelf>? customerHomeShelves,
+    bool? customerHomeShelvesCustomized,
+    List<MenuAddonOption>? presetDrinkAddons,
+    List<MenuAddonOption>? presetFoodAddons,
+    List<String>? sugarLevelOptions,
+    List<String>? iceLevelOptions,
+    List<String>? quickNotePresets,
+    List<String>? inventoryUnits,
   }) {
     return CafeSettings(
       namaKafe: namaKafe ?? this.namaKafe,
@@ -758,12 +1089,11 @@ class CafeSettings {
       transferAccounts: transferAccounts ?? this.transferAccounts,
       paperSizeMm: paperSizeMm ?? this.paperSizeMm,
       printMode: printMode ?? this.printMode,
+      serialBaudRate: serialBaudRate ?? this.serialBaudRate,
       selectedPrinterName: selectedPrinterName ?? this.selectedPrinterName,
       printLogo: printLogo ?? this.printLogo,
       autoPrintReceipt: autoPrintReceipt ?? this.autoPrintReceipt,
-      themeId: themeId ?? this.themeId,
-      activeOrderChannels: activeOrderChannels ?? this.activeOrderChannels,
-      customOrderChannels: customOrderChannels ?? this.customOrderChannels,
+      enableSecondDisplay: enableSecondDisplay ?? this.enableSecondDisplay,
       managerVoidPin: managerVoidPin ?? this.managerVoidPin,
       carouselTransition: carouselTransition ?? this.carouselTransition,
       carouselIntervalSeconds:
@@ -775,13 +1105,27 @@ class CafeSettings {
       displayWelcomeMessage:
           displayWelcomeMessage ?? this.displayWelcomeMessage,
       displayShowShowcase: displayShowShowcase ?? this.displayShowShowcase,
-      displayShowPromos: displayShowPromos ?? this.displayShowPromos,
       displayShowMenus: displayShowMenus ?? this.displayShowMenus,
       displayShowQrisConfirmButton:
           displayShowQrisConfirmButton ?? this.displayShowQrisConfirmButton,
       displayPromoteApp: displayPromoteApp ?? this.displayPromoteApp,
       displayCustomSlides: displayCustomSlides ?? this.displayCustomSlides,
       catalogCategories: catalogCategories ?? this.catalogCategories,
+      branches: branches ?? this.branches,
+      customerSpecialTitle: customerSpecialTitle ?? this.customerSpecialTitle,
+      customerSpecialMenuIds:
+          customerSpecialMenuIds ?? this.customerSpecialMenuIds,
+      customerNewTitle: customerNewTitle ?? this.customerNewTitle,
+      customerNewMenuIds: customerNewMenuIds ?? this.customerNewMenuIds,
+      customerHomeShelves: customerHomeShelves ?? this.customerHomeShelves,
+      customerHomeShelvesCustomized:
+          customerHomeShelvesCustomized ?? this.customerHomeShelvesCustomized,
+      presetDrinkAddons: presetDrinkAddons ?? this.presetDrinkAddons,
+      presetFoodAddons: presetFoodAddons ?? this.presetFoodAddons,
+      sugarLevelOptions: sugarLevelOptions ?? this.sugarLevelOptions,
+      iceLevelOptions: iceLevelOptions ?? this.iceLevelOptions,
+      quickNotePresets: quickNotePresets ?? this.quickNotePresets,
+      inventoryUnits: inventoryUnits ?? this.inventoryUnits,
     );
   }
 }

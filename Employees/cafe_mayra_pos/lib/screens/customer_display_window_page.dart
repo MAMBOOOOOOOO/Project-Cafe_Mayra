@@ -7,7 +7,12 @@ import '../theme/pos_theme.dart';
 import '../widgets/pos_showcase_carousel.dart';
 
 class CustomerDisplayWindowPage extends StatefulWidget {
-  const CustomerDisplayWindowPage({super.key});
+  const CustomerDisplayWindowPage({
+    super.key,
+    this.initialBranchId = '',
+  });
+
+  final String initialBranchId;
 
   @override
   State<CustomerDisplayWindowPage> createState() =>
@@ -16,13 +21,14 @@ class CustomerDisplayWindowPage extends StatefulWidget {
 
 class _CustomerDisplayWindowPageState extends State<CustomerDisplayWindowPage> {
   final _settingsRepo = SettingsRepository();
-  final _promoRepo = PromoRepository();
   final _menuRepo = MenuRepository();
   final _displayRepo = CustomerDisplayRepository();
   final List<StreamSubscription<dynamic>> _subs = [];
 
+  late final String _branchId = widget.initialBranchId.trim().isNotEmpty
+      ? widget.initialBranchId.trim()
+      : (Uri.base.queryParameters['branch'] ?? '').trim();
   CafeSettings _settings = const CafeSettings();
-  List<PromoModel> _promos = const [];
   List<MenuItemModel> _menus = const [];
   CustomerDisplayState _state = const CustomerDisplayState();
 
@@ -35,17 +41,12 @@ class _CustomerDisplayWindowPageState extends State<CustomerDisplayWindowPage> {
       }),
     );
     _subs.add(
-      _promoRepo.watchActivePromos().listen((p) {
-        if (mounted) setState(() => _promos = p);
-      }),
-    );
-    _subs.add(
       _menuRepo.watchMenus().listen((m) {
         if (mounted) setState(() => _menus = m);
       }),
     );
     _subs.add(
-      _displayRepo.watchDisplayState().listen((st) {
+      _displayRepo.watchDisplayState(branchId: _branchId).listen((st) {
         if (mounted) setState(() => _state = st);
       }),
     );
@@ -61,13 +62,15 @@ class _CustomerDisplayWindowPageState extends State<CustomerDisplayWindowPage> {
 
   @override
   Widget build(BuildContext context) {
+    final branchMenus = _branchId.isEmpty
+        ? _menus
+        : _menus.where((m) => m.isAvailableInBranch(_branchId)).toList();
     return Scaffold(
       backgroundColor: PosColors.canvas,
       body: SafeArea(
         child: CustomerDisplayContent(
           settings: _settings,
-          promos: _promos,
-          menus: _menus,
+          menus: branchMenus,
           state: _state,
           onConfirmQris: () => _displayRepo.updateDisplayState(
             CustomerDisplayState(
@@ -85,9 +88,13 @@ class _CustomerDisplayWindowPageState extends State<CustomerDisplayWindowPage> {
               qrisPayload: _state.qrisPayload,
               updatedAt: DateTime.now(),
             ),
+            branchId: _branchId,
           ),
           onPaidTimeout: () => _displayRepo
-              .updateDisplayState(const CustomerDisplayState())
+              .updateDisplayState(
+                const CustomerDisplayState(),
+                branchId: _branchId,
+              )
               .catchError((_) {}),
         ),
       ),
@@ -99,7 +106,6 @@ class CustomerDisplayContent extends StatefulWidget {
   const CustomerDisplayContent({
     super.key,
     required this.settings,
-    required this.promos,
     required this.menus,
     required this.state,
     this.onConfirmQris,
@@ -109,7 +115,6 @@ class CustomerDisplayContent extends StatefulWidget {
   });
 
   final CafeSettings settings;
-  final List<PromoModel> promos;
   final List<MenuItemModel> menus;
   final CustomerDisplayState state;
   final Future<void> Function()? onConfirmQris;
@@ -305,7 +310,6 @@ class _CustomerDisplayContentState extends State<CustomerDisplayContent> {
               const SizedBox(height: 12),
               Expanded(
                 child: PosShowcaseCarousel(
-                  promos: widget.promos,
                   menus: widget.menus,
                   settings: settings,
                 ),

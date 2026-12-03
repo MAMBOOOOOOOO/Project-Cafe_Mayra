@@ -1,24 +1,38 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/hover_data_row.dart';
+import '../widgets/relation_blocked_dialog.dart';
 
 class InventoryPage extends StatefulWidget {
   const InventoryPage({
     super.key,
     required this.inventory,
+    this.menus = const [],
     this.stockLogs = const [],
+    this.settings = const CafeSettings(),
+    this.activeBranchId = '',
     this.inventoryRepo,
+    this.settingsRepo,
+    this.onSaveItem,
     this.onDeleteItem,
     this.onAdjustStock,
+    this.onSaveUnits,
   });
 
   final List<InventoryItem> inventory;
+  final List<MenuItemModel> menus;
   final List<StockMutationLog> stockLogs;
+  final CafeSettings settings;
+  final String activeBranchId;
   final InventoryRepository? inventoryRepo;
+  final SettingsRepository? settingsRepo;
+  final Future<void> Function(InventoryItem item)? onSaveItem;
   final Future<void> Function(String itemId)? onDeleteItem;
   final Future<void> Function(
     String itemId,
@@ -26,6 +40,7 @@ class InventoryPage extends StatefulWidget {
     String tipe,
     String catatan,
   )? onAdjustStock;
+  final Future<void> Function(List<String> units)? onSaveUnits;
 
   @override
   State<InventoryPage> createState() => _InventoryPageState();
@@ -40,8 +55,20 @@ class _InventoryPageState extends State<InventoryPage> {
   int _logsDisplayLimit = _logsPageStep;
   Timer? _logsLazyTimer;
   bool _logsLazyLoading = false;
+  List<String>? _customUnitsCache;
   final ScrollController _listScrollCtrl = SmoothScrollController();
   final ScrollController _logsScrollCtrl = SmoothScrollController();
+
+  @override
+  void didUpdateWidget(covariant InventoryPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!listEquals(
+      widget.settings.inventoryUnits,
+      oldWidget.settings.inventoryUnits,
+    )) {
+      _customUnitsCache = null;
+    }
+  }
 
   @override
   void dispose() {
@@ -69,257 +96,149 @@ class _InventoryPageState extends State<InventoryPage> {
     });
   }
 
-  Future<void> _openEditor([InventoryItem? existing]) async {
-    final nameCtrl = TextEditingController(text: existing?.namaBahan ?? '');
-    final stockCtrl = TextEditingController(
-      text: existing != null
-          ? CurrencyFormatter.formatNumber(existing.stokSaatIni)
-          : '',
-    );
-    final unitCtrl = TextEditingController(text: existing?.satuan ?? 'gram');
-    final minCtrl = TextEditingController(
-      text: existing != null
-          ? CurrencyFormatter.formatNumber(existing.batasMinimum)
-          : '100',
-    );
-    final costCtrl = TextEditingController(
-      text: existing != null && existing.hargaPerSatuan > 0
-          ? CurrencyFormatter.formatNumber(existing.hargaPerSatuan)
-          : '',
-    );
+  List<String> _resolvedUnitOptions() {
+    final result = <String>[];
+    final seenLower = <String>{};
+    void addUnit(String raw) {
+      final clean = raw.trim();
+      if (clean.isEmpty) return;
+      if (seenLower.add(clean.toLowerCase())) {
+        result.add(clean);
+      }
+    }
 
-    final ok = await showDialog<bool>(
+    for (final u in (_customUnitsCache ?? widget.settings.inventoryUnits)) {
+      addUnit(u);
+    }
+    for (final item in widget.inventory) {
+      addUnit(item.satuan);
+    }
+    if (result.isEmpty) {
+      for (final u in CafeSettings.defaultInventoryUnits) {
+        addUnit(u);
+      }
+    }
+    return result;
+  }
+
+  String get _defaultBranchId => widget.settings.primaryBranchId;
+
+  CafeBranch get _activeBranch => widget.settings.resolveBranchById(
+        widget.activeBranchId.trim().isNotEmpty
+            ? widget.activeBranchId
+            : _defaultBranchId,
+      );
+
+  List<InventoryItem> get _branchInventory {
+    if (widget.activeBranchId.trim().isEmpty) return widget.inventory;
+    final branchId = _activeBranch.branchId;
+    return widget.inventory
+        .where(
+          (item) =>
+              item.belongsToBranch(branchId, defaultBranchId: _defaultBranchId),
+        )
+        .toList();
+  }
+
+  List<StockMutationLog> get _branchStockLogs {
+    if (widget.activeBranchId.trim().isEmpty) return widget.stockLogs;
+    final branchId = _activeBranch.branchId;
+    return widget.stockLogs
+        .where(
+          (log) =>
+              log.belongsToBranch(branchId, defaultBranchId: _defaultBranchId),
+        )
+        .toList();
+  }
+
+  Set<String> _usedUnitsLower() => _branchInventory
+      .map((item) => item.satuan.trim().toLowerCase())
+      .where((u) => u.isNotEmpty)
+      .toSet();
+
+  Future<void> _saveUnits(List<String> units) async {
+    setState(() => _customUnitsCache = List<String>.from(units));
+    if (widget.onSaveUnits != null) {
+      await widget.onSaveUnits!(units);
+      return;
+    }
+    await widget.settingsRepo?.saveSettings(
+      widget.settings.copyWith(inventoryUnits: units),
+    );
+  }
+
+  Future<void> _openPageUnitsDialog() async {
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title:
-            Text(existing == null ? 'Tambah Bahan Baku' : 'Edit Bahan Baku'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtrl,
-                    decoration:
-                        const InputDecoration(labelText: 'Nama Bahan Baku'),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: stockCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration:
-                              const InputDecoration(labelText: 'Stok Saat Ini'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: unitCtrl,
-                          decoration: const InputDecoration(
-                              labelText: 'Satuan (gram/ml/pcs)'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: minCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: const InputDecoration(
-                              labelText: 'Batas Minimum'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: costCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: const InputDecoration(
-                            labelText: 'Harga Beli / Satuan',
-                            prefixText: 'Rp ',
-                            helperText: 'Untuk hitung HPP resep',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || nameCtrl.text.trim().isEmpty) return;
-
-    await widget.inventoryRepo?.upsertItem(
-      InventoryItem(
-        itemId: existing?.itemId ?? '',
-        namaBahan: nameCtrl.text.trim(),
-        stokSaatIni: double.tryParse(stockCtrl.text.trim()) ?? 0,
-        satuan: unitCtrl.text.trim().isEmpty ? 'pcs' : unitCtrl.text.trim(),
-        batasMinimum: double.tryParse(minCtrl.text.trim()) ?? 0,
-        hargaPerSatuan:
-            (double.tryParse(costCtrl.text.trim()) ?? 0).clamp(0, double.infinity).toDouble(),
-        updatedAt: DateTime.now(),
+      builder: (_) => _ManageUnitsDialog(
+        initialUnits: _resolvedUnitOptions(),
+        usedUnitsLower: _usedUnitsLower(),
+        focusAddInput: false,
+        onUnitsChanged: (updatedUnits, _) async => _saveUnits(updatedUnits),
       ),
     );
   }
 
-  Future<void> _adjustStockDialog(InventoryItem item) async {
-    final ctrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-    String selectedTipe = 'restock';
-
-    final confirmed = await showDialog<bool>(
+  Future<void> _openManageDialog([InventoryItem? existing]) async {
+    final result = await showDialog<
+        ({InventoryItem? savedItem, double? delta, String? tipe, String? catatan})>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Mutasi Stok: ${item.namaBahan}'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Jenis Mutasi Stok',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('Restock Masuk (+)'),
-                          selected: selectedTipe == 'restock',
-                          onSelected: (_) =>
-                              setDialogState(() => selectedTipe = 'restock'),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Koreksi Opname (+/-)'),
-                          selected: selectedTipe == 'koreksi',
-                          onSelected: (_) =>
-                              setDialogState(() => selectedTipe = 'koreksi'),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Waste / Rusak (-)'),
-                          selected: selectedTipe == 'waste',
-                          onSelected: (_) =>
-                              setDialogState(() => selectedTipe = 'waste'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: ctrl,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        signed: true,
-                        decimal: true,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: selectedTipe == 'restock'
-                            ? 'Jumlah Masuk (${item.satuan})'
-                            : selectedTipe == 'waste'
-                                ? 'Jumlah Terbuang (${item.satuan})'
-                                : 'Selisih Opname +/- (${item.satuan})',
-                        hintText: selectedTipe == 'koreksi'
-                            ? 'Contoh: 250 atau -100'
-                            : 'Contoh: 500',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: noteCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Catatan Mutasi (opsional)',
-                        hintText: 'Mis. Faktur supplier, tumpah, stock opname',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Terapkan'),
-            ),
-          ],
-        ),
+      builder: (_) => _InventoryManageDialog(
+        existing: existing,
+        initialUnits: _resolvedUnitOptions(),
+        usedUnitsLower: _usedUnitsLower(),
+        activeBranchId: _activeBranch.branchId,
+        onSaveUnits: _saveUnits,
       ),
     );
-    if (confirmed != true) return;
-    final rawVal = double.tryParse(ctrl.text.trim());
-    if (rawVal == null || rawVal == 0) return;
+    if (result == null) return;
 
-    final effectiveDelta = switch (selectedTipe) {
-      'restock' => rawVal.abs(),
-      'waste' => -rawVal.abs(),
-      _ => rawVal,
-    };
-    final catatan = noteCtrl.text.trim();
-    if (widget.onAdjustStock != null) {
-      await widget.onAdjustStock!(
-        item.itemId,
-        effectiveDelta,
-        selectedTipe,
-        catatan,
-      );
-    } else {
-      await widget.inventoryRepo?.adjustStock(
-        item.itemId,
-        effectiveDelta,
-        tipe: selectedTipe,
-        catatan: catatan,
-      );
+    if (result.savedItem != null) {
+      if (widget.onSaveItem != null) {
+        await widget.onSaveItem!(result.savedItem!);
+      } else {
+        await widget.inventoryRepo?.upsertItem(result.savedItem!);
+      }
+      return;
+    }
+
+    if (existing != null && result.delta != null) {
+      final tipe = result.tipe ?? 'restock';
+      final catatan = result.catatan ?? '';
+      if (widget.onAdjustStock != null) {
+        await widget.onAdjustStock!(existing.itemId, result.delta!, tipe, catatan);
+      } else {
+        await widget.inventoryRepo?.adjustStock(
+          existing.itemId,
+          result.delta!,
+          tipe: tipe,
+          catatan: catatan,
+        );
+      }
     }
   }
 
   Future<void> _confirmDelete(InventoryItem item) async {
+    final relationCheck = RelationGuards.checkInventoryDelete(
+      itemId: item.itemId,
+      itemName: item.namaBahan,
+      menus: widget.menus,
+    );
+    if (relationCheck.hasRelations) {
+      await showRelationBlockedDialog(
+        context,
+        title: 'Bahan Tidak Dapat Dihapus',
+        message: relationCheck.message,
+      );
+      return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Bahan Baku?'),
         content: Text(
-          'Bahan "${item.namaBahan}" akan dihapus dari inventori. Pastikan tidak ada resep aktif yang masih memakainya.',
+          'Bahan "${item.namaBahan}" akan dihapus permanen dari inventori.',
         ),
         actions: [
           TextButton(
@@ -335,35 +254,49 @@ class _InventoryPageState extends State<InventoryPage> {
       ),
     );
     if (confirmed != true) return;
-    if (widget.onDeleteItem != null) {
-      await widget.onDeleteItem!(item.itemId);
-    } else {
-      await widget.inventoryRepo?.deleteItem(item.itemId);
+    try {
+      if (widget.onDeleteItem != null) {
+        await widget.onDeleteItem!(item.itemId);
+      } else {
+        await widget.inventoryRepo?.deleteItem(item.itemId);
+      }
+    } on StateError catch (err) {
+      if (!mounted) return;
+      await showRelationBlockedDialog(
+        context,
+        title: 'Bahan Tidak Dapat Dihapus',
+        message: err.message,
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final lowCount = widget.inventory.where((i) => i.isLowStock).length;
-    final totalStockValue = widget.inventory.fold<double>(
+    final branchInventory = _branchInventory;
+    final branchLogs = _branchStockLogs;
+    final lowCount = branchInventory.where((i) => i.isLowStock).length;
+    final totalStockValue = branchInventory.fold<double>(
       0,
       (sum, item) => sum + item.nilaiTotalStok,
     );
     final q = _search.trim().toLowerCase();
-    final filtered = widget.inventory.where((i) {
+    final filtered = branchInventory.where((i) {
       if (_onlyLowStock && !i.isLowStock) return false;
-      if (q.isNotEmpty && !i.namaBahan.toLowerCase().contains(q)) {
+      if (q.isNotEmpty &&
+          !i.namaBahan.toLowerCase().contains(q) &&
+          !i.namaBrand.toLowerCase().contains(q)) {
         return false;
       }
       return true;
     }).toList();
 
-    final filteredLogs = widget.stockLogs.where((log) {
+    final filteredLogs = branchLogs.where((log) {
       if (q.isEmpty) return true;
       return log.namaBahan.toLowerCase().contains(q) ||
           log.catatan.toLowerCase().contains(q) ||
           log.tipeLabel.toLowerCase().contains(q);
     }).toList();
+    final branches = widget.settings.resolveBranches();
 
     return Padding(
       padding: const EdgeInsets.all(20),
@@ -383,6 +316,19 @@ class _InventoryPageState extends State<InventoryPage> {
                     'Manajemen Stok Bahan Baku & Kartu Stok',
                     style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
                   ),
+                  if (widget.activeBranchId.trim().isNotEmpty &&
+                      branches.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        'Cabang Aktif: ${_activeBranch.nama}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: PosColors.espresso,
+                        ),
+                      ),
+                    ),
                   if (totalStockValue > 0)
                     Text(
                       'Estimasi Nilai Persediaan Aktif: ${CurrencyFormatter.formatIdr(totalStockValue)}',
@@ -409,22 +355,27 @@ class _InventoryPageState extends State<InventoryPage> {
                       ButtonSegment(
                         value: 1,
                         icon: const Icon(Icons.history_rounded, size: 17),
-                        label: Text('Riwayat Mutasi (${widget.stockLogs.length})'),
+                        label: Text('Riwayat Mutasi (${branchLogs.length})'),
                       ),
                     ],
                     selected: {_activeTab},
                     onSelectionChanged: (s) =>
                         setState(() => _activeTab = s.first),
                   ),
-                  if (widget.inventory.isEmpty)
+                  if (branchInventory.isEmpty)
                     OutlinedButton.icon(
                       onPressed: () =>
                           widget.inventoryRepo?.seedDefaultInventoryIfEmpty(),
                       icon: const Icon(Icons.auto_awesome),
                       label: const Text('Muat Stok Contoh'),
                     ),
+                  OutlinedButton.icon(
+                    onPressed: _openPageUnitsDialog,
+                    icon: const Icon(Icons.straighten_rounded, size: 17),
+                    label: const Text('Kelola Satuan'),
+                  ),
                   FilledButton.icon(
-                    onPressed: () => _openEditor(),
+                    onPressed: () => _openManageDialog(),
                     icon: const Icon(Icons.add),
                     label: const Text('Tambah Bahan'),
                   ),
@@ -452,7 +403,7 @@ class _InventoryPageState extends State<InventoryPage> {
               ),
               if (_activeTab == 0) ...[
                 ChoiceChip(
-                  label: Text('Semua (${widget.inventory.length})'),
+                  label: Text('Semua (${branchInventory.length})'),
                   selected: !_onlyLowStock,
                   onSelected: (_) => setState(() => _onlyLowStock = false),
                 ),
@@ -517,14 +468,13 @@ class _InventoryPageState extends State<InventoryPage> {
                                       ),
                                     ),
                                   ),
-                                  OutlinedButton(
-                                    onPressed: () => _adjustStockDialog(item),
-                                    child: const Text('Restock / Ubah'),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Edit',
-                                    onPressed: () => _openEditor(item),
-                                    icon: const Icon(Icons.edit_outlined),
+                                  OutlinedButton.icon(
+                                    onPressed: () => _openManageDialog(item),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 17,
+                                    ),
+                                    label: const Text('Restock / Edit'),
                                   ),
                                   IconButton(
                                     tooltip: 'Hapus',
@@ -555,14 +505,50 @@ class _InventoryPageState extends State<InventoryPage> {
                                                 : PosColors.sage,
                                           ),
                                         ),
-                                        title: Text(
-                                          item.namaBahan,
-                                          style: const TextStyle(
-                                              fontWeight: FontWeight.w700),
+                                        title: Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                item.namaBahan,
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                            if (item.namaBrand.isNotEmpty) ...[
+                                              const SizedBox(width: 8),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 8,
+                                                  vertical: 2,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: PosColors.softCream,
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                  border: Border.all(
+                                                    color: PosColors.border,
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  item.namaBrand,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: PosColors.caramel,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
                                         ),
                                         subtitle: Text(
                                           [
                                             'Batas minimum: ${CurrencyFormatter.formatNumber(item.batasMinimum)} ${item.satuan}',
+                                            if (item.hargaBeliPerBrand > 0 &&
+                                                item.isiPerBrand > 0)
+                                              'Brand: ${CurrencyFormatter.formatIdr(item.hargaBeliPerBrand)} / ${CurrencyFormatter.formatNumber(item.isiPerBrand)} ${item.satuan}',
                                             if (item.hargaPerSatuan > 0)
                                               'Harga beli: ${CurrencyFormatter.formatIdr(item.hargaPerSatuan)}/${item.satuan} • Nilai: ${CurrencyFormatter.formatIdr(item.nilaiTotalStok)}',
                                           ].join(' • '),
@@ -746,6 +732,1241 @@ class _InventoryPageState extends State<InventoryPage> {
             ),
           );
       },
+      ),
+    );
+  }
+}
+
+class _InventoryManageDialog extends StatefulWidget {
+  const _InventoryManageDialog({
+    this.existing,
+    this.initialUnits = CafeSettings.defaultInventoryUnits,
+    this.usedUnitsLower = const <String>{},
+    this.activeBranchId = '',
+    this.onSaveUnits,
+  });
+
+  final InventoryItem? existing;
+  final List<String> initialUnits;
+  final Set<String> usedUnitsLower;
+  final String activeBranchId;
+  final Future<void> Function(List<String> units)? onSaveUnits;
+
+  @override
+  State<_InventoryManageDialog> createState() => _InventoryManageDialogState();
+}
+
+class _InventoryManageDialogState extends State<_InventoryManageDialog> {
+  static final List<TextInputFormatter> _nonNegativeFormatters = [
+    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+  ];
+
+  // 0 = Restock / Mutasi (khusus item existing), 1 = Edit Info & Brand
+  late int _activeTab;
+
+  // Controllers tab Edit / Tambah Bahan
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _brandNameCtrl;
+  late final TextEditingController _stockCtrl;
+  late String _selectedUnit;
+  late List<String> _unitOptions;
+  late final TextEditingController _minCtrl;
+  late final TextEditingController _brandPriceCtrl;
+  late final TextEditingController _brandQtyCtrl;
+  late final TextEditingController _costCtrl;
+
+  // Controllers & state tab Restock / Mutasi
+  final _adjustCtrl = TextEditingController();
+  final _noteCtrl = TextEditingController();
+  String _selectedTipe = 'restock';
+  late bool _restockByBrand;
+
+  String? _errorMsg;
+
+  bool get _hasBrandPack => (widget.existing?.isiPerBrand ?? 0) > 0;
+
+  static String _formatPlainNumber(double value) {
+    if (value <= 0) return '';
+    if (value == value.roundToDouble()) return value.toInt().toString();
+    return value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+  }
+
+  static String _formatPlainQty(double value) {
+    if (value == value.roundToDouble()) return value.toInt().toString();
+    return value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _activeTab = e == null ? 1 : 0;
+    _restockByBrand = (e?.isiPerBrand ?? 0) > 0;
+
+    final baseUnits = widget.initialUnits.isNotEmpty
+        ? List<String>.from(widget.initialUnits)
+        : List<String>.from(CafeSettings.defaultInventoryUnits);
+    final rawUnit = (e?.satuan ?? '').trim();
+    final matchedPreset = baseUnits.firstWhere(
+      (u) => u.toLowerCase() == rawUnit.toLowerCase(),
+      orElse: () => '',
+    );
+    if (rawUnit.isEmpty) {
+      _selectedUnit = baseUnits.first;
+      _unitOptions = baseUnits;
+    } else if (matchedPreset.isNotEmpty) {
+      _selectedUnit = matchedPreset;
+      _unitOptions = baseUnits;
+    } else {
+      _selectedUnit = rawUnit;
+      _unitOptions = [...baseUnits, rawUnit];
+    }
+
+    _nameCtrl = TextEditingController(text: e?.namaBahan ?? '');
+    _brandNameCtrl = TextEditingController(text: e?.namaBrand ?? '');
+    _stockCtrl = TextEditingController(
+      text: e != null
+          ? (e.stokSaatIni == 0 ? '0' : _formatPlainNumber(e.stokSaatIni))
+          : '',
+    );
+    _minCtrl = TextEditingController(
+      text: e != null
+          ? (e.batasMinimum == 0 ? '0' : _formatPlainNumber(e.batasMinimum))
+          : '100',
+    );
+    _brandPriceCtrl = TextEditingController(
+      text: e != null ? _formatPlainNumber(e.hargaBeliPerBrand) : '',
+    );
+    _brandQtyCtrl = TextEditingController(
+      text: e != null ? _formatPlainNumber(e.isiPerBrand) : '',
+    );
+    _costCtrl = TextEditingController(
+      text: e != null ? _formatPlainNumber(e.hargaPerSatuan) : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _brandNameCtrl.dispose();
+    _stockCtrl.dispose();
+    _minCtrl.dispose();
+    _brandPriceCtrl.dispose();
+    _brandQtyCtrl.dispose();
+    _costCtrl.dispose();
+    _adjustCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  void _clearError() {
+    if (_errorMsg != null) setState(() => _errorMsg = null);
+  }
+
+  Future<void> _openManageUnitsDialog({required bool focusAddInput}) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _ManageUnitsDialog(
+        initialUnits: _unitOptions,
+        usedUnitsLower: widget.usedUnitsLower,
+        focusAddInput: focusAddInput,
+        onUnitsChanged: (updatedUnits, addedUnit) async {
+          if (mounted) {
+            setState(() {
+              _unitOptions = updatedUnits;
+              if (addedUnit != null) {
+                _selectedUnit = addedUnit;
+              } else if (!_unitOptions.contains(_selectedUnit) &&
+                  _unitOptions.isNotEmpty) {
+                _selectedUnit = _unitOptions.first;
+              }
+              _errorMsg = null;
+            });
+          }
+          await widget.onSaveUnits?.call(updatedUnits);
+        },
+      ),
+    );
+  }
+
+  void _recalculateUnitPrice() {
+    final brandPrice = double.tryParse(_brandPriceCtrl.text.trim()) ?? 0;
+    final brandQty = double.tryParse(_brandQtyCtrl.text.trim()) ?? 0;
+    final unitCost = InventoryItem.calculateUnitCost(
+      brandPrice: brandPrice,
+      brandQuantity: brandQty,
+    );
+    if (unitCost > 0) {
+      _costCtrl.text = _formatPlainNumber(unitCost);
+    } else if (_brandPriceCtrl.text.trim().isNotEmpty &&
+        _brandQtyCtrl.text.trim().isNotEmpty) {
+      _costCtrl.text = '';
+    }
+    setState(() => _errorMsg = null);
+  }
+
+  void _submitMutation() {
+    final item = widget.existing;
+    if (item == null) return;
+    final useBrandMode =
+        _selectedTipe == 'restock' && _hasBrandPack && _restockByBrand;
+    final brandLabel = item.namaBrand.isNotEmpty ? item.namaBrand : 'Brand';
+    final rawVal = double.tryParse(_adjustCtrl.text.trim());
+    if (rawVal == null || rawVal.isNaN || rawVal.isInfinite || rawVal == 0) {
+      setState(() => _errorMsg = 'Masukkan jumlah mutasi yang valid.');
+      return;
+    }
+    if (_selectedTipe != 'koreksi' && rawVal < 0) {
+      setState(
+        () => _errorMsg = 'Jumlah tidak boleh bernilai negatif (< 0).',
+      );
+      return;
+    }
+    final delta = useBrandMode
+        ? rawVal * item.isiPerBrand
+        : (_selectedTipe == 'waste' ? -rawVal : rawVal);
+    if (item.stokSaatIni + delta < 0) {
+      setState(
+        () => _errorMsg =
+            'Stok setelah mutasi tidak boleh kurang dari 0 (${CurrencyFormatter.formatNumber(item.stokSaatIni)} ${item.satuan} tersedia).',
+      );
+      return;
+    }
+    final userNote = _noteCtrl.text.trim();
+    final resolvedNote = useBrandMode
+        ? (userNote.isEmpty
+            ? '${_formatPlainQty(rawVal)}x $brandLabel (${CurrencyFormatter.formatNumber(item.isiPerBrand)} ${item.satuan})'
+            : '${_formatPlainQty(rawVal)}x $brandLabel (${CurrencyFormatter.formatNumber(item.isiPerBrand)} ${item.satuan}) • $userNote')
+        : userNote;
+    Navigator.pop(
+      context,
+      (
+        savedItem: null,
+        delta: delta,
+        tipe: _selectedTipe,
+        catatan: resolvedNote,
+      ),
+    );
+  }
+
+  void _submitSaveItem() {
+    final nama = _nameCtrl.text.trim();
+    if (nama.isEmpty) {
+      setState(() => _errorMsg = 'Nama bahan baku wajib diisi.');
+      return;
+    }
+    double? parseValidNonNegative(String raw) {
+      if (raw.isEmpty) return 0.0;
+      final v = double.tryParse(raw);
+      if (v == null || v.isNaN || v.isInfinite || v < 0) return null;
+      return v;
+    }
+
+    final parsedStock = parseValidNonNegative(_stockCtrl.text.trim());
+    final parsedMin = parseValidNonNegative(_minCtrl.text.trim());
+    final brandPriceVal = parseValidNonNegative(_brandPriceCtrl.text.trim());
+    final brandQtyVal = parseValidNonNegative(_brandQtyCtrl.text.trim());
+    final parsedCost = parseValidNonNegative(_costCtrl.text.trim());
+
+    if (parsedStock == null || parsedMin == null) {
+      setState(
+        () => _errorMsg =
+            'Stok saat ini dan batas minimum harus angka valid (>= 0).',
+      );
+      return;
+    }
+    if (brandPriceVal == null || brandQtyVal == null || parsedCost == null) {
+      setState(
+        () => _errorMsg =
+            'Harga beli, isi per brand, dan harga satuan harus angka valid (>= 0).',
+      );
+      return;
+    }
+    if (brandPriceVal > 0 && brandQtyVal <= 0) {
+      setState(
+        () => _errorMsg =
+            'Isi per Brand harus lebih dari 0 agar harga satuan dapat dihitung.',
+      );
+      return;
+    }
+    if (brandQtyVal > 0 && brandPriceVal <= 0) {
+      setState(
+        () => _errorMsg =
+            'Harga Beli per Brand harus lebih dari 0 jika Isi per Brand diisi.',
+      );
+      return;
+    }
+
+    final autoCost = InventoryItem.calculateUnitCost(
+      brandPrice: brandPriceVal,
+      brandQuantity: brandQtyVal,
+    );
+    final effectiveUnitCost = autoCost > 0 ? autoCost : parsedCost;
+
+    Navigator.pop(
+      context,
+      (
+        savedItem: InventoryItem(
+          itemId: widget.existing?.itemId ?? '',
+          namaBahan: nama,
+          namaBrand: _brandNameCtrl.text.trim(),
+          stokSaatIni: parsedStock,
+          satuan: _selectedUnit,
+          batasMinimum: parsedMin,
+          hargaBeliPerBrand: brandPriceVal,
+          isiPerBrand: brandQtyVal,
+          hargaPerSatuan: effectiveUnitCost,
+          branchId: widget.existing?.branchId.trim().isNotEmpty == true
+              ? widget.existing!.branchId
+              : widget.activeBranchId,
+          updatedAt: DateTime.now(),
+        ),
+        delta: null,
+        tipe: null,
+        catatan: null,
+      ),
+    );
+  }
+
+  List<Widget> _buildMutationSection(InventoryItem item) {
+    final useBrandMode =
+        _selectedTipe == 'restock' && _hasBrandPack && _restockByBrand;
+    final parsedInput = double.tryParse(_adjustCtrl.text.trim());
+    final previewDelta = (parsedInput != null && parsedInput > 0)
+        ? (useBrandMode ? parsedInput * item.isiPerBrand : parsedInput)
+        : 0.0;
+    final brandLabel = item.namaBrand.isNotEmpty ? item.namaBrand : 'Brand';
+
+    return [
+      const Text(
+        'Jenis Mutasi Stok',
+        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+      ),
+      const SizedBox(height: 6),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          ChoiceChip(
+            label: const Text('Restock Masuk (+)'),
+            selected: _selectedTipe == 'restock',
+            onSelected: (_) => setState(() {
+              _selectedTipe = 'restock';
+              _errorMsg = null;
+            }),
+          ),
+          ChoiceChip(
+            label: const Text('Koreksi Opname (+/-)'),
+            selected: _selectedTipe == 'koreksi',
+            onSelected: (_) => setState(() {
+              _selectedTipe = 'koreksi';
+              _errorMsg = null;
+            }),
+          ),
+          ChoiceChip(
+            label: const Text('Waste / Rusak (-)'),
+            selected: _selectedTipe == 'waste',
+            onSelected: (_) => setState(() {
+              _selectedTipe = 'waste';
+              _errorMsg = null;
+            }),
+          ),
+        ],
+      ),
+      if (_selectedTipe == 'restock' && _hasBrandPack) ...[
+        const SizedBox(height: 12),
+        const Text(
+          'Cara Input Restock',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            ChoiceChip(
+              label: Text(
+                'Kemasan $brandLabel (${CurrencyFormatter.formatNumber(item.isiPerBrand)} ${item.satuan})',
+              ),
+              selected: _restockByBrand,
+              onSelected: (_) => setState(() {
+                _restockByBrand = true;
+                _errorMsg = null;
+              }),
+            ),
+            ChoiceChip(
+              label: Text('Satuan (${item.satuan})'),
+              selected: !_restockByBrand,
+              onSelected: (_) => setState(() {
+                _restockByBrand = false;
+                _errorMsg = null;
+              }),
+            ),
+          ],
+        ),
+      ],
+      const SizedBox(height: 12),
+      TextField(
+        controller: _adjustCtrl,
+        inputFormatters: _selectedTipe == 'koreksi'
+            ? null
+            : _nonNegativeFormatters,
+        keyboardType: TextInputType.numberWithOptions(
+          signed: _selectedTipe == 'koreksi',
+          decimal: true,
+        ),
+        onChanged: (_) => setState(() => _errorMsg = null),
+        decoration: InputDecoration(
+          labelText: useBrandMode
+              ? 'Jumlah Kemasan ($brandLabel)'
+              : (_selectedTipe == 'restock'
+                  ? 'Jumlah Masuk'
+                  : _selectedTipe == 'waste'
+                      ? 'Jumlah Terbuang'
+                      : 'Selisih Opname (+/-)'),
+          suffixText: useBrandMode ? ' kemasan' : ' ${item.satuan}',
+          hintText: useBrandMode
+              ? 'Contoh: 2'
+              : (_selectedTipe == 'koreksi'
+                  ? 'Contoh: 250 atau -100'
+                  : 'Contoh: 500'),
+        ),
+      ),
+      if (useBrandMode) ...[
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: PosColors.softCream,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: PosColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                previewDelta > 0
+                    ? 'Total masuk otomatis: +${CurrencyFormatter.formatNumber(previewDelta)} ${item.satuan} '
+                        '(${_formatPlainQty(parsedInput!)} × ${CurrencyFormatter.formatNumber(item.isiPerBrand)} ${item.satuan})'
+                    : '1 kemasan $brandLabel = ${CurrencyFormatter.formatNumber(item.isiPerBrand)} ${item.satuan}',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: previewDelta > 0 ? PosColors.sage : PosColors.mutedText,
+                ),
+              ),
+              if (previewDelta > 0) ...[
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    'Stok: ${CurrencyFormatter.formatNumber(item.stokSaatIni)} → ${CurrencyFormatter.formatNumber(item.stokSaatIni + previewDelta)} ${item.satuan}',
+                    if (item.hargaBeliPerBrand > 0)
+                      'Total belanja: ${CurrencyFormatter.formatIdr(parsedInput! * item.hargaBeliPerBrand)}',
+                  ].join(' • '),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: PosColors.espresso,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+      const SizedBox(height: 10),
+      TextField(
+        controller: _noteCtrl,
+        decoration: const InputDecoration(
+          labelText: 'Catatan Mutasi (opsional)',
+          hintText: 'Mis. Faktur supplier, tumpah, stock opname',
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _buildEditInfoSection() {
+    final unitLabel = _selectedUnit;
+    final parsedBrandPrice =
+        double.tryParse(_brandPriceCtrl.text.trim()) ?? 0;
+    final parsedBrandQty = double.tryParse(_brandQtyCtrl.text.trim()) ?? 0;
+    final isAutoCost = parsedBrandPrice > 0 && parsedBrandQty > 0;
+    final computedUnitCost = InventoryItem.calculateUnitCost(
+      brandPrice: parsedBrandPrice,
+      brandQuantity: parsedBrandQty,
+    );
+
+    return [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _nameCtrl,
+              onChanged: (_) => _clearError(),
+              decoration: const InputDecoration(labelText: 'Nama Bahan Baku'),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: TextField(
+              controller: _brandNameCtrl,
+              onChanged: (_) => _clearError(),
+              decoration: const InputDecoration(
+                labelText: 'Nama Brand',
+                hintText: 'Mis. Oatside, Aqua',
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 14),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _stockCtrl,
+              inputFormatters: _nonNegativeFormatters,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onChanged: (_) => _clearError(),
+              decoration: InputDecoration(
+                labelText: 'Stok Saat Ini',
+                hintText: '0',
+                suffixText: ' $unitLabel',
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey(
+                        'unit_${_selectedUnit}_${_unitOptions.join("|")}',
+                      ),
+                      initialValue: _selectedUnit,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Satuan'),
+                      items: _unitOptions
+                          .map(
+                            (u) => DropdownMenuItem<String>(
+                              value: u,
+                              child: Text(u, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) {
+                        if (val == null) return;
+                        setState(() {
+                          _selectedUnit = val;
+                          _errorMsg = null;
+                        });
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: 'Kelola Satuan',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () =>
+                          _openManageUnitsDialog(focusAddInput: true),
+                      child: Ink(
+                        width: 48,
+                        decoration: BoxDecoration(
+                          color: PosColors.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: PosColors.border),
+                        ),
+                        child: const Center(
+                          child: Icon(
+                            Icons.settings_outlined,
+                            size: 20,
+                            color: PosColors.espresso,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 14),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _minCtrl,
+              inputFormatters: _nonNegativeFormatters,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onChanged: (_) => _clearError(),
+              decoration: InputDecoration(
+                labelText: 'Batas Minimum',
+                hintText: '0',
+                suffixText: ' $unitLabel',
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: TextField(
+              controller: _costCtrl,
+              readOnly: isAutoCost,
+              inputFormatters: _nonNegativeFormatters,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onChanged: (_) => _clearError(),
+              decoration: InputDecoration(
+                labelText: 'Harga Beli / Satuan',
+                prefixText: 'Rp ',
+                suffixText: '/$unitLabel',
+                fillColor: isAutoCost ? PosColors.softCream : PosColors.surface,
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 16),
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: PosColors.softCream.withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: PosColors.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.calculate_outlined,
+                  size: 16,
+                  color: PosColors.caramel,
+                ),
+                const SizedBox(width: 6),
+                const Expanded(
+                  child: Text(
+                    'Kalkulator Kemasan Brand',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: PosColors.espresso,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: PosColors.surface,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: PosColors.border),
+                  ),
+                  child: const Text(
+                    'Opsional',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: PosColors.mutedText,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _brandPriceCtrl,
+                    inputFormatters: _nonNegativeFormatters,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (_) => _recalculateUnitPrice(),
+                    decoration: const InputDecoration(
+                      labelText: 'Harga Beli per Brand',
+                      prefixText: 'Rp ',
+                      hintText: 'Mis. 270000',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: _brandQtyCtrl,
+                    inputFormatters: _nonNegativeFormatters,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (_) => _recalculateUnitPrice(),
+                    decoration: InputDecoration(
+                      labelText: 'Isi per Brand',
+                      hintText: 'Mis. 1000',
+                      suffixText: ' $unitLabel',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (computedUnitCost > 0)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: PosColors.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: PosColors.sage.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 16,
+                      color: PosColors.sage,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Otomatis: ${CurrencyFormatter.formatIdr(computedUnitCost)} / $unitLabel '
+                        '(${CurrencyFormatter.formatIdr(parsedBrandPrice)} ÷ ${CurrencyFormatter.formatNumber(parsedBrandQty)} $unitLabel)',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: PosColors.sage,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Text(
+                'Isi Harga Beli per Brand & Isi per Brand ($unitLabel) untuk kalkulasi harga satuan otomatis.',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: PosColors.mutedText,
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildDialogTabButton({
+    required int value,
+    required IconData icon,
+    required String label,
+  }) {
+    final selected = _activeTab == value;
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: () => setState(() {
+          _activeTab = value;
+          _errorMsg = null;
+        }),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
+          decoration: BoxDecoration(
+            color: selected ? PosColors.surface : Colors.transparent,
+            borderRadius: BorderRadius.circular(9),
+            border: selected ? Border.all(color: PosColors.border) : null,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: selected ? PosColors.caramel : PosColors.mutedText,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: selected ? PosColors.espresso : PosColors.mutedText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final existing = widget.existing;
+    final isMutationTab = existing != null && _activeTab == 0;
+
+    return Dialog(
+      backgroundColor: PosColors.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 18, 16, 14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          existing == null
+                              ? 'Tambah Bahan Baku'
+                              : 'Restock / Edit: ${existing.namaBahan}',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: PosColors.espresso,
+                          ),
+                        ),
+                        if (existing != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            [
+                              'Stok saat ini: ${CurrencyFormatter.formatNumber(existing.stokSaatIni)} ${existing.satuan}',
+                              if (existing.namaBrand.isNotEmpty)
+                                existing.namaBrand,
+                            ].join(' • '),
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: PosColors.mutedText,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 20,
+                      color: PosColors.mutedText,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 18),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (existing != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: PosColors.softCream,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: PosColors.border),
+                        ),
+                        child: Row(
+                          children: [
+                            _buildDialogTabButton(
+                              value: 0,
+                              icon: Icons.add_box_outlined,
+                              label: 'Restock / Mutasi',
+                            ),
+                            const SizedBox(width: 4),
+                            _buildDialogTabButton(
+                              value: 1,
+                              icon: Icons.edit_outlined,
+                              label: 'Edit Info & Brand',
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    if (isMutationTab)
+                      ..._buildMutationSection(existing)
+                    else
+                      ..._buildEditInfoSection(),
+                    if (_errorMsg != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: PosColors.danger.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: PosColors.danger.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: Text(
+                          _errorMsg!,
+                          style: const TextStyle(
+                            color: PosColors.danger,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(88, 44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Batal'),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(116, 44),
+                    ),
+                    onPressed:
+                        isMutationTab ? _submitMutation : _submitSaveItem,
+                    child: Text(isMutationTab ? 'Terapkan' : 'Simpan'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ManageUnitsDialog extends StatefulWidget {
+  const _ManageUnitsDialog({
+    required this.initialUnits,
+    required this.usedUnitsLower,
+    required this.focusAddInput,
+    required this.onUnitsChanged,
+  });
+
+  final List<String> initialUnits;
+  final Set<String> usedUnitsLower;
+  final bool focusAddInput;
+  final Future<void> Function(List<String> updatedUnits, String? addedUnit)
+      onUnitsChanged;
+
+  @override
+  State<_ManageUnitsDialog> createState() => _ManageUnitsDialogState();
+}
+
+class _ManageUnitsDialogState extends State<_ManageUnitsDialog> {
+  final _ctrl = TextEditingController();
+  late List<String> _units;
+  String? _unitError;
+
+  @override
+  void initState() {
+    super.initState();
+    _units = List<String>.from(widget.initialUnits);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addUnit() async {
+    final clean = _ctrl.text.trim();
+    if (clean.isEmpty) {
+      setState(() => _unitError = 'Nama satuan wajib diisi.');
+      return;
+    }
+    final existingMatch = _units.firstWhere(
+      (u) => u.toLowerCase() == clean.toLowerCase(),
+      orElse: () => '',
+    );
+    if (existingMatch.isNotEmpty) {
+      setState(() => _unitError = 'Satuan "$existingMatch" sudah ada.');
+      return;
+    }
+    final next = [..._units, clean];
+    setState(() {
+      _units = next;
+      _ctrl.clear();
+      _unitError = null;
+    });
+    await widget.onUnitsChanged(next, clean);
+  }
+
+  Future<void> _deleteUnit(String unit) async {
+    if (widget.usedUnitsLower.contains(unit.toLowerCase())) {
+      setState(
+        () => _unitError =
+            'Satuan "$unit" masih dipakai oleh bahan baku aktif dan tidak bisa dihapus.',
+      );
+      return;
+    }
+    if (_units.length <= 1) {
+      setState(() => _unitError = 'Minimal harus tersisa 1 satuan.');
+      return;
+    }
+    final next = _units.where((u) => u != unit).toList();
+    setState(() {
+      _units = next;
+      _unitError = null;
+    });
+    await widget.onUnitsChanged(next, null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasLockedUnit = _units.any(
+      (u) => widget.usedUnitsLower.contains(u.toLowerCase()),
+    );
+
+    return Dialog(
+      backgroundColor: PosColors.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 18, 16, 14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Kelola Satuan Bahan',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: PosColors.espresso,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Tambah satuan baru atau hapus satuan yang tidak digunakan.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: PosColors.mutedText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 20,
+                      color: PosColors.mutedText,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _ctrl,
+                          autofocus: widget.focusAddInput,
+                          onChanged: (_) {
+                            if (_unitError != null) {
+                              setState(() => _unitError = null);
+                            }
+                          },
+                          onSubmitted: (_) => _addUnit(),
+                          decoration: const InputDecoration(
+                            labelText: 'Nama Satuan Baru',
+                            hintText: 'Contoh: galon, box, butir, ikat',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                        ),
+                        onPressed: _addUnit,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('Tambahkan'),
+                      ),
+                    ],
+                  ),
+                  if (_unitError != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: PosColors.danger.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: PosColors.danger.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      child: Text(
+                        _unitError!,
+                        style: const TextStyle(
+                          color: PosColors.danger,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  Text(
+                    'Daftar Satuan (${_units.length})',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: PosColors.espresso,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    child: SingleChildScrollView(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _units.map((u) {
+                          final isInUse =
+                              widget.usedUnitsLower.contains(u.toLowerCase());
+                          return InputChip(
+                            label: Text(
+                              u,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: isInUse ? PosColors.espresso : null,
+                              ),
+                            ),
+                            backgroundColor:
+                                isInUse ? PosColors.softCream : PosColors.surface,
+                            side: BorderSide(
+                              color: isInUse
+                                  ? PosColors.caramel.withValues(alpha: 0.45)
+                                  : PosColors.border,
+                            ),
+                            deleteIcon: Icon(
+                              isInUse
+                                  ? Icons.lock_outline_rounded
+                                  : Icons.close_rounded,
+                              size: 16,
+                              color: isInUse
+                                  ? PosColors.mutedText
+                                  : PosColors.danger,
+                            ),
+                            deleteButtonTooltipMessage: isInUse
+                                ? 'Satuan $u dipakai bahan baku aktif'
+                                : 'Hapus satuan $u',
+                            onDeleted: () => _deleteUnit(u),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ),
+                  if (hasLockedUnit) ...[
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Satuan bertanda gembok sedang dipakai bahan baku aktif.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: PosColors.mutedText,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(104, 44),
+                    ),
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Selesai'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

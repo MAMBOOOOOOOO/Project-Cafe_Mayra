@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/customer_receipt_pdf.dart';
 import '../theme/customer_theme.dart';
 
-class OrdersTab extends StatelessWidget {
+class OrdersTab extends StatefulWidget {
   const OrdersTab({
     super.key,
     required this.orders,
@@ -16,84 +16,135 @@ class OrdersTab extends StatelessWidget {
   final bool isLoading;
 
   @override
+  State<OrdersTab> createState() => _OrdersTabState();
+}
+
+class _OrdersTabState extends State<OrdersTab> {
+  static const int _historyBatch = 15;
+  int _historyLimit = _historyBatch;
+  int _lastHistoryCount = 0;
+  final ScrollController _scrollCtrl = SmoothScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollCtrl.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.removeListener(_onScroll);
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollCtrl.hasClients) return;
+    if (_historyLimit >= _lastHistoryCount) return;
+    if (_scrollCtrl.position.extentAfter < 280) {
+      setState(() => _historyLimit += _historyBatch);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (isLoading && orders.isEmpty) {
+    if (widget.isLoading && widget.orders.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final activeOrders = orders
+    final activeOrders = widget.orders
         .where((o) =>
             o.statusBayar != PaymentStatus.voided &&
             o.statusPesanan != OrderStatus.selesai)
         .toList();
-    final historyOrders = orders
+    final historyOrders = widget.orders
         .where((o) =>
             o.statusBayar == PaymentStatus.voided ||
             o.statusPesanan == OrderStatus.selesai)
         .toList();
+    _lastHistoryCount = historyOrders.length;
+    final displayedHistory = historyOrders.take(_historyLimit).toList();
+    final hasMoreHistory = displayedHistory.length < historyOrders.length;
 
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 960),
         child: ListView(
+          controller: _scrollCtrl,
           padding: const EdgeInsets.all(16),
           children: [
-        const Text(
-          'Pesanan & Status Real-Time',
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: CustomerColors.espresso,
-          ),
-        ),
-        const SizedBox(height: 14),
-        if (orders.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(
-                child: Text(
-                  'Belum ada pesanan. Yuk pilih menu favoritmu!',
-                  style: TextStyle(color: CustomerColors.mutedText),
-                ),
+            const Text(
+              'Pesanan & Status Real-Time',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: CustomerColors.espresso,
               ),
             ),
-          ),
-        if (activeOrders.isNotEmpty) ...[
-          const Text(
-            'Pesanan Aktif',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: CustomerColors.espresso,
-            ),
-          ),
-          const SizedBox(height: 8),
-          ...activeOrders.map((o) => _OrderCard(
-                order: o,
-                onTap: () => _showDigitalReceipt(context, o),
-              )),
-          const SizedBox(height: 16),
-        ],
-        if (historyOrders.isNotEmpty) ...[
-          const Text(
-            'Riwayat Pesanan',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: CustomerColors.espresso,
-            ),
-          ),
-          const SizedBox(height: 8),
-          ...historyOrders.map((o) => _OrderCard(
-                order: o,
-                onTap: () => _showDigitalReceipt(context, o),
-              )),
-        ],
-      ],
+            const SizedBox(height: 14),
+            if (widget.orders.isEmpty)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(
+                    child: Text(
+                      'Belum ada pesanan. Yuk pilih menu favoritmu!',
+                      style: TextStyle(color: CustomerColors.mutedText),
+                    ),
+                  ),
+                ),
+              ),
+            if (activeOrders.isNotEmpty) ...[
+              const Text(
+                'Pesanan Aktif',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: CustomerColors.espresso,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...activeOrders.map((o) => _OrderCard(
+                    order: o,
+                    onTap: () => _showDigitalReceipt(context, o),
+                  )),
+              const SizedBox(height: 16),
+            ],
+            if (historyOrders.isNotEmpty) ...[
+              const Text(
+                'Riwayat Pesanan',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: CustomerColors.espresso,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ...displayedHistory.map((o) => _OrderCard(
+                    order: o,
+                    onTap: () => _showDigitalReceipt(context, o),
+                  )),
+              if (hasMoreHistory)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Center(
+                    child: OutlinedButton.icon(
+                      onPressed: () =>
+                          setState(() => _historyLimit += _historyBatch),
+                      icon: const Icon(Icons.expand_more_rounded),
+                      label: Text(
+                        'Muat riwayat lainnya (${displayedHistory.length}/${historyOrders.length})',
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ],
         ),
       ),
     );
   }
+
+  CafeSettings get settings => widget.settings;
 
   void _showDigitalReceipt(BuildContext context, OrderModel order) {
     showModalBottomSheet<void>(
@@ -147,6 +198,12 @@ class OrdersTab extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               _infoRow('No. Pesanan', order.orderNumber),
+              if (order.branchId.trim().isNotEmpty ||
+                  settings.resolveBranches().length > 1)
+                _infoRow(
+                  'Cabang',
+                  settings.resolveBranchById(order.branchId).nama,
+                ),
               _infoRow('Waktu', DateFormatter.dateTime(order.createdAt)),
               _infoRow(
                 'Layanan',
@@ -162,12 +219,16 @@ class OrdersTab extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            '${item.qty}x ${item.namaMenu}',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          Expanded(
+                            child: Text(
+                              '${item.qty}x ${item.namaMenu}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           Text(CurrencyFormatter.formatIdr(item.subtotal)),
                         ],
                       ),
@@ -206,6 +267,19 @@ class OrdersTab extends StatelessWidget {
                 CurrencyFormatter.formatIdr(order.totalHarga),
                 bold: true,
               ),
+              if (order.metodeBayar == PaymentMethod.tunai &&
+                  order.uangDiterima > 0) ...[
+                _infoRow('Metode Bayar', order.metodeBayar.label),
+                _infoRow(
+                  'Uang Tunai',
+                  CurrencyFormatter.formatIdr(order.uangDiterima),
+                ),
+                _infoRow(
+                  'Kembalian',
+                  CurrencyFormatter.formatIdr(order.kembalian),
+                  bold: true,
+                ),
+              ],
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: () =>
@@ -224,18 +298,24 @@ class OrdersTab extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label,
+          Expanded(
+            child: Text(
+              label,
               style: TextStyle(
                 color: bold ? CustomerColors.espresso : CustomerColors.mutedText,
                 fontWeight: bold ? FontWeight.w800 : FontWeight.w500,
-              )),
-          Text(value,
-              style: TextStyle(
-                fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
-                color: bold ? CustomerColors.caramel : CustomerColors.espresso,
-              )),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            value,
+            style: TextStyle(
+              fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+              color: bold ? CustomerColors.caramel : CustomerColors.espresso,
+            ),
+          ),
         ],
       ),
     );
@@ -331,16 +411,20 @@ class _OrderCard extends StatelessWidget {
               ],
               const SizedBox(height: 10),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    CurrencyFormatter.formatIdr(order.totalHarga),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 15,
-                      color: CustomerColors.caramel,
+                  Expanded(
+                    child: Text(
+                      CurrencyFormatter.formatIdr(order.totalHarga),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                        color: CustomerColors.caramel,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   const Text(
                     'Lihat Struk →',
                     style: TextStyle(
@@ -415,14 +499,53 @@ class _OrderStepper extends StatelessWidget {
         : status == OrderStatus.diproses
             ? 1
             : 2;
-    return Row(
-      children: [
-        _stepDot('Menunggu', step >= 0),
-        _line(step >= 1),
-        _stepDot('Diproses', step >= 1),
-        _line(step >= 2),
-        _stepDot('Siap Diambil', step >= 2, highlight: step == 2),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final colWidth = constraints.maxWidth / 3;
+        final lineWidth = (colWidth - 28).clamp(0.0, colWidth);
+        return Stack(
+          children: [
+            if (lineWidth > 0) ...[
+              Positioned(
+                left: colWidth / 2 + 14,
+                top: 8,
+                width: lineWidth,
+                height: 2,
+                child: ColoredBox(
+                  color: step >= 1
+                      ? CustomerColors.caramel
+                      : Colors.grey.shade300,
+                ),
+              ),
+              Positioned(
+                left: colWidth * 1.5 + 14,
+                top: 8,
+                width: lineWidth,
+                height: 2,
+                child: ColoredBox(
+                  color: step >= 2
+                      ? CustomerColors.caramel
+                      : Colors.grey.shade300,
+                ),
+              ),
+            ],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _stepDot('Menunggu', step >= 0)),
+                Expanded(child: _stepDot('Diproses', step >= 1)),
+                Expanded(
+                  child: _stepDot(
+                    'Siap Diambil',
+                    step >= 2,
+                    highlight: step == 2,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -433,15 +556,19 @@ class _OrderStepper extends StatelessWidget {
             ? CustomerColors.caramel
             : Colors.grey.shade400;
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Icon(
           active ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
           size: 18,
           color: color,
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: 4),
         Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 11,
             fontWeight: active ? FontWeight.w700 : FontWeight.w500,
@@ -449,16 +576,6 @@ class _OrderStepper extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _line(bool active) {
-    return Expanded(
-      child: Container(
-        height: 2,
-        margin: const EdgeInsets.only(bottom: 14, left: 4, right: 4),
-        color: active ? CustomerColors.caramel : Colors.grey.shade300,
-      ),
     );
   }
 }

@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/inventory_item.dart';
+import '../models/menu_item.dart';
+import '../utils/relation_guards.dart';
 
 class InventoryRepository {
   InventoryRepository({FirebaseFirestore? firestore})
@@ -35,13 +37,26 @@ class InventoryRepository {
 
   Future<void> upsertItem(InventoryItem item) async {
     final docRef = item.itemId.isEmpty ? _ref.doc() : _ref.doc(item.itemId);
+    final sanitizedBrandPrice =
+        item.hargaBeliPerBrand < 0 ? 0.0 : item.hargaBeliPerBrand;
+    final sanitizedBrandQty = item.isiPerBrand < 0 ? 0.0 : item.isiPerBrand;
+    final sanitizedCost = item.hargaPerSatuan > 0
+        ? item.hargaPerSatuan
+        : InventoryItem.calculateUnitCost(
+            brandPrice: sanitizedBrandPrice,
+            brandQuantity: sanitizedBrandQty,
+          );
     final toSave = InventoryItem(
       itemId: docRef.id,
       namaBahan: item.namaBahan,
-      stokSaatIni: item.stokSaatIni,
+      namaBrand: item.namaBrand.trim(),
+      stokSaatIni: item.stokSaatIni < 0 ? 0.0 : item.stokSaatIni,
       satuan: item.satuan,
-      batasMinimum: item.batasMinimum,
-      hargaPerSatuan: item.hargaPerSatuan,
+      batasMinimum: item.batasMinimum < 0 ? 0.0 : item.batasMinimum,
+      hargaBeliPerBrand: sanitizedBrandPrice,
+      isiPerBrand: sanitizedBrandQty,
+      hargaPerSatuan: sanitizedCost < 0 ? 0.0 : sanitizedCost,
+      branchId: item.branchId.trim(),
       updatedAt: DateTime.now(),
     );
     await docRef.set(toSave.toMap());
@@ -79,6 +94,7 @@ class InventoryRepository {
         stokSesudah: next,
         tipe: resolvedTipe,
         catatan: catatan.trim(),
+        branchId: ((data['branch_id'] as String?) ?? '').trim(),
         createdAt: now,
       );
       tx.set(logDoc, log.toMap());
@@ -86,6 +102,17 @@ class InventoryRepository {
   }
 
   Future<void> deleteItem(String itemId) async {
+    final menuSnap = await _firestore.collection('menus').get();
+    final menus = menuSnap.docs
+        .map((d) => MenuItemModel.fromMap(d.data(), id: d.id))
+        .toList();
+    final check = RelationGuards.checkInventoryDelete(
+      itemId: itemId,
+      menus: menus,
+    );
+    if (check.hasRelations) {
+      throw StateError(check.message);
+    }
     await _ref.doc(itemId).delete();
   }
 

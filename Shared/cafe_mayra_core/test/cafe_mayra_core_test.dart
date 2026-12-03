@@ -133,6 +133,8 @@ void main() {
       expect(UserRole.customer.canOperateBarista, isFalse);
       expect(UserRole.customer.canManageCatalogAndStock, isFalse);
       expect(UserRole.customer.canViewReports, isFalse);
+      expect(UserRole.customer.canViewAndRegisterStaff, isFalse);
+      expect(UserRole.customer.canManageCafeSettings, isFalse);
       expect(UserRole.customer.canManageStaffAndSettings, isFalse);
     });
 
@@ -142,13 +144,18 @@ void main() {
       expect(UserRole.barista.canOperateBarista, isTrue);
       expect(UserRole.barista.canManageCatalogAndStock, isFalse);
       expect(UserRole.barista.canViewReports, isFalse);
+      expect(UserRole.barista.canViewAndRegisterStaff, isFalse);
+      expect(UserRole.barista.canManageCafeSettings, isFalse);
       expect(UserRole.barista.canManageStaffAndSettings, isFalse);
       expect(UserRole.fromValue('kasir'), UserRole.barista);
     });
 
-    test('manager can manage menu/stock/reports', () {
+    test('manager has near-admin access across settings, ops, and barista staff',
+        () {
       expect(UserRole.manager.canManageCatalogAndStock, isTrue);
       expect(UserRole.manager.canViewReports, isTrue);
+      expect(UserRole.manager.canViewAndRegisterStaff, isTrue);
+      expect(UserRole.manager.canManageCafeSettings, isTrue);
       expect(UserRole.manager.canManageStaffAndSettings, isFalse);
     });
 
@@ -157,11 +164,13 @@ void main() {
       expect(UserRole.admin.canOperateBarista, isTrue);
       expect(UserRole.admin.canManageCatalogAndStock, isTrue);
       expect(UserRole.admin.canViewReports, isTrue);
+      expect(UserRole.admin.canViewAndRegisterStaff, isTrue);
+      expect(UserRole.admin.canManageCafeSettings, isTrue);
       expect(UserRole.admin.canManageStaffAndSettings, isTrue);
     });
   });
 
-  group('InventoryItem & ShiftModel', () {
+  group('InventoryItem', () {
     test('detects low stock at or below minimum threshold', () {
       final low = InventoryItem(
         itemId: 'i1',
@@ -174,52 +183,42 @@ void main() {
       final safe = low.copyWith(stokSaatIni: 501);
       expect(low.isLowStock, isTrue);
       expect(safe.isLowStock, isFalse);
-    });
 
-    test('computes expected drawer cash for shift', () {
-      final shift = ShiftModel(
-        shiftId: 's1',
-        kasirId: 'k1',
-        kasirNama: 'Rani',
-        waktuBuka: DateTime(2026),
-        kasAwal: 200000,
-        totalTunai: 350000,
-        totalNonTunai: 120000,
-        statusShift: ShiftStatus.open,
-      );
-      expect(shift.kasSeharusnya, 550000);
-      expect(shift.totalPenjualan, 470000);
-    });
-  });
+      final negativeSanitized = InventoryItem.fromMap({
+        'item_id': 'i_neg',
+        'nama_bahan': 'Susu UHT',
+        'nama_brand': 'Greenfields',
+        'stok_saat_ini': -1,
+        'satuan': 'ml',
+        'batas_minimum': -10,
+        'harga_beli_per_brand': -22000,
+        'isi_per_brand': -1000,
+        'harga_per_satuan': -5,
+      });
+      expect(negativeSanitized.stokSaatIni, 0);
+      expect(negativeSanitized.batasMinimum, 0);
+      expect(negativeSanitized.hargaBeliPerBrand, 0);
+      expect(negativeSanitized.isiPerBrand, 0);
+      expect(negativeSanitized.hargaPerSatuan, 0);
+      expect(negativeSanitized.namaBrand, 'Greenfields');
 
-  group('PromoModel', () {
-    test('calculates percentage promo with minimum spend and max cap', () {
-      const promo = PromoModel(
-        promoId: 'p1',
-        nama: 'Promo Pagi 15%',
-        kode: 'MAYRA15',
-        tipe: PromoType.persen,
-        nilai: 15,
-        minBelanja: 30000,
-        maksDiskon: 10000,
-      );
-
-      expect(promo.calculateDiscount(25000), 0);
-      expect(promo.calculateDiscount(40000), 6000);
-      expect(promo.calculateDiscount(100000), 10000);
-    });
-
-    test('calculates nominal promo and respects active flag', () {
-      const promo = PromoModel(
-        promoId: 'p2',
-        nama: 'Hemat 5K',
-        kode: 'HEMAT5K',
-        tipe: PromoType.nominal,
-        nilai: 5000,
-        minBelanja: 20000,
-      );
-      expect(promo.calculateDiscount(25000), 5000);
-      expect(promo.copyWith(isActive: false).calculateDiscount(25000), 0);
+      final fromBrand = InventoryItem.fromMap({
+        'item_id': 'i_brand',
+        'nama_bahan': 'Susu UHT',
+        'nama_brand': 'Greenfields',
+        'stok_saat_ini': 2000,
+        'satuan': 'ml',
+        'batas_minimum': 500,
+        'harga_beli_per_brand': 22000,
+        'isi_per_brand': 1000,
+      });
+      expect(fromBrand.hargaPerSatuan, 22);
+      expect(fromBrand.nilaiTotalStok, 44000);
+      final roundTrip = InventoryItem.fromMap(fromBrand.toMap());
+      expect(roundTrip.namaBrand, 'Greenfields');
+      expect(roundTrip.hargaBeliPerBrand, 22000);
+      expect(roundTrip.isiPerBrand, 1000);
+      expect(roundTrip.hargaPerSatuan, 22);
     });
   });
 
@@ -321,14 +320,13 @@ void main() {
 
       const res = DebugResetResult(
         deletedOrders: 4,
-        deletedShifts: 1,
         deletedUsers: 12,
         resetDisplay: true,
         resetInventory: true,
       );
       expect(
         res.toSummaryText(),
-        'Reset debug berhasil: 4 pesanan dihapus, 1 shift dihapus, 12 data user dihapus, layar ke-2 direset, stok dihapus.',
+        'Reset debug berhasil: 4 pesanan dihapus, 12 data user dihapus, layar ke-2 direset, stok dihapus.',
       );
 
       expect(
@@ -420,7 +418,13 @@ void main() {
       expect(inventory.length, greaterThanOrEqualTo(20));
       expect(
         inventory.every(
-          (i) => i.namaBahan.isNotEmpty && i.stokSaatIni > 0 && i.hargaPerSatuan > 0,
+          (i) =>
+              i.namaBahan.isNotEmpty &&
+              i.namaBrand.isNotEmpty &&
+              i.stokSaatIni > 0 &&
+              i.isiPerBrand > 0 &&
+              i.hargaBeliPerBrand > 0 &&
+              i.hargaPerSatuan > 0,
         ),
         isTrue,
       );
@@ -432,27 +436,33 @@ void main() {
         isTrue,
       );
       expect(
+        menus.any((m) => m.resolvedCategories.length > 1),
+        isTrue,
+      );
+      expect(
+        inventory.any(
+          (i) =>
+              i.namaBahan.contains('Air') &&
+              i.satuan == 'ml' &&
+              i.isiPerBrand == 19000 &&
+              i.hargaPerSatuan == 1,
+        ),
+        isTrue,
+      );
+      expect(
         menus.every((m) => m.calculateHpp(inventory) > 0),
         isTrue,
       );
-
-      final promos = DebugResetService.buildSamplePromos();
-      expect(promos.length, greaterThanOrEqualTo(4));
-      expect(
-        promos.every((p) => p.nama.isNotEmpty && p.kode.isNotEmpty && p.nilai > 0),
-        isTrue,
-      );
-      expect(promos.map((p) => p.kode).toSet().length, promos.length);
     });
   });
 
   group('CafeSettings second display fields', () {
     test('round-trips second display configuration via toMap and fromMap', () {
       const original = CafeSettings(
+        enableSecondDisplay: false,
         displayTitle: 'Menu Spesial Minggu Ini',
         displayWelcomeMessage: 'Silakan scan QRIS di kasir.',
         displayShowShowcase: false,
-        displayShowPromos: false,
         displayShowMenus: true,
         displayShowQrisConfirmButton: false,
         carouselTransition: 'fade',
@@ -469,10 +479,10 @@ void main() {
       );
 
       final parsed = CafeSettings.fromMap(original.toMap());
+      expect(parsed.enableSecondDisplay, isFalse);
       expect(parsed.displayTitle, 'Menu Spesial Minggu Ini');
       expect(parsed.displayWelcomeMessage, 'Silakan scan QRIS di kasir.');
       expect(parsed.displayShowShowcase, isFalse);
-      expect(parsed.displayShowPromos, isFalse);
       expect(parsed.displayShowMenus, isTrue);
       expect(parsed.displayShowQrisConfirmButton, isFalse);
       expect(parsed.carouselTransition, 'fade');
@@ -519,12 +529,12 @@ void main() {
       expect(parsed.iconForCategory('Kopi Susu'), Icons.coffee_outlined);
     });
 
-    test('round-trips theme, printer, transfer accounts, and order channels',
+    test('round-trips printer, baud rate, transfer accounts, and inventory units',
         () {
       const original = CafeSettings(
-        themeId: 'aimaccha',
         slogan: 'Manisnya matcha setiap hari',
-        printMode: 'bluetooth',
+        printMode: 'cable',
+        serialBaudRate: 115200,
         selectedPrinterName: 'RPP02N Bluetooth Printer',
         printLogo: false,
         autoPrintReceipt: false,
@@ -536,22 +546,264 @@ void main() {
             accountHolder: 'PT Cafe Mayra',
           ),
         ],
-        activeOrderChannels: ['Direct', 'GoFood', 'Kurir Pak Budi'],
-        customOrderChannels: ['Kurir Pak Budi'],
+        inventoryUnits: ['gram', 'galon'],
       );
 
       final parsed = CafeSettings.fromMap(original.toMap());
-      expect(parsed.themeId, 'aimaccha');
       expect(parsed.slogan, 'Manisnya matcha setiap hari');
-      expect(parsed.printMode, 'bluetooth');
+      expect(parsed.printMode, 'cable');
+      expect(parsed.serialBaudRate, 115200);
       expect(parsed.selectedPrinterName, 'RPP02N Bluetooth Printer');
       expect(parsed.printLogo, isFalse);
       expect(parsed.autoPrintReceipt, isFalse);
       expect(parsed.kreditEnabled, isFalse);
       expect(parsed.transferAccounts.length, 1);
       expect(parsed.transferAccounts.first.bankName, 'Mandiri');
-      expect(parsed.activeOrderChannels, ['Direct', 'GoFood', 'Kurir Pak Budi']);
-      expect(parsed.customOrderChannels, ['Kurir Pak Budi']);
+      expect(parsed.inventoryUnits, ['gram', 'galon']);
+      expect(
+        const CafeSettings().inventoryUnits,
+        CafeSettings.defaultInventoryUnits,
+      );
+    });
+
+    test('resolves 1 default branch when branches empty and round-trips branches',
+        () {
+      const defaults = CafeSettings();
+      final resolvedDefault = defaults.resolveBranches();
+      expect(resolvedDefault.length, 1);
+      expect(resolvedDefault.first.branchId, 'cabang_utama');
+      expect(resolvedDefault.first.nama, 'Cafe Mayra');
+
+      const custom = CafeSettings(
+        branches: [
+          CafeBranch(
+            branchId: 'cabang_bekasi',
+            nama: 'Cafe Mayra Bekasi',
+            alamat: 'Jl. Ahmad Yani No. 8',
+            telepon: '0811-2233-4455',
+            jamOperasional: '09.00 - 23.00 WIB',
+            isOpen: true,
+          ),
+        ],
+      );
+      final roundTrip = CafeSettings.fromMap(custom.toMap());
+      expect(roundTrip.branches.length, 1);
+      expect(roundTrip.branches.first.nama, 'Cafe Mayra Bekasi');
+      expect(roundTrip.branches.first.jamOperasional, '09.00 - 23.00 WIB');
+    });
+
+    test(
+        'round-trips customer Beranda shelf titles and resolves custom vs automatic items',
+        () {
+      const catalog = [
+        MenuItemModel(
+          menuId: 'm1',
+          nama: 'Es Kopi Susu Mayra',
+          kategori: 'Kopi',
+          harga: 22000,
+          labelVisual: 'Best Seller',
+          deskripsi: '',
+          gambarUrl: '',
+          isAvailable: true,
+        ),
+        MenuItemModel(
+          menuId: 'm2',
+          nama: 'Matcha Cream Latte',
+          kategori: 'Matcha',
+          harga: 26000,
+          labelVisual: 'Baru',
+          deskripsi: '',
+          gambarUrl: '',
+          isAvailable: true,
+        ),
+        MenuItemModel(
+          menuId: 'm3',
+          nama: 'Almond Butter Croissant',
+          kategori: 'Pastry',
+          harga: 25000,
+          deskripsi: '',
+          gambarUrl: '',
+          isAvailable: true,
+        ),
+      ];
+
+      const autoSettings = CafeSettings();
+      final autoSpecials = autoSettings.resolveCustomerSpecialMenus(catalog);
+      expect(autoSpecials.map((m) => m.menuId), ['m1']);
+      final autoNew = autoSettings.resolveCustomerNewMenus(catalog, autoSpecials);
+      expect(autoNew.map((m) => m.menuId), ['m2', 'm3']);
+
+      const curated = CafeSettings(
+        customerSpecialTitle: 'Pilihan Chef',
+        customerSpecialMenuIds: ['m3', 'm1'],
+        customerNewTitle: 'Menu Segar',
+        customerNewMenuIds: ['m2'],
+      );
+      final parsed = CafeSettings.fromMap(curated.toMap());
+      expect(parsed.customerSpecialTitle, 'Pilihan Chef');
+      expect(parsed.customerSpecialMenuIds, ['m3', 'm1']);
+      expect(parsed.customerNewTitle, 'Menu Segar');
+      expect(parsed.customerNewMenuIds, ['m2']);
+      final customSpecials = parsed.resolveCustomerSpecialMenus(catalog);
+      expect(customSpecials.map((m) => m.menuId), ['m3', 'm1']);
+      final customNew = parsed.resolveCustomerNewMenus(catalog, customSpecials);
+      expect(customNew.map((m) => m.menuId), ['m2']);
+    });
+
+    test(
+        'resolves dynamic customerHomeShelves with custom shelves and 0-shelf empty override',
+        () {
+      const catalog = [
+        MenuItemModel(
+          menuId: 'm1',
+          nama: 'Es Kopi Susu Mayra',
+          kategori: 'Kopi',
+          harga: 22000,
+          labelVisual: 'Best Seller',
+          deskripsi: '',
+          gambarUrl: '',
+          isAvailable: true,
+        ),
+        MenuItemModel(
+          menuId: 'm2',
+          nama: 'Matcha Cream Latte',
+          kategori: 'Matcha',
+          harga: 26000,
+          labelVisual: 'Baru',
+          deskripsi: '',
+          gambarUrl: '',
+          isAvailable: true,
+        ),
+        MenuItemModel(
+          menuId: 'm3',
+          nama: 'Almond Butter Croissant',
+          kategori: 'Pastry',
+          harga: 25000,
+          deskripsi: '',
+          gambarUrl: '',
+          isAvailable: true,
+        ),
+      ];
+
+      const defaultSettings = CafeSettings();
+      final defaultShelves = defaultSettings.resolveCustomerHomeShelves();
+      expect(defaultShelves.length, 2);
+      expect(defaultShelves[0].title, 'Spesial Hari Ini');
+      expect(defaultShelves[1].title, 'Baru!');
+
+      const threeShelves = CafeSettings(
+        customerHomeShelvesCustomized: true,
+        customerHomeShelves: [
+          CustomerHomeShelf(
+            shelfId: 's1',
+            title: 'Andalan Pagi',
+            autoRule: CustomerHomeShelf.ruleSpecial,
+          ),
+          CustomerHomeShelf(
+            shelfId: 's2',
+            title: 'Rilisan Terbaru',
+            autoRule: CustomerHomeShelf.ruleNew,
+          ),
+          CustomerHomeShelf(
+            shelfId: 's3',
+            title: 'Pilihan Pastry',
+            autoRule: CustomerHomeShelf.ruleManual,
+            menuIds: ['m3'],
+          ),
+        ],
+      );
+      final parsedThree = CafeSettings.fromMap(threeShelves.toMap());
+      expect(parsedThree.customerHomeShelvesCustomized, isTrue);
+      final resolvedThree = parsedThree.resolveCustomerHomeShelves();
+      expect(resolvedThree.length, 3);
+      expect(resolvedThree[2].title, 'Pilihan Pastry');
+      final s1Items = parsedThree.resolveItemsForShelf(resolvedThree[0], catalog);
+      expect(s1Items.map((m) => m.menuId), ['m1']);
+      final s2Items = parsedThree.resolveItemsForShelf(
+        resolvedThree[1],
+        catalog,
+        priorItems: s1Items,
+      );
+      expect(s2Items.map((m) => m.menuId), ['m2', 'm3']);
+      final s3Items = parsedThree.resolveItemsForShelf(resolvedThree[2], catalog);
+      expect(s3Items.map((m) => m.menuId), ['m3']);
+
+      const deletedAll = CafeSettings(
+        customerHomeShelvesCustomized: true,
+        customerHomeShelves: [],
+      );
+      final parsedEmpty = CafeSettings.fromMap(deletedAll.toMap());
+      expect(parsedEmpty.customerHomeShelvesCustomized, isTrue);
+      expect(parsedEmpty.resolveCustomerHomeShelves(), isEmpty);
+
+      const toggledOff = CafeSettings(
+        customerHomeShelvesCustomized: true,
+        customerHomeShelves: [
+          CustomerHomeShelf(
+            shelfId: 's_off',
+            title: 'Rak Nonaktif',
+            autoRule: CustomerHomeShelf.ruleManual,
+            menuIds: ['m1'],
+            isActive: false,
+          ),
+        ],
+      );
+      final parsedOff = CafeSettings.fromMap(toggledOff.toMap());
+      expect(parsedOff.customerHomeShelves.first.isActive, isFalse);
+      expect(
+        parsedOff.resolveItemsForShelf(
+          parsedOff.customerHomeShelves.first,
+          catalog,
+        ),
+        isEmpty,
+      );
+    });
+
+    test(
+        'round-trips global menu customization options and resolves preset add-ons',
+        () {
+      const custom = CafeSettings(
+        presetDrinkAddons: [
+          MenuAddonOption(nama: 'Vanilla Syrup', harga: 6000),
+        ],
+        presetFoodAddons: [
+          MenuAddonOption(nama: 'Sambal Matah', harga: 4500),
+        ],
+        sugarLevelOptions: ['Normal', 'Extra Sweet'],
+        iceLevelOptions: ['Cold', 'Hot'],
+        quickNotePresets: ['Extra Panas'],
+      );
+      final parsed = CafeSettings.fromMap(custom.toMap());
+      expect(parsed.presetDrinkAddons.map((a) => a.nama), ['Vanilla Syrup']);
+      expect(parsed.presetFoodAddons.map((a) => a.nama), ['Sambal Matah']);
+      expect(parsed.sugarLevelOptions, ['Normal', 'Extra Sweet']);
+      expect(parsed.iceLevelOptions, ['Cold', 'Hot']);
+      expect(parsed.quickNotePresets, ['Extra Panas']);
+
+      const coffee = MenuItemModel(
+        menuId: 'm_c',
+        nama: 'Latte',
+        kategori: 'Kopi Klasik',
+        harga: 25000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+      );
+      const riceBowl = MenuItemModel(
+        menuId: 'm_f',
+        nama: 'Chicken Rice Bowl',
+        kategori: 'Makanan Berat',
+        harga: 35000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+      );
+      expect(parsed.resolveAddonsForMenu(coffee).map((a) => a.nama), [
+        'Vanilla Syrup',
+      ]);
+      expect(parsed.resolveAddonsForMenu(riceBowl).map((a) => a.nama), [
+        'Sambal Matah',
+      ]);
     });
   });
 
@@ -912,6 +1164,298 @@ void main() {
         ),
         isNull,
       );
+
+      // Indexed lookup variants cover formatted, local, and +62/62 forms
+      expect(
+        AuthService.buildPhoneLookupVariants('+62 813-1721-5190'),
+        containsAll([
+          '+62 813-1721-5190',
+          '081317215190',
+          '6281317215190',
+          '+6281317215190',
+        ]),
+      );
+      expect(
+        AuthService.buildEmailLookupVariants(' RAJA@Example.com '),
+        equals(['RAJA@Example.com', 'raja@example.com']),
+      );
+
+      // Phone-alias helpers support phone-only registration & email/phone login
+      expect(
+        AuthService.phoneToAuthAlias('+62 812-3456-7890'),
+        '081234567890@phone.cafemayra.local',
+      );
+      expect(
+        AuthService.isSyntheticPhoneAuthEmail(
+          '081234567890@phone.cafemayra.local',
+        ),
+        isTrue,
+      );
+      expect(
+        AuthService.isSyntheticPhoneAuthEmail('customer@cafemayra.com'),
+        isFalse,
+      );
+      expect(
+        AuthService.phoneFromAuthAlias('081234567890@phone.cafemayra.local'),
+        '081234567890',
+      );
+      expect(
+        AuthService.resolveLoginAuthEmail('+62 812-3456-7890'),
+        '081234567890@phone.cafemayra.local',
+      );
+      expect(
+        AuthService.resolveLoginAuthEmail('customer@cafemayra.com'),
+        'customer@cafemayra.com',
+      );
+    });
+  });
+
+  group('OrderModel & MenuItemModel regressions', () {
+    test('OrderModel toMap preserves orderChannel and void metadata on round-trip', () {
+      final order = OrderModel(
+        orderId: 'o_void_1',
+        orderNumber: 'TRX-0312-2026-007',
+        customerId: 'cust_1',
+        customerName: 'Raja',
+        kasirId: 'k1',
+        shiftId: 's1',
+        tipeOrder: OrderType.appAndroid,
+        orderChannel: 'WhatsApp',
+        tipeLayanan: ServiceType.takeaway,
+        items: const [
+          OrderItem(
+            menuId: 'm1',
+            namaMenu: 'Americano',
+            hargaSatuan: 18000,
+            qty: 1,
+          ),
+        ],
+        subtotal: 18000,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: 18000,
+        metodeBayar: PaymentMethod.qris,
+        uangDiterima: 18000,
+        kembalian: 0,
+        statusBayar: PaymentStatus.voided,
+        statusPesanan: OrderStatus.menunggu,
+        voidReason: 'Salah varian',
+        voidAuthorizedBy: 'mgr_1',
+        createdAt: DateTime(2026, 12, 3, 10, 0),
+      );
+
+      final roundTrip = OrderModel.fromMap(order.toMap(), id: order.orderId);
+      expect(roundTrip.orderChannel, 'WhatsApp');
+      expect(roundTrip.voidReason, 'Salah varian');
+      expect(roundTrip.voidAuthorizedBy, 'mgr_1');
+    });
+
+    test('MenuItemModel.isOutOfIngredients accepts precomputed inventoryById', () {
+      final now = DateTime(2026, 12, 3);
+      final stocked = InventoryItem(
+        itemId: 'inv_beans',
+        namaBahan: 'Biji Kopi',
+        stokSaatIni: 36,
+        satuan: 'gram',
+        batasMinimum: 50,
+        updatedAt: now,
+      );
+      final depleted = InventoryItem(
+        itemId: 'inv_beans',
+        namaBahan: 'Biji Kopi',
+        stokSaatIni: 0,
+        satuan: 'gram',
+        batasMinimum: 50,
+        updatedAt: now,
+      );
+      const menu = MenuItemModel(
+        menuId: 'm_espresso',
+        nama: 'Espresso',
+        kategori: 'Kopi',
+        harga: 16000,
+        deskripsi: 'Espresso shot',
+        gambarUrl: '',
+        isAvailable: true,
+        resep: [
+          RecipeIngredient(
+            inventoryItemId: 'inv_beans',
+            namaBahan: 'Biji Kopi',
+            jumlahPakai: 18,
+          ),
+        ],
+      );
+
+      expect(
+        menu.isOutOfIngredients(const [], inventoryById: {'inv_beans': stocked}),
+        isFalse,
+      );
+      expect(
+        menu.isOutOfIngredients(const [], inventoryById: {'inv_beans': depleted}),
+        isTrue,
+      );
+    });
+
+    test('MenuItemModel multi-category round-trip, hasCategory, and resolveAddonsForMenu', () {
+      const multi = MenuItemModel(
+        menuId: 'm_multi',
+        nama: 'Matcha Croissant Combo',
+        kategori: 'Snack & Pastry',
+        kategoriList: ['Snack & Pastry', 'Signature Mayra'],
+        harga: 35000,
+        deskripsi: 'Paket combo croissant dan matcha',
+        gambarUrl: '',
+        isAvailable: true,
+      );
+
+      final roundTrip = MenuItemModel.fromMap(multi.toMap(), id: multi.menuId);
+      expect(roundTrip.resolvedCategories, ['Snack & Pastry', 'Signature Mayra']);
+      expect(roundTrip.hasCategory('snack & pastry'), isTrue);
+      expect(roundTrip.hasCategory('signature mayra'), isTrue);
+      expect(roundTrip.categoriesLabel, 'Snack & Pastry • Signature Mayra');
+
+      const settings = CafeSettings();
+      expect(settings.resolveAddonsForMenu(roundTrip), isNotEmpty);
+    });
+
+    test('RelationGuards blocks delete when inventory, menu, order, or promo has active relations', () {
+      const menuWithRecipe = MenuItemModel(
+        menuId: 'm_latte',
+        nama: 'Caffe Latte',
+        kategori: 'Kopi',
+        harga: 25000,
+        deskripsi: 'Espresso + milk',
+        gambarUrl: '',
+        isAvailable: true,
+        resep: [
+          RecipeIngredient(
+            inventoryItemId: 'inv_kopi',
+            namaBahan: 'Biji Kopi',
+            jumlahPakai: 18,
+          ),
+        ],
+      );
+
+      final invBlocked = RelationGuards.checkInventoryDelete(
+        itemId: 'inv_kopi',
+        itemName: 'Biji Kopi',
+        menus: const [menuWithRecipe],
+      );
+      expect(invBlocked.hasRelations, isTrue);
+      expect(invBlocked.message, contains('Caffe Latte'));
+
+      final invAllowed = RelationGuards.checkInventoryDelete(
+        itemId: 'inv_unused',
+        itemName: 'Gula Cair',
+        menus: const [menuWithRecipe],
+      );
+      expect(invAllowed.hasRelations, isFalse);
+
+      final activeOrder = OrderModel(
+        orderId: 'o_1',
+        orderNumber: 'TRX-0312-2026-001',
+        customerId: 'c1',
+        customerName: 'Budi',
+        kasirId: 'k1',
+        shiftId: 's_open',
+        tipeOrder: OrderType.posWeb,
+        tipeLayanan: ServiceType.dineIn,
+        items: const [
+          OrderItem(
+            menuId: 'm_latte',
+            namaMenu: 'Caffe Latte',
+            hargaSatuan: 25000,
+            qty: 1,
+          ),
+        ],
+        subtotal: 25000,
+        diskon: 5000,
+        pajak: 2000,
+        biayaLayanan: 0,
+        totalHarga: 22000,
+        metodeBayar: PaymentMethod.qris,
+        uangDiterima: 22000,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.diproses,
+        promoId: 'promo_1',
+        createdAt: DateTime(2026, 12, 3),
+      );
+
+      const shelfSettings = CafeSettings(
+        customerHomeShelvesCustomized: true,
+        customerHomeShelves: [
+          CustomerHomeShelf(
+            shelfId: 's1',
+            title: 'Favorit Cafe',
+            menuIds: ['m_latte'],
+          ),
+        ],
+      );
+
+      final menuBlocked = RelationGuards.checkMenuDelete(
+        menuId: 'm_latte',
+        menuName: 'Caffe Latte',
+        settings: shelfSettings,
+        orders: [activeOrder],
+      );
+      expect(menuBlocked.hasRelations, isTrue);
+      expect(menuBlocked.message, contains('Favorit Cafe'));
+      expect(menuBlocked.message, contains('#TRX-0312-2026-001'));
+
+      final menuAllowed = RelationGuards.checkMenuDelete(
+        menuId: 'm_unused',
+        menuName: 'Teh Tawar',
+        settings: shelfSettings,
+        orders: [activeOrder],
+      );
+      expect(menuAllowed.hasRelations, isFalse);
+
+      final orderBlocked = RelationGuards.checkOrderDelete(
+        order: activeOrder,
+      );
+      expect(orderBlocked.hasRelations, isTrue);
+      expect(orderBlocked.message, contains('antrean barista'));
+
+      final completedOrder = activeOrder.copyWith(statusPesanan: OrderStatus.selesai);
+      expect(
+        RelationGuards.checkOrderDelete(order: completedOrder).hasRelations,
+        isFalse,
+      );
+
+      final branchInventory = InventoryItem(
+        itemId: 'inv_jkt',
+        namaBahan: 'Susu Segar',
+        stokSaatIni: 1000,
+        satuan: 'ml',
+        batasMinimum: 200,
+        branchId: 'cabang_jkt',
+        updatedAt: DateTime(2026, 12, 3),
+      );
+      expect(branchInventory.belongsToBranch('cabang_jkt'), isTrue);
+      expect(branchInventory.belongsToBranch('cabang_utama'), isFalse);
+
+      const branchList = [
+        CafeBranch(branchId: 'cabang_utama', nama: 'Pusat'),
+        CafeBranch(branchId: 'cabang_jkt', nama: 'Jakarta'),
+        CafeBranch(branchId: 'cabang_bdg', nama: 'Bandung'),
+      ];
+      final branchBlocked = RelationGuards.checkBranchDelete(
+        branchId: 'cabang_jkt',
+        branchName: 'Jakarta',
+        branches: branchList,
+        inventory: [branchInventory],
+      );
+      expect(branchBlocked.hasRelations, isTrue);
+      expect(branchBlocked.message, contains('stok bahan baku'));
+
+      final branchAllowed = RelationGuards.checkBranchDelete(
+        branchId: 'cabang_bdg',
+        branchName: 'Bandung',
+        branches: branchList,
+        inventory: [branchInventory],
+      );
+      expect(branchAllowed.hasRelations, isFalse);
     });
   });
 }

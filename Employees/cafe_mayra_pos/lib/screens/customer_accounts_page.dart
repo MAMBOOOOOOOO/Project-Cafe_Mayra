@@ -10,10 +10,6 @@ enum _CustomerFilter {
   semua('Semua'),
   repeatOrder('Repeat order'),
   sekaliBeli('Sekali beli'),
-  individu('Individu'),
-  bazarEvent('Bazar/Event'),
-  kantorInstansi('Kantor/Instansi'),
-  reseller('Reseller'),
   baruDiAplikasi('Baru di aplikasi');
 
   const _CustomerFilter(this.label);
@@ -128,6 +124,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
   _CustomerFilter _filter = _CustomerFilter.semua;
   _CustomerSort _sort = _CustomerSort.belanjaTerbesar;
   int _visibleLimit = _pageSize;
+  int _cachedVisibleCount = 0;
   late _CustomerMetricsSnapshot _snapshot;
 
   @override
@@ -141,10 +138,10 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
   void _onScroll() {
     if (!_scrollCtrl.hasClients) return;
     if (_scrollCtrl.position.extentAfter < 280) {
-      final totalVisible = _visibleRows().length;
-      if (_visibleLimit < totalVisible) {
+      if (_visibleLimit < _cachedVisibleCount) {
         setState(() {
-          _visibleLimit = (_visibleLimit + _pageSize).clamp(0, totalVisible);
+          _visibleLimit =
+              (_visibleLimit + _pageSize).clamp(0, _cachedVisibleCount);
         });
       }
     }
@@ -166,26 +163,6 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
     super.dispose();
   }
 
-  String _inferSegmentFromName(String name) {
-    final lower = name.toLowerCase();
-    if (lower.contains('kantor') ||
-        lower.contains('kelurahan') ||
-        lower.contains('instansi') ||
-        lower.contains('pt ') ||
-        lower.contains('cv ')) {
-      return 'Kantor/Instansi';
-    }
-    if (lower.contains('bazar') ||
-        lower.contains('event') ||
-        lower.contains('arisan')) {
-      return 'Bazar/Event';
-    }
-    if (lower.contains('reseller') || lower.contains('kafe')) {
-      return 'Reseller';
-    }
-    return 'Individu';
-  }
-
   _CustomerMetricsSnapshot _computeSnapshot() {
     final usersByUid = <String, AppUser>{};
     final guestUids = <String>{};
@@ -200,7 +177,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
     }
 
     final validOrders = widget.orders
-        .where((o) => o.statusBayar != PaymentStatus.voided)
+        .where((o) => o.statusBayar == PaymentStatus.lunas)
         .toList();
 
     final groupedOrders = <String, List<OrderModel>>{};
@@ -277,10 +254,9 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
         }
       }
 
-      final rawSegment = user?.customerSegment.trim() ?? '';
-      final resolvedSegment = (rawSegment.isNotEmpty && rawSegment != 'Individu')
-          ? rawSegment
-          : _inferSegmentFromName(name);
+      final accountLabel = (user != null && !user.isGuest)
+          ? 'Member Aplikasi'
+          : 'Walk-in / Guest';
 
       rows.add(
         _CustomerSummaryRow(
@@ -288,7 +264,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
           name: name,
           whatsapp: user?.whatsapp ?? '',
           email: user?.email ?? '',
-          segment: resolvedSegment,
+          segment: accountLabel,
           isAppUser: user != null && !user.isGuest,
           uid: user?.uid,
           photoUrl:
@@ -337,14 +313,6 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
           return r.isRepeat;
         case _CustomerFilter.sekaliBeli:
           return r.orderCount == 1;
-        case _CustomerFilter.individu:
-          return r.segment == 'Individu';
-        case _CustomerFilter.bazarEvent:
-          return r.segment == 'Bazar/Event';
-        case _CustomerFilter.kantorInstansi:
-          return r.segment == 'Kantor/Instansi';
-        case _CustomerFilter.reseller:
-          return r.segment == 'Reseller';
         case _CustomerFilter.baruDiAplikasi:
           return r.isNewInApp;
       }
@@ -384,7 +352,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
   void _exportCsv(List<_CustomerSummaryRow> rows) {
     final buffer = StringBuffer();
     buffer.writeln(
-        'Nama,Segmen,WhatsApp,Email,Jumlah Beli,Total Item,Total Belanja,Menu Favorit,Terakhir Beli');
+        'Nama,Tipe,WhatsApp,Email,Jumlah Beli,Total Item,Total Belanja,Menu Favorit,Terakhir Beli');
     for (final r in rows) {
       final escapedName = '"${r.name.replaceAll('"', '""')}"';
       final escapedTop = '"${r.topItemName.replaceAll('"', '""')}"';
@@ -413,14 +381,15 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
     final nameCtrl = TextEditingController();
     final waCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
-    String segment = 'Individu';
     String? err;
     bool saving = false;
 
     await showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+      builder: (ctx) => _OwnedControllersHost(
+        controllers: [nameCtrl, waCtrl, emailCtrl],
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('Tambah Pelanggan Baru'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400),
@@ -452,25 +421,6 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                       decoration: const InputDecoration(
                         labelText: 'Email (opsional)',
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<String>(
-                      initialValue: segment,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Segmen'),
-                      items: const [
-                        DropdownMenuItem(
-                            value: 'Individu', child: Text('Individu')),
-                        DropdownMenuItem(
-                            value: 'Kantor/Instansi',
-                            child: Text('Kantor/Instansi')),
-                        DropdownMenuItem(
-                            value: 'Bazar/Event', child: Text('Bazar/Event')),
-                        DropdownMenuItem(
-                            value: 'Reseller', child: Text('Reseller')),
-                      ],
-                      onChanged: (v) =>
-                          setDialogState(() => segment = v ?? 'Individu'),
                     ),
                     if (err != null) ...[
                       const SizedBox(height: 10),
@@ -519,15 +469,17 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                           nama: nameCtrl.text,
                           whatsapp: waCtrl.text,
                           email: emailCtrl.text,
-                          customerSegment: segment,
+                          customerSegment: 'Individu',
                         );
                         if (ctx.mounted) Navigator.pop(ctx);
                       } on FormatException catch (e) {
+                        if (!ctx.mounted) return;
                         setDialogState(() {
                           saving = false;
                           err = e.message;
                         });
                       } catch (e) {
+                        if (!ctx.mounted) return;
                         setDialogState(() {
                           saving = false;
                           err = 'Gagal menambah pelanggan: $e';
@@ -539,26 +491,23 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
           ],
         ),
       ),
+      ),
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      nameCtrl.dispose();
-      waCtrl.dispose();
-      emailCtrl.dispose();
-    });
   }
 
   Future<void> _openCustomerDetail(_CustomerSummaryRow row) async {
     final waCtrl = TextEditingController(text: row.whatsapp);
     final emailCtrl = TextEditingController(text: row.email);
     final nameCtrl = TextEditingController(text: row.name);
-    String segment = row.segment;
     String? editErr;
     bool saving = false;
 
     await showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+      builder: (ctx) => _OwnedControllersHost(
+        controllers: [waCtrl, emailCtrl, nameCtrl],
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
           title: Row(
             children: [
               UserProfileAvatar(
@@ -630,28 +579,6 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: segment,
-                            decoration:
-                                const InputDecoration(labelText: 'Segmen'),
-                            items: const [
-                              DropdownMenuItem(
-                                  value: 'Individu', child: Text('Individu')),
-                              DropdownMenuItem(
-                                  value: 'Kantor/Instansi',
-                                  child: Text('Kantor/Instansi')),
-                              DropdownMenuItem(
-                                  value: 'Bazar/Event',
-                                  child: Text('Bazar/Event')),
-                              DropdownMenuItem(
-                                  value: 'Reseller', child: Text('Reseller')),
-                            ],
-                            onChanged: (v) =>
-                                setDialogState(() => segment = v ?? 'Individu'),
-                          ),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -676,7 +603,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                   ] else ...[
                     const SizedBox(height: 10),
                     Text(
-                      'Segmen: ${row.segment} • WhatsApp: ${row.whatsapp.isEmpty ? 'WA belum ada' : row.whatsapp}',
+                      '${row.segment} • WhatsApp: ${row.whatsapp.isEmpty ? 'WA belum ada' : row.whatsapp}',
                       style: const TextStyle(color: PosColors.mutedText),
                     ),
                   ],
@@ -758,15 +685,17 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                             nama: nameCtrl.text,
                             whatsapp: waCtrl.text,
                             email: emailCtrl.text,
-                            customerSegment: segment,
+                            customerSegment: 'Individu',
                           );
                           if (ctx.mounted) Navigator.pop(ctx);
                         } on FormatException catch (e) {
+                          if (!ctx.mounted) return;
                           setDialogState(() {
                             saving = false;
                             editErr = e.message;
                           });
                         } catch (e) {
+                          if (!ctx.mounted) return;
                           setDialogState(() {
                             saving = false;
                             editErr = 'Gagal menyimpan profil: $e';
@@ -782,12 +711,8 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
           ],
         ),
       ),
+      ),
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      waCtrl.dispose();
-      emailCtrl.dispose();
-      nameCtrl.dispose();
-    });
   }
 
   Widget _miniStat(String label, String value) {
@@ -810,6 +735,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
   @override
   Widget build(BuildContext context) {
     final visible = _visibleRows();
+    _cachedVisibleCount = visible.length;
     final renderedCount =
         visible.length < _visibleLimit ? visible.length : _visibleLimit;
 
@@ -1214,8 +1140,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                                               color: PosColors.espresso,
                                             ),
                                           ),
-                                          if (r.segment != 'Individu' ||
-                                              r.isNewInApp)
+                                          if (r.isNewInApp)
                                             Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
@@ -1227,12 +1152,9 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                                                 borderRadius:
                                                     BorderRadius.circular(10),
                                               ),
-                                              child: Text(
-                                                r.isNewInApp &&
-                                                        r.segment == 'Individu'
-                                                    ? 'Baru di aplikasi'
-                                                    : r.segment,
-                                                style: const TextStyle(
+                                              child: const Text(
+                                                'Baru di aplikasi',
+                                                style: TextStyle(
                                                   fontSize: 10.5,
                                                   fontWeight: FontWeight.w700,
                                                   color: Color(0xFF6D28D9),
@@ -1340,5 +1262,31 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
       ),
     );
   }
+}
+
+class _OwnedControllersHost extends StatefulWidget {
+  const _OwnedControllersHost({
+    required this.controllers,
+    required this.builder,
+  });
+
+  final List<TextEditingController> controllers;
+  final WidgetBuilder builder;
+
+  @override
+  State<_OwnedControllersHost> createState() => _OwnedControllersHostState();
+}
+
+class _OwnedControllersHostState extends State<_OwnedControllersHost> {
+  @override
+  void dispose() {
+    for (final c in widget.controllers) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
 }
 

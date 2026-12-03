@@ -116,7 +116,19 @@ class CustomerReceiptPdf {
               pw.SizedBox(height: 3),
               _row('TOTAL', CurrencyFormatter.formatIdr(order.totalHarga),
                   bold: true),
-              _row('Metode', order.metodeBayar.label),
+              if (order.metodeBayar == PaymentMethod.tunai &&
+                  order.uangDiterima > 0) ...[
+                _row('Metode Bayar', order.metodeBayar.label),
+                _row(
+                  'Uang Tunai',
+                  CurrencyFormatter.formatIdr(order.uangDiterima),
+                ),
+                _row(
+                  'Kembalian',
+                  CurrencyFormatter.formatIdr(order.kembalian),
+                  bold: true,
+                ),
+              ],
               pw.Divider(),
               pw.Center(
                 child: pw.Text(

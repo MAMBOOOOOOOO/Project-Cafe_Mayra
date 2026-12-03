@@ -1,8 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../utils/formatters.dart';
 import 'app_user.dart';
+import 'enums.dart';
 import 'inventory_item.dart';
-import 'promo_model.dart';
 
 class RecipeIngredient {
   const RecipeIngredient({
@@ -97,6 +97,7 @@ class MenuItemModel {
     required this.menuId,
     required this.nama,
     required this.kategori,
+    this.kategoriList = const [],
     required this.harga,
     this.diskonTipe = PromoType.persen,
     this.diskonNilai = 0,
@@ -109,12 +110,14 @@ class MenuItemModel {
     required this.gambarUrl,
     required this.isAvailable,
     this.resep = const [],
+    this.branchId = '',
     this.updatedAt,
   });
 
   final String menuId;
   final String nama;
   final String kategori;
+  final List<String> kategoriList;
   final double harga;
   final PromoType diskonTipe;
   final double diskonNilai;
@@ -127,7 +130,14 @@ class MenuItemModel {
   final String gambarUrl;
   final bool isAvailable;
   final List<RecipeIngredient> resep;
+  final String branchId;
   final DateTime? updatedAt;
+
+  bool isAvailableInBranch(String targetBranchId) {
+    final scope = branchId.trim();
+    final target = targetBranchId.trim();
+    return scope.isEmpty || target.isEmpty || scope == target;
+  }
 
   static const List<String> visualLabelPresets = [
     '',
@@ -136,6 +146,46 @@ class MenuItemModel {
     'Rekomendasi Barista',
     'Favorit',
   ];
+
+  static List<String> normalizeCategoryList(
+    Iterable<String> rawCategories, {
+    String fallback = '',
+  }) {
+    final result = <String>[];
+    final seenLower = <String>{};
+    void addIfValid(String raw) {
+      final clean = raw.trim();
+      if (clean.isEmpty) return;
+      if (seenLower.add(clean.toLowerCase())) {
+        result.add(clean);
+      }
+    }
+
+    for (final cat in rawCategories) {
+      addIfValid(cat);
+    }
+    if (result.isEmpty && fallback.trim().isNotEmpty) {
+      addIfValid(fallback);
+    }
+    return result;
+  }
+
+  /// Effective list of categories for this menu item. Preserves backwards
+  /// compatibility with single-string [kategori] records.
+  List<String> get resolvedCategories =>
+      normalizeCategoryList(kategoriList, fallback: kategori);
+
+  bool hasCategory(String categoryName) {
+    final target = categoryName.trim().toLowerCase();
+    if (target.isEmpty) return false;
+    return resolvedCategories.any((c) => c.trim().toLowerCase() == target);
+  }
+
+  String get categoriesLabel {
+    final cats = resolvedCategories;
+    if (cats.isEmpty) return kategori;
+    return cats.join(' • ');
+  }
 
   double get nominalDiskon {
     if (diskonNilai <= 0 || harga <= 0) return 0;
@@ -246,8 +296,14 @@ class MenuItemModel {
     return minServings;
   }
 
-  bool isOutOfIngredients(List<InventoryItem> inventory) {
-    final servings = maxServingsFromInventory(inventory);
+  bool isOutOfIngredients(
+    List<InventoryItem> inventory, {
+    Map<String, InventoryItem>? inventoryById,
+  }) {
+    final servings = maxServingsFromInventory(
+      inventory,
+      inventoryById: inventoryById,
+    );
     return servings != null && servings <= 0;
   }
 
@@ -257,10 +313,24 @@ class MenuItemModel {
     final rawVariants = map['variants'] as List<dynamic>?;
     final hasAddonsKey = map.containsKey('addons');
     final rawAddons = map['addons'] as List<dynamic>?;
+    final rawKategori = ((map['kategori'] as String?) ?? '').trim();
+    final rawKategoriList = (map['kategori_list'] as List<dynamic>? ?? const [])
+        .whereType<String>()
+        .toList();
+    final normalizedCategories = normalizeCategoryList(
+      rawKategoriList,
+      fallback: rawKategori.isNotEmpty ? rawKategori : 'Signature Mayra',
+    );
+    final primaryCategory = rawKategori.isNotEmpty
+        ? rawKategori
+        : (normalizedCategories.isNotEmpty
+            ? normalizedCategories.first
+            : 'Signature Mayra');
     return MenuItemModel(
       menuId: (map['menu_id'] as String?) ?? id ?? '',
       nama: (map['nama'] as String?) ?? '',
-      kategori: (map['kategori'] as String?) ?? 'Signature Mayra',
+      kategori: primaryCategory,
+      kategoriList: normalizedCategories,
       harga: ((map['harga'] as num?) ?? 0).toDouble(),
       diskonTipe: PromoType.fromValue(map['diskon_tipe'] as String?),
       diskonNilai: ((map['diskon_nilai'] as num?) ?? 0).toDouble(),
@@ -288,6 +358,7 @@ class MenuItemModel {
           .whereType<Map<String, dynamic>>()
           .map(RecipeIngredient.fromMap)
           .toList(),
+      branchId: ((map['branch_id'] as String?) ?? '').trim(),
       updatedAt: map['updated_at'] != null
           ? parseFirestoreDate(map['updated_at'])
           : null,
@@ -295,10 +366,13 @@ class MenuItemModel {
   }
 
   Map<String, dynamic> toMap() {
+    final cats = resolvedCategories;
+    final primary = cats.isNotEmpty ? cats.first : kategori;
     return {
       'menu_id': menuId,
       'nama': nama,
-      'kategori': kategori,
+      'kategori': primary,
+      'kategori_list': cats,
       'harga': harga,
       'diskon_tipe': diskonTipe.value,
       'diskon_nilai': diskonNilai,
@@ -313,6 +387,7 @@ class MenuItemModel {
       'gambar_url': gambarUrl,
       'is_available': isAvailable,
       'resep': resep.map((e) => e.toMap()).toList(),
+      if (branchId.trim().isNotEmpty) 'branch_id': branchId.trim(),
       'updated_at': Timestamp.fromDate(updatedAt ?? DateTime.now()),
     };
   }
@@ -321,6 +396,7 @@ class MenuItemModel {
     String? menuId,
     String? nama,
     String? kategori,
+    List<String>? kategoriList,
     double? harga,
     PromoType? diskonTipe,
     double? diskonNilai,
@@ -333,12 +409,14 @@ class MenuItemModel {
     String? gambarUrl,
     bool? isAvailable,
     List<RecipeIngredient>? resep,
+    String? branchId,
     DateTime? updatedAt,
   }) {
     return MenuItemModel(
       menuId: menuId ?? this.menuId,
       nama: nama ?? this.nama,
       kategori: kategori ?? this.kategori,
+      kategoriList: kategoriList ?? this.kategoriList,
       harga: harga ?? this.harga,
       diskonTipe: diskonTipe ?? this.diskonTipe,
       diskonNilai: diskonNilai ?? this.diskonNilai,
@@ -351,6 +429,7 @@ class MenuItemModel {
       gambarUrl: gambarUrl ?? this.gambarUrl,
       isAvailable: isAvailable ?? this.isAvailable,
       resep: resep ?? this.resep,
+      branchId: branchId ?? this.branchId,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }

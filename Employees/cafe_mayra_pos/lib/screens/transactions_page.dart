@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import '../services/thermal_printer_service.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/hover_data_row.dart';
+import '../widgets/relation_blocked_dialog.dart';
 
 class TransactionsPage extends StatefulWidget {
   const TransactionsPage({
@@ -13,6 +14,7 @@ class TransactionsPage extends StatefulWidget {
     required this.currentUser,
     required this.orders,
     this.menus = const [],
+    this.activeBranchId = '',
     required this.settings,
     required this.orderRepo,
   });
@@ -20,6 +22,7 @@ class TransactionsPage extends StatefulWidget {
   final AppUser currentUser;
   final List<OrderModel> orders;
   final List<MenuItemModel> menus;
+  final String activeBranchId;
   final CafeSettings settings;
   final OrderRepository orderRepo;
 
@@ -102,7 +105,8 @@ class _TransactionsPageState extends State<TransactionsPage> {
   void didUpdateWidget(covariant TransactionsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.orders, widget.orders) ||
-        oldWidget.orders.length != widget.orders.length) {
+        oldWidget.orders.length != widget.orders.length ||
+        oldWidget.activeBranchId != widget.activeBranchId) {
       _rebuildEntries();
     }
   }
@@ -146,7 +150,13 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
   void _rebuildEntries() {
     final q = _search.trim().toLowerCase();
+    final branchId = widget.activeBranchId.trim();
+    final defaultBranchId = widget.settings.primaryBranchId;
     final filtered = widget.orders.where((o) {
+      if (branchId.isNotEmpty &&
+          !o.belongsToBranch(branchId, defaultBranchId: defaultBranchId)) {
+        return false;
+      }
       final matchStatus = _statusFilter == 'Semua' ||
           (_statusFilter == 'Lunas' && o.statusBayar == PaymentStatus.lunas) ||
           (_statusFilter == 'Menunggu' &&
@@ -625,6 +635,18 @@ class _TransactionDetailDialogState extends State<_TransactionDetailDialog> {
   bool _busy = false;
 
   Future<void> _confirmAndDelete() async {
+    final relationCheck = RelationGuards.checkOrderDelete(
+      order: widget.order,
+    );
+    if (relationCheck.hasRelations) {
+      await showRelationBlockedDialog(
+        context,
+        title: 'Transaksi Tidak Dapat Dihapus',
+        message: relationCheck.message,
+      );
+      return;
+    }
+
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -650,6 +672,13 @@ class _TransactionDetailDialogState extends State<_TransactionDetailDialog> {
     try {
       await widget.onDelete();
       if (mounted) Navigator.pop(context, true);
+    } on StateError catch (err) {
+      if (!mounted) return;
+      await showRelationBlockedDialog(
+        context,
+        title: 'Transaksi Tidak Dapat Dihapus',
+        message: err.message,
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }

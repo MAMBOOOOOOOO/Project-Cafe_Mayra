@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../services/image_picker_helper.dart';
 import '../services/settings_backup_service.dart';
+import '../services/thermal_connection_service.dart';
 import '../services/thermal_printer_service.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/unsaved_settings_bar.dart';
@@ -17,8 +18,6 @@ class CafeSettingsPage extends StatefulWidget {
     this.orders = const [],
     this.menus = const [],
     this.inventory = const [],
-    this.promos = const [],
-    this.shifts = const [],
     this.onSaveSettings,
     this.onOpenReports,
     this.onOpenDebugReset,
@@ -29,8 +28,6 @@ class CafeSettingsPage extends StatefulWidget {
   final List<OrderModel> orders;
   final List<MenuItemModel> menus;
   final List<InventoryItem> inventory;
-  final List<PromoModel> promos;
-  final List<ShiftModel> shifts;
   final Future<void> Function(CafeSettings updated)? onSaveSettings;
   final VoidCallback? onOpenReports;
   final VoidCallback? onOpenDebugReset;
@@ -77,10 +74,12 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
 
   late CafeSettings _baseline;
   late String _printMode;
+  late int _serialBaudRate;
   late String _selectedPrinterName;
   late int _paperMm;
   late bool _printLogo;
   late bool _autoPrintReceipt;
+  late bool _enableSecondDisplay;
   late bool _tunai;
   late bool _qris;
   late bool _debit;
@@ -91,8 +90,13 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
   String _cachedQrisSource = '';
   bool _saving = false;
   bool _testingPrint = false;
+  bool _connectingPrinter = false;
 
-  void _onChanged() => setState(() {});
+  bool _syncing = false;
+
+  void _onChanged() {
+    if (!_syncing && mounted) setState(() {});
+  }
 
   @override
   void initState() {
@@ -106,14 +110,14 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     _taxCtrl = TextEditingController()..addListener(_onChanged);
     _serviceCtrl = TextEditingController()..addListener(_onChanged);
     _qrisIdCtrl = TextEditingController()..addListener(_onChanged);
-    _syncFromWidget(widget.settings);
+    _syncFromWidget(widget.settings, fallbackBankIfEmpty: true);
   }
 
   @override
   void didUpdateWidget(covariant CafeSettingsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.settings != widget.settings && !_saving) {
-      _syncFromWidget(widget.settings);
+    if (oldWidget.settings != widget.settings && !_saving && !_hasChanges) {
+      _syncFromWidget(widget.settings, fallbackBankIfEmpty: false);
     }
   }
 
@@ -124,9 +128,12 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     _bankCtrls.clear();
   }
 
-  void _setBankControllers(List<TransferBankAccount> accounts) {
+  void _setBankControllers(
+    List<TransferBankAccount> accounts, {
+    bool fallbackIfEmpty = false,
+  }) {
     _clearBankControllers();
-    final source = accounts.isEmpty
+    final source = (accounts.isEmpty && fallbackIfEmpty)
         ? const [
             TransferBankAccount(
               bankName: 'BCA',
@@ -144,28 +151,41 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     }
   }
 
-  void _syncFromWidget(CafeSettings s) {
-    _baseline = s;
-    _nameCtrl.text = s.namaKafe;
-    _phoneCtrl.text = s.telepon;
-    _sloganCtrl.text = s.slogan;
-    _addressCtrl.text = s.alamat;
-    _headerCtrl.text = s.headerStruk;
-    _footerCtrl.text = s.footerStruk;
-    _taxCtrl.text = s.pajakPersen.toString();
-    _serviceCtrl.text = s.servicePersen.toString();
-    _qrisIdCtrl.text = s.qrisMerchantId;
-    _printMode = s.printMode;
-    _selectedPrinterName = s.selectedPrinterName;
-    _paperMm = s.paperSizeMm;
-    _printLogo = s.printLogo;
-    _autoPrintReceipt = s.autoPrintReceipt;
-    _tunai = s.tunaiEnabled;
-    _qris = s.qrisEnabled;
-    _debit = s.debitEnabled;
-    _kredit = s.kreditEnabled;
-    _qrisImageBase64 = s.qrisImageBase64;
-    _setBankControllers(s.transferAccounts);
+  void _syncFromWidget(CafeSettings s, {bool fallbackBankIfEmpty = false}) {
+    _syncing = true;
+    try {
+      _baseline = s;
+      _nameCtrl.text = s.namaKafe;
+      _phoneCtrl.text = s.telepon;
+      _sloganCtrl.text = s.slogan;
+      _addressCtrl.text = s.alamat;
+      _headerCtrl.text = s.headerStruk;
+      _footerCtrl.text = s.footerStruk;
+      _taxCtrl.text = s.pajakPersen.toString();
+      _serviceCtrl.text = s.servicePersen.toString();
+      _qrisIdCtrl.text = s.qrisMerchantId;
+      _printMode = s.printMode;
+      _serialBaudRate = const [9600, 19200, 38400, 57600, 115200]
+              .contains(s.serialBaudRate)
+          ? s.serialBaudRate
+          : 9600;
+      _selectedPrinterName = s.selectedPrinterName;
+      _paperMm = s.paperSizeMm;
+      _printLogo = s.printLogo;
+      _autoPrintReceipt = s.autoPrintReceipt;
+      _enableSecondDisplay = s.enableSecondDisplay;
+      _tunai = s.tunaiEnabled;
+      _qris = s.qrisEnabled;
+      _debit = s.debitEnabled;
+      _kredit = s.kreditEnabled;
+      _qrisImageBase64 = s.qrisImageBase64;
+      _setBankControllers(
+        s.transferAccounts,
+        fallbackIfEmpty: fallbackBankIfEmpty && s.transferAccounts.isEmpty,
+      );
+    } finally {
+      _syncing = false;
+    }
   }
 
   @override
@@ -200,13 +220,17 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         telepon: _phoneCtrl.text.trim(),
         headerStruk: _headerCtrl.text.trim(),
         footerStruk: _footerCtrl.text.trim(),
-        pajakPersen: double.tryParse(_taxCtrl.text.trim()) ?? 0,
-        servicePersen: double.tryParse(_serviceCtrl.text.trim()) ?? 0,
+        pajakPersen:
+            (double.tryParse(_taxCtrl.text.trim()) ?? 0).clamp(0.0, 100.0),
+        servicePersen:
+            (double.tryParse(_serviceCtrl.text.trim()) ?? 0).clamp(0.0, 100.0),
         printMode: _printMode,
+        serialBaudRate: _serialBaudRate,
         selectedPrinterName: _selectedPrinterName,
         paperSizeMm: _paperMm,
         printLogo: _printLogo,
         autoPrintReceipt: _autoPrintReceipt,
+        enableSecondDisplay: _enableSecondDisplay,
         tunaiEnabled: _tunai,
         qrisEnabled: _qris,
         debitEnabled: _debit,
@@ -236,10 +260,12 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         d.pajakPersen != b.pajakPersen ||
         d.servicePersen != b.servicePersen ||
         d.printMode != b.printMode ||
+        d.serialBaudRate != b.serialBaudRate ||
         d.selectedPrinterName != b.selectedPrinterName ||
         d.paperSizeMm != b.paperSizeMm ||
         d.printLogo != b.printLogo ||
         d.autoPrintReceipt != b.autoPrintReceipt ||
+        d.enableSecondDisplay != b.enableSecondDisplay ||
         d.tunaiEnabled != b.tunaiEnabled ||
         d.qrisEnabled != b.qrisEnabled ||
         d.debitEnabled != b.debitEnabled ||
@@ -285,6 +311,14 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
           content: Text(message),
         ),
       );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PosColors.danger,
+          content: Text('Gagal menyimpan pengaturan: $e'),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -308,73 +342,13 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
   }
 
   Future<void> _openPrinterDialog() async {
-    final ctrl = TextEditingController(text: _selectedPrinterName);
-    final presets = [
-      'POS-58 Thermal USB',
-      'RPP02N Bluetooth Printer',
-      'Epson TM-T82X (80mm)',
-      'Print Dialog Browser / PDF',
-    ];
     final selected = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Pilih Printer Nota'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: SizedBox(
-            width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _printMode == 'bluetooth'
-                        ? 'Pastikan printer Bluetooth aktif & sudah di-pair di perangkat, lalu pilih atau ketik nama printer:'
-                        : 'Masukkan nama printer default atau pilih preset untuk referensi kasir:',
-                    style: const TextStyle(
-                        fontSize: 12.5, color: PosColors.mutedText),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: ctrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Nama Printer',
-                      hintText: 'Contoh: RPP02N Bluetooth Printer',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: presets
-                        .map(
-                          (p) => ActionChip(
-                            label:
-                                Text(p, style: const TextStyle(fontSize: 12)),
-                            onPressed: () => ctrl.text = p,
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Simpan Printer'),
-          ),
-        ],
+      builder: (_) => _PrinterNameDialog(
+        initialName: _selectedPrinterName,
+        printMode: _printMode,
       ),
     );
-    ctrl.dispose();
     if (selected != null && mounted) {
       setState(() => _selectedPrinterName = selected);
     }
@@ -396,14 +370,52 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     await _save(message: 'Foto QRIS toko diperbarui.');
   }
 
+  Future<void> _connectHardwarePrinter({required bool bluetooth}) async {
+    if (_connectingPrinter) return;
+    setState(() => _connectingPrinter = true);
+    try {
+      final svc = ThermalConnectionService.instance;
+      final deviceName = bluetooth
+          ? await svc.connectBluetooth()
+          : await svc.connectCable(baudRate: _serialBaudRate);
+      if (!mounted) return;
+      setState(() {
+        _printMode = bluetooth ? 'bluetooth' : 'cable';
+        _selectedPrinterName = deviceName;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PosColors.sage,
+          content: Text('Printer terhubung: $deviceName'),
+        ),
+      );
+    } on StateError catch (err) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PosColors.amber,
+          content: Text(err.message),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _connectingPrinter = false);
+    }
+  }
+
+  Future<void> _disconnectHardwarePrinter() async {
+    await ThermalConnectionService.instance.disconnect();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Koneksi printer fisik diputuskan.')),
+    );
+  }
+
   Future<void> _downloadBackup() async {
     final filename = SettingsBackupService.downloadBackupJson(
       settings: _draftSettings,
       orders: widget.orders,
       menus: widget.menus,
       inventory: widget.inventory,
-      promos: widget.promos,
-      shifts: widget.shifts,
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -473,6 +485,8 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                 _buildStoreProfileCard(),
                 const SizedBox(height: 14),
                 _buildPrinterCard(),
+                const SizedBox(height: 14),
+                _buildFeaturesVisibilityCard(),
                 const SizedBox(height: 14),
                 _buildDemoDataCard(),
                 const SizedBox(height: 14),
@@ -738,6 +752,9 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
 
   Widget _buildPrinterCard() {
     final isBluetooth = _printMode == 'bluetooth';
+    final isCable = _printMode == 'cable';
+    final isWindow = !isBluetooth && !isCable;
+
     return _sectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -761,11 +778,19 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                   onTap: () => setState(() => _printMode = 'bluetooth'),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _printModeOption(
+                  label: 'Kabel USB',
+                  selected: isCable,
+                  onTap: () => setState(() => _printMode = 'cable'),
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: _printModeOption(
                   label: 'Jendela print',
-                  selected: !isBluetooth,
+                  selected: isWindow,
                   onTap: () => setState(() => _printMode = 'window'),
                 ),
               ),
@@ -774,21 +799,138 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
           const SizedBox(height: 8),
           Text(
             isBluetooth
-                ? 'Nyalakan printer Bluetooth, lalu tekan Pilih printer. Dipakai untuk printer Bluetooth thermal yang terdaftar di perangkat.'
-                : 'Menggunakan dialog print sistem / browser saat mencetak nota dan tiket dapur PDF.',
+                ? 'Menyambung ke printer thermal Bluetooth via Web Bluetooth GATT (ESC/POS).'
+                : isCable
+                    ? 'Menyambung ke printer kabel USB/Serial via Web Serial (ESC/POS). Otomatis fallback ke dialog print bila belum tersambung.'
+                    : 'Menggunakan dialog print sistem / browser saat mencetak nota dan tiket dapur PDF.',
             style: const TextStyle(fontSize: 12, color: PosColors.mutedText),
           ),
-          if (_selectedPrinterName.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Printer terpilih: $_selectedPrinterName',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: PosColors.sage,
-              ),
+          if (isCable) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Text(
+                  'Baud Rate Kabel',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: PosColors.espresso,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 168,
+                  child: DropdownButtonFormField<int>(
+                    initialValue: _serialBaudRate,
+                    isExpanded: true,
+                    isDense: true,
+                    decoration: const InputDecoration(
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 9600, child: Text('9600 bps')),
+                      DropdownMenuItem(value: 19200, child: Text('19200 bps')),
+                      DropdownMenuItem(value: 38400, child: Text('38400 bps')),
+                      DropdownMenuItem(value: 57600, child: Text('57600 bps')),
+                      DropdownMenuItem(
+                        value: 115200,
+                        child: Text('115200 bps'),
+                      ),
+                    ],
+                    onChanged: (v) =>
+                        setState(() => _serialBaudRate = v ?? 9600),
+                  ),
+                ),
+              ],
             ),
           ],
+          const SizedBox(height: 12),
+          ValueListenableBuilder<ThermalConnectionState>(
+            valueListenable: ThermalConnectionService.instance.state,
+            builder: (context, connState, _) {
+              final connected = connState.isConnected;
+              return Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: connected
+                      ? PosColors.sage.withValues(alpha: 0.08)
+                      : PosColors.softCream,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: connected
+                        ? PosColors.sage.withValues(alpha: 0.4)
+                        : PosColors.border,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          connected
+                              ? (connState.type == ThermalConnectionType.bluetooth
+                                  ? Icons.bluetooth_connected_rounded
+                                  : Icons.usb_rounded)
+                              : Icons.print_disabled_outlined,
+                          size: 18,
+                          color: connected ? PosColors.sage : PosColors.mutedText,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            connected
+                                ? 'Terhubung (${connState.type.label}): ${connState.deviceName}'
+                                : (_selectedPrinterName.isNotEmpty
+                                    ? 'Printer tersimpan: $_selectedPrinterName (belum terhubung sesi ini)'
+                                    : 'Belum terhubung ke printer Bluetooth / Kabel'),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color:
+                                  connected ? PosColors.sage : PosColors.espresso,
+                            ),
+                          ),
+                        ),
+                        if (connected)
+                          TextButton(
+                            onPressed: _disconnectHardwarePrinter,
+                            child: const Text('Putuskan'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _connectingPrinter
+                              ? null
+                              : () => _connectHardwarePrinter(bluetooth: true),
+                          icon: const Icon(Icons.bluetooth_searching_rounded,
+                              size: 16),
+                          label: const Text('Sambungkan Bluetooth'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: _connectingPrinter
+                              ? null
+                              : () => _connectHardwarePrinter(bluetooth: false),
+                          icon: const Icon(Icons.cable_rounded, size: 16),
+                          label: const Text('Sambungkan Kabel'),
+                        ),
+                        OutlinedButton(
+                          onPressed: _openPrinterDialog,
+                          child: const Text('Pilih printer'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
           const SizedBox(height: 14),
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -881,34 +1023,53 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
             ],
           ),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: _testingPrint ? null : _handleTestPrint,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: PosColors.caramel,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size.fromHeight(44),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  icon: const Icon(Icons.print_outlined, size: 18),
-                  label: Text(_testingPrint ? 'Membuat...' : 'Tes print'),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _testingPrint ? null : _handleTestPrint,
+              style: FilledButton.styleFrom(
+                backgroundColor: PosColors.caramel,
+                foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(44),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _openPrinterDialog,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(44),
-                  ),
-                  child: const Text('Pilih printer'),
-                ),
-              ),
-            ],
+              icon: const Icon(Icons.print_outlined, size: 18),
+              label: Text(_testingPrint ? 'Membuat...' : 'Tes print'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFeaturesVisibilityCard() {
+    return _sectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Tampilan Fitur POS',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: PosColors.espresso,
+            ),
+          ),
+          const SizedBox(height: 4),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text(
+              'Tampilkan Fitur Layar ke-2 Customer',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+            ),
+            subtitle: const Text(
+              'Sembunyikan menu & tombol Layar ke-2 jika kasir hanya menggunakan 1 layar tablet/HP.',
+              style: TextStyle(fontSize: 12.5, color: PosColors.mutedText),
+            ),
+            value: _enableSecondDisplay,
+            onChanged: (v) => setState(() => _enableSecondDisplay = v),
           ),
         ],
       ),
@@ -1402,4 +1563,101 @@ class _DashedRoundedBorderPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DashedRoundedBorderPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.radius != radius;
+}
+
+class _PrinterNameDialog extends StatefulWidget {
+  const _PrinterNameDialog({
+    required this.initialName,
+    required this.printMode,
+  });
+
+  final String initialName;
+  final String printMode;
+
+  @override
+  State<_PrinterNameDialog> createState() => _PrinterNameDialogState();
+}
+
+class _PrinterNameDialogState extends State<_PrinterNameDialog> {
+  static const _presets = [
+    'POS-58 Thermal USB',
+    'RPP02N Bluetooth Printer',
+    'Epson TM-T82X (80mm)',
+    'Print Dialog Browser / PDF',
+  ];
+
+  late final TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Pilih Printer Nota'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.printMode == 'bluetooth'
+                      ? 'Pastikan printer Bluetooth aktif & sudah di-pair di perangkat, lalu pilih atau ketik nama printer:'
+                      : 'Masukkan nama printer default atau pilih preset untuk referensi kasir:',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: PosColors.mutedText,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _ctrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nama Printer',
+                    hintText: 'Contoh: RPP02N Bluetooth Printer',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: _presets
+                      .map(
+                        (p) => ActionChip(
+                          label: Text(p, style: const TextStyle(fontSize: 12)),
+                          onPressed: () => _ctrl.text = p,
+                        ),
+                      )
+                      .toList(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
+          child: const Text('Simpan Printer'),
+        ),
+      ],
+    );
+  }
 }

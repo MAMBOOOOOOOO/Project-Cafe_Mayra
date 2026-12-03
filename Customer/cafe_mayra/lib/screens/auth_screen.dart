@@ -4,9 +4,14 @@ import 'package:flutter/material.dart';
 import '../theme/customer_theme.dart';
 
 class CustomerAuthScreen extends StatefulWidget {
-  const CustomerAuthScreen({super.key, required this.authService});
+  const CustomerAuthScreen({
+    super.key,
+    required this.authService,
+    this.popOnSuccess = false,
+  });
 
   final AuthService authService;
+  final bool popOnSuccess;
 
   @override
   State<CustomerAuthScreen> createState() => _CustomerAuthScreenState();
@@ -15,7 +20,8 @@ class CustomerAuthScreen extends StatefulWidget {
 class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
-  final _emailCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _loginCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
 
   bool _isRegister = false;
@@ -26,15 +32,17 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
   @override
   void dispose() {
     _nameCtrl.dispose();
-    _emailCtrl.dispose();
+    _phoneCtrl.dispose();
+    _loginCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _submitEmailAuth() async {
+  Future<void> _submitAuth() async {
+    if (_loading) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    await _performEmailAuth(
-      email: _emailCtrl.text,
+    await _performAuth(
+      identifier: _isRegister ? _phoneCtrl.text : _loginCtrl.text,
       password: _passwordCtrl.text,
       isRegister: _isRegister,
       nama: _nameCtrl.text,
@@ -46,18 +54,18 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
     const demoEmail = 'customer@cafemayra.com';
     const demoPass = 'mayra123';
     setState(() => _isRegister = false);
-    _emailCtrl.text = demoEmail;
+    _loginCtrl.text = demoEmail;
     _passwordCtrl.text = demoPass;
-    await _performEmailAuth(
-      email: demoEmail,
+    await _performAuth(
+      identifier: demoEmail,
       password: demoPass,
       isRegister: false,
       nama: '',
     );
   }
 
-  Future<void> _performEmailAuth({
-    required String email,
+  Future<void> _performAuth({
+    required String identifier,
     required String password,
     required bool isRegister,
     required String nama,
@@ -67,68 +75,26 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
       _error = null;
     });
     try {
+      final AppUser signedUser;
       if (isRegister) {
-        await widget.authService.registerCustomer(
+        signedUser = await widget.authService.registerCustomer(
           nama: nama,
-          email: email,
+          whatsapp: identifier,
           password: password,
         );
       } else {
-        await widget.authService.signInWithEmail(
-          email: email,
+        signedUser = await widget.authService.signInWithEmail(
+          email: identifier,
           password: password,
         );
       }
+      if (mounted && widget.popOnSuccess) {
+        Navigator.of(context).pop(signedUser);
+      }
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = _mapAuthError(e));
+      if (mounted) setState(() => _error = _mapAuthError(e));
     } catch (e) {
-      setState(() => _error = 'Gagal memproses akun: $e');
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _loginAsGuest() async {
-    final guestNameCtrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Masuk sebagai Tamu'),
-        content: TextField(
-          controller: guestNameCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Nama panggilan Anda (opsional)',
-            hintText: 'Contoh: Budi',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Lanjutkan'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      await widget.authService.signInAsGuest(
-        guestName: guestNameCtrl.text.trim().isEmpty
-            ? 'Tamu Cafe Mayra'
-            : guestNameCtrl.text.trim(),
-      );
-    } on FirebaseAuthException catch (e) {
-      setState(() => _error = _mapAuthError(e));
-    } catch (e) {
-      setState(() => _error = 'Gagal masuk Guest Mode: $e');
+      if (mounted) setState(() => _error = 'Gagal memproses akun: $e');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -139,13 +105,18 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
       case 'user-not-found':
       case 'wrong-password':
       case 'invalid-credential':
-        return 'Email atau kata sandi salah.';
+        return 'No. telpon / email atau kata sandi salah.';
       case 'email-already-in-use':
-        return 'Email ini sudah terdaftar. Silakan login.';
+        return _isRegister
+            ? 'No. telpon ini sudah terdaftar. Silakan masuk.'
+            : 'Akun ini sudah terdaftar. Silakan login.';
       case 'weak-password':
         return 'Kata sandi minimal 6 karakter.';
       case 'invalid-email':
-        return 'Format email tidak valid.';
+      case 'invalid-phone-number':
+        return _isRegister
+            ? 'Format no. telpon tidak valid.'
+            : 'Format no. telpon atau email tidak valid.';
       case 'operation-not-allowed':
         return 'Login metode ini belum diaktifkan di Firebase Console.';
       default:
@@ -153,91 +124,54 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
     }
   }
 
+  void _switchMode(bool register) {
+    if (_isRegister == register) return;
+    setState(() {
+      _isRegister = register;
+      _error = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: widget.popOnSuccess
+          ? AppBar(
+              title: Text(_isRegister ? 'Daftar Akun' : 'Masuk Akun'),
+            )
+          : null,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+              constraints: const BoxConstraints(maxWidth: 440),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: CustomerColors.espresso,
-                      borderRadius: BorderRadius.circular(22),
-                    ),
-                    child: const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 22,
-                              backgroundColor: CustomerColors.caramel,
-                              child: Icon(
-                                Icons.local_cafe_rounded,
-                                color: Colors.white,
-                              ),
-                            ),
-                            SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Cafe Mayra',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  Text(
-                                    'Pesan cepat tanpa antre, ambil di counter',
-                                    style: TextStyle(
-                                      color: Color(0xFFE5D4C8),
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
+                  _buildHeaderBanner(),
+                  const SizedBox(height: 16),
+                  _buildModeSwitchBar(),
+                  const SizedBox(height: 14),
                   Card(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      side: const BorderSide(color: CustomerColors.border),
+                    ),
                     child: Padding(
-                      padding: const EdgeInsets.all(20),
+                      padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
                       child: Form(
                         key: _formKey,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            SegmentedButton<bool>(
-                              segments: const [
-                                ButtonSegment(value: false, label: Text('Masuk')),
-                                ButtonSegment(value: true, label: Text('Daftar')),
-                              ],
-                              selected: {_isRegister},
-                              onSelectionChanged: (v) {
-                                setState(() {
-                                  _isRegister = v.first;
-                                  _error = null;
-                                });
-                              },
-                            ),
-                            const SizedBox(height: 18),
                             if (_isRegister) ...[
                               TextFormField(
+                                key: const ValueKey('register_name'),
                                 controller: _nameCtrl,
+                                textInputAction: TextInputAction.next,
+                                autofillHints: const [AutofillHints.name],
                                 decoration: const InputDecoration(
                                   labelText: 'Nama Lengkap',
                                   prefixIcon: Icon(Icons.person_outline),
@@ -248,23 +182,71 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                                         : null,
                               ),
                               const SizedBox(height: 12),
-                            ],
-                            TextFormField(
-                              controller: _emailCtrl,
-                              keyboardType: TextInputType.emailAddress,
-                              decoration: const InputDecoration(
-                                labelText: 'Email',
-                                prefixIcon: Icon(Icons.email_outlined),
+                              TextFormField(
+                                key: const ValueKey('register_phone'),
+                                controller: _phoneCtrl,
+                                keyboardType: TextInputType.phone,
+                                textInputAction: TextInputAction.next,
+                                autofillHints: const [
+                                  AutofillHints.telephoneNumber,
+                                ],
+                                decoration: const InputDecoration(
+                                  labelText: 'No. Telpon',
+                                  hintText: 'Contoh: 081234567890',
+                                  prefixIcon: Icon(Icons.phone_outlined),
+                                ),
+                                validator: (v) {
+                                  final norm = AuthService.normalizePhone(
+                                    v ?? '',
+                                  );
+                                  if (norm.length < 9) {
+                                    return 'Masukkan no. telpon yang valid (min. 9 digit)';
+                                  }
+                                  return null;
+                                },
                               ),
-                              validator: (v) =>
-                                  (v == null || !v.contains('@'))
-                                      ? 'Masukkan email yang valid'
-                                      : null,
-                            ),
-                            const SizedBox(height: 12),
+                              const SizedBox(height: 12),
+                            ] else ...[
+                              TextFormField(
+                                key: const ValueKey('login_identifier'),
+                                controller: _loginCtrl,
+                                keyboardType: TextInputType.text,
+                                textInputAction: TextInputAction.next,
+                                autofillHints: const [
+                                  AutofillHints.telephoneNumber,
+                                  AutofillHints.email,
+                                ],
+                                decoration: const InputDecoration(
+                                  labelText: 'No. Telpon / Email',
+                                  hintText: '08xxxxxxxxxx atau email@contoh.com',
+                                  prefixIcon: Icon(Icons.account_circle_outlined),
+                                ),
+                                validator: (v) {
+                                  final raw = (v ?? '').trim();
+                                  if (raw.isEmpty) {
+                                    return 'Masukkan no. telpon atau email';
+                                  }
+                                  if (raw.contains('@')) {
+                                    if (raw.length < 5 || !raw.contains('.')) {
+                                      return 'Masukkan email yang valid';
+                                    }
+                                    return null;
+                                  }
+                                  if (AuthService.normalizePhone(raw).length <
+                                      9) {
+                                    return 'Masukkan no. telpon (min. 9 digit) atau email yang valid';
+                                  }
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 12),
+                            ],
                             TextFormField(
                               controller: _passwordCtrl,
                               obscureText: _obscurePassword,
+                              textInputAction: TextInputAction.done,
+                              autofillHints: const [AutofillHints.password],
+                              onFieldSubmitted: (_) => _submitAuth(),
                               decoration: InputDecoration(
                                 labelText: 'Kata Sandi',
                                 prefixIcon: const Icon(Icons.lock_outline),
@@ -283,12 +265,23 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                                   ? 'Minimal 6 karakter'
                                   : null,
                             ),
+                            if (_isRegister) ...[
+                              const SizedBox(height: 10),
+                              const Text(
+                                'Email bisa ditambahkan nanti di halaman Profil setelah masuk.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: CustomerColors.mutedText,
+                                ),
+                              ),
+                            ],
                             if (_error != null) ...[
                               const SizedBox(height: 12),
                               Container(
                                 padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
-                                  color: CustomerColors.danger.withValues(alpha: 0.1),
+                                  color: CustomerColors.danger
+                                      .withValues(alpha: 0.1),
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
@@ -301,65 +294,33 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                               ),
                             ],
                             const SizedBox(height: 18),
-                            FilledButton(
-                              onPressed: _loading ? null : _submitEmailAuth,
-                              child: _loading
+                            FilledButton.icon(
+                              onPressed: _loading ? null : _submitAuth,
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 50),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              icon: _loading
                                   ? const SizedBox(
-                                      height: 20,
-                                      width: 20,
+                                      height: 18,
+                                      width: 18,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
                                         color: Colors.white,
                                       ),
                                     )
-                                  : Text(_isRegister
-                                      ? 'Daftar Akun Customer'
-                                      : 'Masuk'),
-                            ),
-                            const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                              onPressed: _loading ? null : _quickLoginCustomer,
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(0, 48),
-                                side: const BorderSide(
-                                  color: CustomerColors.espresso,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              icon: const Icon(
-                                Icons.person_outline_rounded,
-                                color: CustomerColors.espresso,
-                              ),
-                              label: const Text(
-                                'Masuk Otomatis Akun Customer',
-                                style: TextStyle(
-                                  color: CustomerColors.espresso,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            OutlinedButton.icon(
-                              onPressed: _loading ? null : _loginAsGuest,
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(0, 48),
-                                side: const BorderSide(
-                                  color: CustomerColors.caramel,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              icon: const Icon(Icons.flash_on_rounded,
-                                  color: CustomerColors.caramel),
-                              label: const Text(
-                                'Masuk Tanpa Daftar (Guest Mode)',
-                                style: TextStyle(
-                                  color: CustomerColors.espresso,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                  : Icon(
+                                      _isRegister
+                                          ? Icons.person_add_alt_1_rounded
+                                          : Icons.login_rounded,
+                                      size: 20,
+                                    ),
+                              label: Text(
+                                _isRegister
+                                    ? 'Daftar Akun Customer'
+                                    : 'Masuk Sekarang',
                               ),
                             ),
                           ],
@@ -367,9 +328,183 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 16),
+                  const Row(
+                    children: [
+                      Expanded(child: Divider()),
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 12),
+                        child: Text(
+                          'atau lanjut cepat',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: CustomerColors.mutedText,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      Expanded(child: Divider()),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  OutlinedButton.icon(
+                    onPressed: _loading ? null : _quickLoginCustomer,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                      backgroundColor: CustomerColors.surface,
+                      side: const BorderSide(color: CustomerColors.espresso),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(
+                      Icons.person_outline_rounded,
+                      color: CustomerColors.espresso,
+                    ),
+                    label: const Text(
+                      'Masuk Otomatis Akun Customer',
+                      style: TextStyle(
+                        color: CustomerColors.espresso,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeaderBanner() {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: CustomerColors.espresso,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: CustomerColors.caramel,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(
+              Icons.local_cafe_rounded,
+              color: Colors.white,
+              size: 26,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _isRegister ? 'Buat Akun Cafe Mayra' : 'Selamat Datang',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _isRegister
+                      ? 'Daftar cepat untuk nikmati promo & pantau pesanan'
+                      : 'Masuk untuk checkout & lacak status Barista',
+                  style: const TextStyle(
+                    color: Color(0xFFE5D4C8),
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildModeSwitchBar() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: CustomerColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: CustomerColors.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _AuthModePill(
+              icon: Icons.login_rounded,
+              label: 'Masuk',
+              selected: !_isRegister,
+              onTap: () => _switchMode(false),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _AuthModePill(
+              icon: Icons.person_add_alt_1_rounded,
+              label: 'Daftar',
+              selected: _isRegister,
+              onTap: () => _switchMode(true),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AuthModePill extends StatelessWidget {
+  const _AuthModePill({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? CustomerColors.espresso : Colors.transparent,
+      borderRadius: BorderRadius.circular(10),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: selected ? Colors.white : CustomerColors.mutedText,
+              ),
+              const SizedBox(width: 7),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? Colors.white : CustomerColors.mutedText,
+                ),
+              ),
+            ],
           ),
         ),
       ),

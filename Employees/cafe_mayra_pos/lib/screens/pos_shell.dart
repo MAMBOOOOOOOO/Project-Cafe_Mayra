@@ -6,14 +6,15 @@ import 'package:flutter/material.dart';
 import '../services/window_launcher.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/debug_reset_dialog.dart';
+import '../widgets/relation_blocked_dialog.dart';
 import 'barista_queue_page.dart';
 import 'cafe_settings_page.dart';
 import 'customer_accounts_page.dart';
+import 'customer_app_config_page.dart';
 import 'customer_display_window_page.dart';
 import 'inventory_page.dart';
 import 'menu_management_page.dart';
 import 'pos_cashier_page.dart';
-import 'promo_management_page.dart';
 import 'reports_page.dart';
 import 'second_display_config_page.dart';
 import 'staff_management_page.dart';
@@ -27,8 +28,8 @@ enum _NavId {
   staff,
   customers,
   menuCatalog,
-  promos,
   inventory,
+  customerAppConfig,
   secondDisplayConfig,
   settings,
 }
@@ -64,27 +65,39 @@ class PosShell extends StatefulWidget {
     super.key,
     required this.currentUser,
     required this.authService,
+    this.menuRepo,
+    this.orderRepo,
+    this.inventoryRepo,
+    this.settingsRepo,
+    this.debugResetService,
   });
 
   final AppUser currentUser;
   final AuthService authService;
+  final MenuRepository? menuRepo;
+  final OrderRepository? orderRepo;
+  final InventoryRepository? inventoryRepo;
+  final SettingsRepository? settingsRepo;
+  final DebugResetService? debugResetService;
 
   @override
   State<PosShell> createState() => _PosShellState();
 }
 
 class _PosShellState extends State<PosShell> {
-  final _menuRepo = MenuRepository();
-  final _promoRepo = PromoRepository();
-  final _orderRepo = OrderRepository();
-  final _inventoryRepo = InventoryRepository();
-  final _shiftRepo = ShiftRepository();
-  final _settingsRepo = SettingsRepository();
-  final _debugResetService = DebugResetService();
+  late final MenuRepository _menuRepo = widget.menuRepo ?? MenuRepository();
+  late final OrderRepository _orderRepo = widget.orderRepo ?? OrderRepository();
+  late final InventoryRepository _inventoryRepo =
+      widget.inventoryRepo ?? InventoryRepository();
+  late final SettingsRepository _settingsRepo =
+      widget.settingsRepo ?? SettingsRepository();
+  late final DebugResetService _debugResetService =
+      widget.debugResetService ?? DebugResetService();
   final _posDraft = PosWalkInDraft();
 
   late _NavId _selectedNav;
   int _resetVersion = 0;
+  String _selectedBranchId = '';
 
   CafeSettings _settings = const CafeSettings();
   List<MenuItemModel> _menus = const [];
@@ -95,16 +108,45 @@ class _PosShellState extends State<PosShell> {
   List<InventoryItem> _inventory = const [];
   List<StockMutationLog> _stockLogs = const [];
   int _lowStockCount = 0;
-  List<PromoModel> _promos = const [];
-  List<ShiftModel> _allShifts = const [];
   List<AppUser> _allUsers = const [];
-  ShiftModel? _openShift;
+  List<AppUser> _customerUsers = const [];
 
   final List<StreamSubscription<dynamic>> _subs = [];
   bool _stockLogsBound = false;
-  bool _promosBound = false;
-  bool _shiftsBound = false;
   bool _usersBound = false;
+
+  CafeBranch get _activeBranch => _settings.resolveBranchById(_selectedBranchId);
+  String get _activeBranchId => _activeBranch.branchId;
+
+  void _recomputeBranchBadges() {
+    final branchId = _activeBranchId;
+    final defaultBranchId = _settings.primaryBranchId;
+    _waitingOrders = _orders
+        .where(
+          (o) =>
+              o.statusBayar == PaymentStatus.belumBayar &&
+              o.belongsToBranch(branchId, defaultBranchId: defaultBranchId),
+        )
+        .toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    _paidOrders = _orders
+        .where(
+          (o) =>
+              o.statusBayar == PaymentStatus.lunas &&
+              o.belongsToBranch(branchId, defaultBranchId: defaultBranchId),
+        )
+        .toList();
+    _baristaWaitingCount = _paidOrders
+        .where((o) => o.statusPesanan == OrderStatus.menunggu)
+        .length;
+    _lowStockCount = _inventory
+        .where(
+          (i) =>
+              i.isLowStock &&
+              i.belongsToBranch(branchId, defaultBranchId: defaultBranchId),
+        )
+        .length;
+  }
 
   @override
   void initState() {
@@ -126,15 +168,31 @@ class _PosShellState extends State<PosShell> {
     _subs.add(
       _settingsRepo.watchSettings().listen((s) {
         final nameChanged = s.namaKafe != _settings.namaKafe;
+        final displayToggleChanged =
+            s.enableSecondDisplay != _settings.enableSecondDisplay;
+        final branchListChanged =
+            s.branches.length != _settings.branches.length;
         _settings = s;
+        if (_selectedBranchId.isNotEmpty) {
+          _selectedBranchId = s.resolveBranchById(_selectedBranchId).branchId;
+        }
+        _recomputeBranchBadges();
+        if (!s.enableSecondDisplay &&
+            _selectedNav == _NavId.secondDisplayConfig) {
+          _selectedNav = _defaultNavForRole(widget.currentUser.role);
+        }
         if (!mounted) return;
         if (nameChanged ||
+            displayToggleChanged ||
+            branchListChanged ||
             _navUses(const {
               _NavId.posCashier,
               _NavId.baristaQueue,
               _NavId.transactions,
               _NavId.reports,
               _NavId.menuCatalog,
+              _NavId.inventory,
+              _NavId.customerAppConfig,
               _NavId.secondDisplayConfig,
               _NavId.settings,
             })) {
@@ -152,7 +210,7 @@ class _PosShellState extends State<PosShell> {
           _NavId.transactions,
           _NavId.reports,
           _NavId.menuCatalog,
-          _NavId.promos,
+          _NavId.customerAppConfig,
           _NavId.secondDisplayConfig,
         })) {
           setState(() {});
@@ -162,22 +220,12 @@ class _PosShellState extends State<PosShell> {
     _subs.add(
       _orderRepo.watchAllOrders().listen((orders) {
         if (!mounted) return;
-        final waiting = orders
-            .where((o) => o.statusBayar == PaymentStatus.belumBayar)
-            .toList()
-          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-        final paid = orders
-            .where((o) => o.statusBayar == PaymentStatus.lunas)
-            .toList();
-        final baristaWaiting = paid
-            .where((o) => o.statusPesanan == OrderStatus.menunggu)
-            .length;
-        final badgeChanged = waiting.length != _waitingOrders.length ||
-            baristaWaiting != _baristaWaitingCount;
+        final prevWaitingCount = _waitingOrders.length;
+        final prevBaristaCount = _baristaWaitingCount;
         _orders = orders;
-        _waitingOrders = waiting;
-        _paidOrders = paid;
-        _baristaWaitingCount = baristaWaiting;
+        _recomputeBranchBadges();
+        final badgeChanged = _waitingOrders.length != prevWaitingCount ||
+            _baristaWaitingCount != prevBaristaCount;
         if (badgeChanged ||
             _navUses(const {
               _NavId.posCashier,
@@ -193,10 +241,10 @@ class _PosShellState extends State<PosShell> {
     _subs.add(
       _inventoryRepo.watchInventory().listen((inv) {
         if (!mounted) return;
-        final lowCount = inv.where((i) => i.isLowStock).length;
-        final badgeChanged = lowCount != _lowStockCount;
+        final prevLowCount = _lowStockCount;
         _inventory = inv;
-        _lowStockCount = lowCount;
+        _recomputeBranchBadges();
+        final badgeChanged = _lowStockCount != prevLowCount;
         if (badgeChanged ||
             _navUses(const {
               _NavId.posCashier,
@@ -227,63 +275,34 @@ class _PosShellState extends State<PosShell> {
       );
     }
 
-    if (!_promosBound &&
-        (nav == _NavId.promos ||
-            nav == _NavId.secondDisplayConfig ||
-            nav == _NavId.settings)) {
-      _promosBound = true;
-      _subs.add(
-        _promoRepo.watchPromos().listen((promos) {
-          _promos = promos;
-          if (!mounted) return;
-          if (_navUses(const {
-            _NavId.promos,
-            _NavId.secondDisplayConfig,
-            _NavId.settings,
-          })) {
-            setState(() {});
-          }
-        }),
-      );
-    }
-
-    if (!_shiftsBound &&
-        (nav == _NavId.posCashier ||
-            nav == _NavId.reports ||
-            nav == _NavId.settings)) {
-      _shiftsBound = true;
-      _subs.add(
-        _shiftRepo.watchAllShifts().listen((shifts) {
-          if (!mounted) return;
-          ShiftModel? active;
-          for (final s in shifts) {
-            if (s.kasirId == widget.currentUser.uid &&
-                s.statusShift == ShiftStatus.open) {
-              active = s;
-              break;
-            }
-          }
-          _allShifts = shifts;
-          _openShift = active;
-          if (_navUses(const {_NavId.reports, _NavId.posCashier})) {
-            setState(() {});
-          }
-        }),
-      );
-    }
-
     if (!_usersBound &&
         (nav == _NavId.posCashier || nav == _NavId.customers)) {
       _usersBound = true;
       _subs.add(
         widget.authService.watchAllUsers().listen((users) {
           _allUsers = users;
+          _customerUsers = users
+              .where((u) => u.role == UserRole.customer)
+              .toList(growable: false);
           if (!mounted) return;
           if (_navUses(const {_NavId.posCashier, _NavId.customers})) {
             setState(() {});
           }
         }),
       );
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PosShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.currentUser.role != oldWidget.currentUser.role) {
+      final navGroups = _navGroupsForRole(widget.currentUser.role);
+      final allNavIds = navGroups.expand((g) => g.children).map((c) => c.id);
+      if (!allNavIds.contains(_selectedNav)) {
+        _selectedNav = navGroups.first.children.first.id;
+        _ensureStreamsForNav(_selectedNav);
+      }
     }
   }
 
@@ -296,15 +315,412 @@ class _PosShellState extends State<PosShell> {
   }
 
   void _openSecondDisplay() {
-    final opened = WindowLauncher.openCustomerDisplayWindow();
+    if (!_settings.enableSecondDisplay) return;
+    final branchId = _activeBranchId;
+    final opened = WindowLauncher.openCustomerDisplayWindow(branchId: branchId);
     if (!opened && mounted) {
       Navigator.push(
         context,
         MaterialPageRoute<void>(
-          builder: (_) => const CustomerDisplayWindowPage(),
+          builder: (_) =>
+              CustomerDisplayWindowPage(initialBranchId: branchId),
         ),
       );
     }
+  }
+
+  Future<CafeBranch?> _showBranchEditorDialog([CafeBranch? existing]) async {
+    final nameCtrl = TextEditingController(text: existing?.nama ?? '');
+    final addressCtrl = TextEditingController(text: existing?.alamat ?? '');
+    final phoneCtrl = TextEditingController(text: existing?.telepon ?? '');
+    final hoursCtrl = TextEditingController(
+      text: existing?.jamOperasional ?? '08.00 - 22.00 WIB',
+    );
+    var isOpen = existing?.isOpen ?? true;
+    String? error;
+
+    final saved = await showDialog<CafeBranch>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(existing == null ? 'Tambah Cabang Baru' : 'Edit Cabang'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Nama Cabang',
+                    hintText: 'Contoh: Cafe Mayra - Kemang',
+                    errorText: error,
+                  ),
+                  onChanged: (_) {
+                    if (error != null) setDlg(() => error = null);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: addressCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Alamat Cabang',
+                    hintText: 'Alamat singkat cabang',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: phoneCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'No. Telepon / WhatsApp Cabang',
+                    hintText: 'Mis. 0812-xxxx-xxxx',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: hoursCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Jam Operasional',
+                    hintText: 'Mis. 08.00 - 22.00 WIB',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: isOpen,
+                  onChanged: (v) => setDlg(() => isOpen = v),
+                  title: const Text(
+                    'Status Cabang Buka',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final cleanName = nameCtrl.text.trim();
+                if (cleanName.isEmpty) {
+                  setDlg(() => error = 'Nama cabang wajib diisi.');
+                  return;
+                }
+                final generatedId =
+                    existing?.branchId ??
+                    'cabang_${DateTime.now().millisecondsSinceEpoch}';
+                Navigator.pop(
+                  ctx,
+                  CafeBranch(
+                    branchId: generatedId,
+                    nama: cleanName,
+                    alamat: addressCtrl.text.trim(),
+                    telepon: phoneCtrl.text.trim(),
+                    jamOperasional: hoursCtrl.text.trim().isEmpty
+                        ? '08.00 - 22.00 WIB'
+                        : hoursCtrl.text.trim(),
+                    isOpen: isOpen,
+                  ),
+                );
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    addressCtrl.dispose();
+    phoneCtrl.dispose();
+    hoursCtrl.dispose();
+    return saved;
+  }
+
+  Future<void> _saveBranches(List<CafeBranch> updatedBranches) async {
+    final nextSettings = _settings.copyWith(branches: updatedBranches);
+    setState(() {
+      _settings = nextSettings;
+      _selectedBranchId = nextSettings
+          .resolveBranchById(_selectedBranchId)
+          .branchId;
+      _recomputeBranchBadges();
+    });
+    await _settingsRepo.saveSettings(nextSettings);
+  }
+
+  Future<void> _openBranchSwitcherDialog() async {
+    final role = widget.currentUser.role;
+    final canManageBranches =
+        role.canManageCatalogAndStock || role.canManageCafeSettings;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final branches = _settings.resolveBranches();
+          final activeId = _activeBranchId;
+          return AlertDialog(
+            title: const Row(
+              children: [
+                Icon(
+                  Icons.store_mall_directory_outlined,
+                  color: PosColors.caramel,
+                ),
+                SizedBox(width: 10),
+                Expanded(child: Text('Pindah & Kelola Cabang')),
+              ],
+            ),
+            content: SizedBox(
+              width: 520,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 420),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Pilih cabang operasional aktif untuk Kasir, Antrean, Menu, Stok, Riwayat, dan Laporan.',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: PosColors.mutedText,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Flexible(
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: branches.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, idx) {
+                          final branch = branches[idx];
+                          final isActive = branch.branchId == activeId;
+                          return Material(
+                            color: isActive
+                                ? PosColors.softCream
+                                : Colors.white,
+                            clipBehavior: Clip.antiAlias,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: BorderSide(
+                                color: isActive
+                                    ? PosColors.caramel
+                                    : PosColors.border,
+                                width: isActive ? 1.5 : 1,
+                              ),
+                            ),
+                            child: ListTile(
+                              onTap: () {
+                                setState(() {
+                                  _selectedBranchId = branch.branchId;
+                                  _recomputeBranchBadges();
+                                });
+                                Navigator.pop(dialogCtx);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Cabang aktif dipindah ke ${branch.nama}',
+                                    ),
+                                  ),
+                                );
+                              },
+                              leading: CircleAvatar(
+                                radius: 18,
+                                backgroundColor: isActive
+                                    ? PosColors.caramel
+                                    : PosColors.softCream,
+                                child: Icon(
+                                  isActive
+                                      ? Icons.check_rounded
+                                      : Icons.storefront_outlined,
+                                  size: 18,
+                                  color: isActive
+                                      ? Colors.white
+                                      : PosColors.espresso,
+                                ),
+                              ),
+                              title: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      branch.nama,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: branch.isOpen
+                                          ? PosColors.sage.withValues(
+                                              alpha: 0.14,
+                                            )
+                                          : PosColors.danger.withValues(
+                                              alpha: 0.12,
+                                            ),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      branch.isOpen ? 'Buka' : 'Tutup',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: branch.isOpen
+                                            ? PosColors.sage
+                                            : PosColors.danger,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              subtitle: branch.alamat.trim().isNotEmpty
+                                  ? Text(
+                                      branch.alamat,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 12),
+                                    )
+                                  : null,
+                              trailing: canManageBranches
+                                  ? Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Switch(
+                                          value: branch.isOpen,
+                                          onChanged: (nextOpen) async {
+                                            final nextList = [
+                                              for (final item in branches)
+                                                if (item.branchId ==
+                                                    branch.branchId)
+                                                  CafeBranch(
+                                                    branchId: item.branchId,
+                                                    nama: item.nama,
+                                                    alamat: item.alamat,
+                                                    telepon: item.telepon,
+                                                    jamOperasional:
+                                                        item.jamOperasional,
+                                                    isOpen: nextOpen,
+                                                  )
+                                                else
+                                                  item,
+                                            ];
+                                            await _saveBranches(nextList);
+                                            if (ctx.mounted) setDlg(() {});
+                                          },
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Edit Cabang',
+                                          icon: const Icon(
+                                            Icons.edit_outlined,
+                                            size: 18,
+                                          ),
+                                          onPressed: () async {
+                                            final edited =
+                                                await _showBranchEditorDialog(
+                                              branch,
+                                            );
+                                            if (edited == null) return;
+                                            final nextList = [
+                                              for (final item in branches)
+                                                if (item.branchId ==
+                                                    branch.branchId)
+                                                  edited
+                                                else
+                                                  item,
+                                            ];
+                                            await _saveBranches(nextList);
+                                            if (ctx.mounted) setDlg(() {});
+                                          },
+                                        ),
+                                        IconButton(
+                                          tooltip: 'Hapus Cabang',
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                            size: 18,
+                                            color: PosColors.danger,
+                                          ),
+                                          onPressed: () async {
+                                            final check =
+                                                RelationGuards.checkBranchDelete(
+                                              branchId: branch.branchId,
+                                              branchName: branch.nama,
+                                              branches: branches,
+                                              menus: _menus,
+                                              inventory: _inventory,
+                                              orders: _orders,
+                                              defaultBranchId:
+                                                  _settings.primaryBranchId,
+                                            );
+                                            if (check.hasRelations) {
+                                              await showRelationBlockedDialog(
+                                                ctx,
+                                                title:
+                                                    'Cabang Tidak Dapat Dihapus',
+                                                message: check.message,
+                                              );
+                                              return;
+                                            }
+                                            final nextList = branches
+                                                .where(
+                                                  (item) =>
+                                                      item.branchId !=
+                                                      branch.branchId,
+                                                )
+                                                .toList();
+                                            await _saveBranches(nextList);
+                                            if (ctx.mounted) setDlg(() {});
+                                          },
+                                        ),
+                                      ],
+                                    )
+                                  : isActive
+                                  ? const Text(
+                                      'Aktif',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: PosColors.caramel,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              if (canManageBranches)
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final created = await _showBranchEditorDialog();
+                    if (created == null) return;
+                    final nextList = [...branches, created];
+                    await _saveBranches(nextList);
+                    if (ctx.mounted) setDlg(() {});
+                  },
+                  icon: const Icon(Icons.add_business_outlined, size: 17),
+                  label: const Text('Tambah Cabang'),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogCtx),
+                child: const Text('Tutup'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _openDebugResetDialog() async {
@@ -315,26 +731,23 @@ class _PosShellState extends State<PosShell> {
       builder: (_) => DebugResetDialog(
         canResetCatalog: role.canManageCatalogAndStock,
         canResetUsers: role.canManageStaffAndSettings,
-        onOpenSecondDisplay: _openSecondDisplay,
+        onOpenSecondDisplay:
+            _settings.enableSecondDisplay ? _openSecondDisplay : null,
         onConfirmReset: ({
           required clearOrders,
-          required clearShifts,
           required clearUsers,
           required resetCustomerDisplay,
           required resetInventory,
           required resetMenus,
-          required resetPromos,
           required resetSettings,
         }) =>
             _debugResetService.resetAppData(
           clearOrders: clearOrders,
-          clearShifts: clearShifts,
           clearUsers: clearUsers,
           keepUid: widget.currentUser.uid,
           resetCustomerDisplay: resetCustomerDisplay,
           resetInventory: resetInventory,
           resetMenus: resetMenus,
-          resetPromos: resetPromos,
           resetSettings: resetSettings,
         ),
         onSeedSampleOrders: () => _debugResetService.seedSampleOrders(
@@ -344,7 +757,7 @@ class _PosShellState extends State<PosShell> {
           settings: _settings,
           staffUid: widget.currentUser.uid,
         ),
-        onSeedSampleCustomers: role.canManageStaffAndSettings
+        onSeedSampleCustomers: role.canViewAndRegisterStaff
             ? () => _debugResetService.seedSampleCustomers(count: 100)
             : null,
         onSeedSampleInventory: role.canManageCatalogAndStock
@@ -354,9 +767,6 @@ class _PosShellState extends State<PosShell> {
             ? () => _debugResetService.seedSampleMenus(
                   inventoryCatalog: _inventory,
                 )
-            : null,
-        onSeedSamplePromos: role.canManageCatalogAndStock
-            ? () => _debugResetService.seedSamplePromos()
             : null,
         onClearCustomerUsers: role.canManageStaffAndSettings
             ? () => _debugResetService.deleteAllCustomerUsers(
@@ -391,132 +801,10 @@ class _PosShellState extends State<PosShell> {
     }
   }
 
-  List<_NavGroup> _navGroupsForRole(UserRole role) {
-    final groups = <_NavGroup>[];
-
-    if (role.canOperatePos || role.canOperateBarista) {
-      groups.add(
-        _NavGroup(
-          keyId: 'operations',
-          label: 'Operasional',
-          icon: Icons.storefront_outlined,
-          children: [
-            if (role.canOperatePos)
-              const _NavItem(
-                id: _NavId.posCashier,
-                label: 'Kasir POS',
-                icon: Icons.point_of_sale_outlined,
-              ),
-            if (role.canOperateBarista)
-              const _NavItem(
-                id: _NavId.baristaQueue,
-                label: 'Antrean Customer',
-                icon: Icons.format_list_numbered_rounded,
-              ),
-          ],
-        ),
+  List<_NavGroup> _navGroupsForRole(UserRole role) => _buildNavGroupsForRole(
+        role,
+        enableSecondDisplay: _settings.enableSecondDisplay,
       );
-    }
-
-    if (role.canOperatePos || role.canOperateBarista || role.canViewReports) {
-      groups.add(
-        _NavGroup(
-          keyId: 'finance',
-          label: 'Keuangan',
-          icon: Icons.account_balance_wallet_outlined,
-          children: [
-            const _NavItem(
-              id: _NavId.transactions,
-              label: 'Riwayat Transaksi',
-              icon: Icons.receipt_long_outlined,
-            ),
-            if (role.canViewReports)
-              const _NavItem(
-                id: _NavId.reports,
-                label: 'Laporan & HPP',
-                icon: Icons.bar_chart_rounded,
-              ),
-          ],
-        ),
-      );
-    }
-
-    if (role.canManageStaffAndSettings || role.canOperatePos) {
-      groups.add(
-        _NavGroup(
-          keyId: 'accounts',
-          label: 'Akun',
-          icon: Icons.people_outline_rounded,
-          children: [
-            if (role.canManageStaffAndSettings)
-              const _NavItem(
-                id: _NavId.staff,
-                label: 'Staff',
-                icon: Icons.manage_accounts_outlined,
-              ),
-            if (role.canOperatePos)
-              const _NavItem(
-                id: _NavId.customers,
-                label: 'Customer',
-                icon: Icons.people_outline_rounded,
-              ),
-          ],
-        ),
-      );
-    }
-
-    if (role.canManageCatalogAndStock) {
-      groups.add(
-        const _NavGroup(
-          keyId: 'products',
-          label: 'Menu & Promo',
-          icon: Icons.menu_book_outlined,
-          children: [
-            _NavItem(
-              id: _NavId.menuCatalog,
-              label: 'Katalog Menu',
-              icon: Icons.menu_book_outlined,
-            ),
-            _NavItem(
-              id: _NavId.promos,
-              label: 'Promo Customer',
-              icon: Icons.local_offer_outlined,
-            ),
-            _NavItem(
-              id: _NavId.inventory,
-              label: 'Stok Bahan Baku',
-              icon: Icons.inventory_2_outlined,
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (role.canManageCatalogAndStock || role.canManageStaffAndSettings) {
-      groups.add(
-        _NavGroup(
-          keyId: 'settings_group',
-          label: 'Pengaturan',
-          icon: Icons.settings_outlined,
-          children: [
-            const _NavItem(
-              id: _NavId.secondDisplayConfig,
-              label: 'Layar Pelanggan',
-              icon: Icons.monitor_outlined,
-            ),
-            if (role.canManageStaffAndSettings)
-              const _NavItem(
-                id: _NavId.settings,
-                label: 'Pengaturan Kafe',
-                icon: Icons.tune_outlined,
-              ),
-          ],
-        ),
-      );
-    }
-
-    return groups;
-  }
 
   String _navLabelFor(_NavId id) {
     switch (id) {
@@ -534,12 +822,12 @@ class _PosShellState extends State<PosShell> {
         return 'Customer';
       case _NavId.menuCatalog:
         return 'Katalog Menu';
-      case _NavId.promos:
-        return 'Promo Customer';
       case _NavId.inventory:
         return 'Stok Bahan Baku';
+      case _NavId.customerAppConfig:
+        return 'Aplikasi Customer';
       case _NavId.secondDisplayConfig:
-        return 'Layar Pelanggan';
+        return 'Layar ke-2 Kasir';
       case _NavId.settings:
         return 'Pengaturan Kafe';
     }
@@ -555,13 +843,10 @@ class _PosShellState extends State<PosShell> {
           inventory: _inventory,
           waitingOrders: _waitingOrders,
           paidOrders: _paidOrders,
-          customers: _allUsers
-              .where((u) => u.role == UserRole.customer)
-              .toList(),
-          openShift: _openShift,
+          customers: _customerUsers,
           settings: _settings,
+          activeBranchId: _activeBranchId,
           orderRepo: _orderRepo,
-          shiftRepo: _shiftRepo,
           draft: _posDraft,
         );
       case _NavId.baristaQueue:
@@ -570,6 +855,7 @@ class _PosShellState extends State<PosShell> {
           settings: _settings,
           menus: _menus,
           inventory: _inventory,
+          activeBranchId: _activeBranchId,
           orderRepo: _orderRepo,
         );
       case _NavId.transactions:
@@ -577,16 +863,17 @@ class _PosShellState extends State<PosShell> {
           currentUser: widget.currentUser,
           orders: _orders,
           menus: _menus,
+          activeBranchId: _activeBranchId,
           settings: _settings,
           orderRepo: _orderRepo,
         );
       case _NavId.reports:
         return ReportsPage(
           orders: _orders,
-          shifts: _allShifts,
           settings: _settings,
           menus: _menus,
           inventory: _inventory,
+          activeBranchId: _activeBranchId,
         );
       case _NavId.staff:
         return StaffManagementPage(
@@ -603,27 +890,36 @@ class _PosShellState extends State<PosShell> {
         return MenuManagementPage(
           menus: _menus,
           inventory: _inventory,
+          orders: _orders,
           settings: _settings,
+          activeBranchId: _activeBranchId,
           menuRepo: _menuRepo,
           inventoryRepo: _inventoryRepo,
           settingsRepo: _settingsRepo,
         );
-      case _NavId.promos:
-        return PromoManagementPage(
-          promos: _promos,
-          promoRepo: _promoRepo,
-        );
       case _NavId.inventory:
         return InventoryPage(
           inventory: _inventory,
+          menus: _menus,
           stockLogs: _stockLogs,
+          settings: _settings,
+          activeBranchId: _activeBranchId,
           inventoryRepo: _inventoryRepo,
+          settingsRepo: _settingsRepo,
+        );
+      case _NavId.customerAppConfig:
+        return CustomerAppConfigPage(
+          settings: _settings,
+          menus: _menus,
+          inventory: _inventory,
+          orders: _orders,
+          settingsRepo: _settingsRepo,
         );
       case _NavId.secondDisplayConfig:
         return SecondDisplayConfigPage(
           settings: _settings,
-          promos: _promos,
           menus: _menus,
+          activeBranchId: _activeBranchId,
           settingsRepo: _settingsRepo,
         );
       case _NavId.settings:
@@ -633,8 +929,6 @@ class _PosShellState extends State<PosShell> {
           orders: _orders,
           menus: _menus,
           inventory: _inventory,
-          promos: _promos,
-          shifts: _allShifts,
           onOpenReports: widget.currentUser.role.canViewReports
               ? () => _selectNav(_NavId.reports)
               : null,
@@ -647,26 +941,27 @@ class _PosShellState extends State<PosShell> {
   Widget build(BuildContext context) {
     final navGroups = _navGroupsForRole(widget.currentUser.role);
     final allNavIds = navGroups.expand((g) => g.children).map((c) => c.id);
-    if (!allNavIds.contains(_selectedNav)) {
-      _selectedNav = navGroups.first.children.first.id;
-      _ensureStreamsForNav(_selectedNav);
-    }
+    final effectiveNav = allNavIds.contains(_selectedNav)
+        ? _selectedNav
+        : navGroups.first.children.first.id;
 
     final body = LazyMenuGate(
-      key: ValueKey('lazy_nav_${_selectedNav.name}'),
-      label: _navLabelFor(_selectedNav),
-      builder: (ctx) => _buildNavPage(ctx, _selectedNav),
+      key: ValueKey('lazy_nav_${effectiveNav.name}'),
+      label: _navLabelFor(effectiveNav),
+      builder: (ctx) => _buildNavPage(ctx, effectiveNav),
     );
 
     final sidebar = _Sidebar(
       cafeName: _settings.namaKafe,
+      activeBranchName: _activeBranch.nama,
       user: widget.currentUser,
       navGroups: navGroups,
-      selectedNav: _selectedNav,
+      selectedNav: effectiveNav,
       waitingPayCount: _waitingOrders.length,
       baristaQueueCount: _baristaWaitingCount,
       lowStockCount: _lowStockCount,
       onSelect: _selectNav,
+      onSwitchBranch: _openBranchSwitcherDialog,
       onDebugReset: _openDebugResetDialog,
       onLogout: () => widget.authService.signOut(),
     );
@@ -703,13 +998,15 @@ class _PosShellState extends State<PosShell> {
               children: [
                 _CompactNavRail(
                   cafeName: _settings.namaKafe,
+                  activeBranchName: _activeBranch.nama,
                   user: widget.currentUser,
                   navGroups: navGroups,
-                  selectedNav: _selectedNav,
+                  selectedNav: effectiveNav,
                   waitingPayCount: _waitingOrders.length,
                   baristaQueueCount: _baristaWaitingCount,
                   lowStockCount: _lowStockCount,
                   onSelect: _selectNav,
+                  onSwitchBranch: _openBranchSwitcherDialog,
                   onDebugReset: _openDebugResetDialog,
                   onLogout: () => widget.authService.signOut(),
                 ),
@@ -728,6 +1025,11 @@ class _PosShellState extends State<PosShell> {
               overflow: TextOverflow.ellipsis,
             ),
             actions: [
+              IconButton(
+                tooltip: 'Pindah Cabang (${_activeBranch.nama})',
+                onPressed: _openBranchSwitcherDialog,
+                icon: const Icon(Icons.store_mall_directory_outlined),
+              ),
               Padding(
                 padding: const EdgeInsets.only(right: 12),
                 child: Center(
@@ -762,6 +1064,7 @@ class _PosShellState extends State<PosShell> {
 class _Sidebar extends StatelessWidget {
   const _Sidebar({
     required this.cafeName,
+    required this.activeBranchName,
     required this.user,
     required this.navGroups,
     required this.selectedNav,
@@ -769,11 +1072,13 @@ class _Sidebar extends StatelessWidget {
     required this.baristaQueueCount,
     required this.lowStockCount,
     required this.onSelect,
+    required this.onSwitchBranch,
     required this.onDebugReset,
     required this.onLogout,
   });
 
   final String cafeName;
+  final String activeBranchName;
   final AppUser user;
   final List<_NavGroup> navGroups;
   final _NavId selectedNav;
@@ -781,6 +1086,7 @@ class _Sidebar extends StatelessWidget {
   final int baristaQueueCount;
   final int lowStockCount;
   final ValueChanged<_NavId> onSelect;
+  final VoidCallback onSwitchBranch;
   final VoidCallback onDebugReset;
   final VoidCallback onLogout;
 
@@ -937,6 +1243,60 @@ class _Sidebar extends StatelessWidget {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Material(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(10),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: onSwitchBranch,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: PosColors.border),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.store_mall_directory_outlined,
+                              size: 16,
+                              color: PosColors.caramel,
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                activeBranchName,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: PosColors.espresso,
+                                ),
+                              ),
+                            ),
+                            const Text(
+                              'Pindah',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: PosColors.caramel,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            const Icon(
+                              Icons.swap_horiz_rounded,
+                              size: 15,
+                              color: PosColors.caramel,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1024,6 +1384,7 @@ class _Sidebar extends StatelessWidget {
 class _CompactNavRail extends StatelessWidget {
   const _CompactNavRail({
     required this.cafeName,
+    required this.activeBranchName,
     required this.user,
     required this.navGroups,
     required this.selectedNav,
@@ -1031,11 +1392,13 @@ class _CompactNavRail extends StatelessWidget {
     required this.baristaQueueCount,
     required this.lowStockCount,
     required this.onSelect,
+    required this.onSwitchBranch,
     required this.onDebugReset,
     required this.onLogout,
   });
 
   final String cafeName;
+  final String activeBranchName;
   final AppUser user;
   final List<_NavGroup> navGroups;
   final _NavId selectedNav;
@@ -1043,6 +1406,7 @@ class _CompactNavRail extends StatelessWidget {
   final int baristaQueueCount;
   final int lowStockCount;
   final ValueChanged<_NavId> onSelect;
+  final VoidCallback onSwitchBranch;
   final VoidCallback onDebugReset;
   final VoidCallback onLogout;
 
@@ -1073,8 +1437,8 @@ class _CompactNavRail extends StatelessWidget {
         return 'Menu';
       case _NavId.inventory:
         return 'Stok';
-      case _NavId.promos:
-        return 'Promo';
+      case _NavId.customerAppConfig:
+        return 'App Cust';
       case _NavId.secondDisplayConfig:
         return 'Layar 2';
       case _NavId.settings:
@@ -1105,6 +1469,18 @@ class _CompactNavRail extends StatelessWidget {
                     radius: 18,
                     backgroundColor: PosColors.caramel,
                     child: Icon(Icons.menu_rounded, color: Colors.white, size: 18),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Tooltip(
+                message: 'Pindah Cabang ($activeBranchName)',
+                child: IconButton(
+                  onPressed: onSwitchBranch,
+                  icon: const Icon(
+                    Icons.store_mall_directory_outlined,
+                    size: 20,
+                    color: PosColors.espresso,
                   ),
                 ),
               ),
@@ -1367,4 +1743,144 @@ class _LazyMenuGateState extends State<LazyMenuGate> {
       ),
     );
   }
+}
+
+List<String> posNavGroupLabelsForRole(
+  UserRole role, {
+  bool enableSecondDisplay = true,
+}) =>
+    _buildNavGroupsForRole(
+      role,
+      enableSecondDisplay: enableSecondDisplay,
+    ).map((g) => g.label).toList();
+
+List<_NavGroup> _buildNavGroupsForRole(
+  UserRole role, {
+  bool enableSecondDisplay = true,
+}) {
+  final groups = <_NavGroup>[];
+
+  if (role.canOperatePos || role.canOperateBarista) {
+    groups.add(
+      _NavGroup(
+        keyId: 'operations',
+        label: 'Operasional',
+        icon: Icons.storefront_outlined,
+        children: [
+          if (role.canOperatePos)
+            const _NavItem(
+              id: _NavId.posCashier,
+              label: 'Kasir POS',
+              icon: Icons.point_of_sale_outlined,
+            ),
+          if (role.canOperateBarista)
+            const _NavItem(
+              id: _NavId.baristaQueue,
+              label: 'Antrean Customer',
+              icon: Icons.format_list_numbered_rounded,
+            ),
+        ],
+      ),
+    );
+  }
+
+  if (role.canManageCatalogAndStock) {
+    groups.add(
+      const _NavGroup(
+        keyId: 'products',
+        label: 'Menu & Stok',
+        icon: Icons.menu_book_outlined,
+        children: [
+          _NavItem(
+            id: _NavId.menuCatalog,
+            label: 'Katalog Menu',
+            icon: Icons.menu_book_outlined,
+          ),
+          _NavItem(
+            id: _NavId.inventory,
+            label: 'Stok Bahan Baku',
+            icon: Icons.inventory_2_outlined,
+          ),
+        ],
+      ),
+    );
+  }
+
+  if (role.canOperatePos || role.canOperateBarista || role.canViewReports) {
+    groups.add(
+      _NavGroup(
+        keyId: 'finance',
+        label: 'Keuangan',
+        icon: Icons.account_balance_wallet_outlined,
+        children: [
+          const _NavItem(
+            id: _NavId.transactions,
+            label: 'Riwayat Transaksi',
+            icon: Icons.receipt_long_outlined,
+          ),
+          if (role.canViewReports)
+            const _NavItem(
+              id: _NavId.reports,
+              label: 'Laporan & HPP',
+              icon: Icons.bar_chart_rounded,
+            ),
+        ],
+      ),
+    );
+  }
+
+  if (role.canViewAndRegisterStaff || role.canOperatePos) {
+    groups.add(
+      _NavGroup(
+        keyId: 'accounts',
+        label: 'Akun',
+        icon: Icons.people_outline_rounded,
+        children: [
+          if (role.canViewAndRegisterStaff)
+            const _NavItem(
+              id: _NavId.staff,
+              label: 'Staff',
+              icon: Icons.manage_accounts_outlined,
+            ),
+          if (role.canOperatePos)
+            const _NavItem(
+              id: _NavId.customers,
+              label: 'Customer',
+              icon: Icons.people_outline_rounded,
+            ),
+        ],
+      ),
+    );
+  }
+
+  if (role.canManageCatalogAndStock || role.canManageCafeSettings) {
+    groups.add(
+      _NavGroup(
+        keyId: 'settings_group',
+        label: 'Pengaturan',
+        icon: Icons.settings_outlined,
+        children: [
+          const _NavItem(
+            id: _NavId.customerAppConfig,
+            label: 'Aplikasi Customer',
+            icon: Icons.phone_iphone_rounded,
+          ),
+          if (enableSecondDisplay)
+            const _NavItem(
+              id: _NavId.secondDisplayConfig,
+              label: 'Layar ke-2 Kasir',
+              icon: Icons.monitor_outlined,
+            ),
+          if (role.canManageCafeSettings)
+            const _NavItem(
+              id: _NavId.settings,
+              label: 'Pengaturan Kafe',
+              icon: Icons.tune_outlined,
+            ),
+        ],
+      ),
+    );
+  }
+
+  return groups;
 }

@@ -7,7 +7,6 @@ import '../models/enums.dart';
 import '../models/inventory_item.dart';
 import '../models/menu_item.dart';
 import '../models/order_model.dart';
-import '../models/promo_model.dart';
 import '../utils/order_calculator.dart';
 import 'auth_service.dart';
 import 'settings_repository.dart';
@@ -15,33 +14,27 @@ import 'settings_repository.dart';
 class DebugResetResult {
   const DebugResetResult({
     this.deletedOrders = 0,
-    this.deletedShifts = 0,
     this.deletedUsers = 0,
     this.resetDisplay = false,
     this.resetInventory = false,
     this.resetMenus = false,
-    this.resetPromos = false,
     this.resetSettings = false,
   });
 
   final int deletedOrders;
-  final int deletedShifts;
   final int deletedUsers;
   final bool resetDisplay;
   final bool resetInventory;
   final bool resetMenus;
-  final bool resetPromos;
   final bool resetSettings;
 
   String toSummaryText() {
     final parts = <String>[];
     if (deletedOrders > 0) parts.add('$deletedOrders pesanan dihapus');
-    if (deletedShifts > 0) parts.add('$deletedShifts shift dihapus');
     if (deletedUsers > 0) parts.add('$deletedUsers data user dihapus');
     if (resetDisplay) parts.add('layar ke-2 direset');
     if (resetInventory) parts.add('stok dihapus');
     if (resetMenus) parts.add('menu dihapus');
-    if (resetPromos) parts.add('promo dihapus');
     if (resetSettings) parts.add('pengaturan direset');
     return parts.isEmpty
         ? 'Reset debug selesai (data sudah bersih).'
@@ -77,65 +70,63 @@ class DebugResetService {
 
   Future<DebugResetResult> resetAppData({
     bool clearOrders = true,
-    bool clearShifts = true,
     bool clearUsers = false,
     String? keepUid,
     bool resetCustomerDisplay = true,
     bool resetInventory = false,
     bool resetMenus = false,
-    bool resetPromos = false,
     bool resetSettings = false,
   }) async {
     int deletedOrders = 0;
-    int deletedShifts = 0;
     int deletedUsers = 0;
 
-    if (clearOrders) {
-      deletedOrders = await _deleteCollection('orders');
-      await _deleteCollection('order_counters');
-    }
+    final tasks = <Future<void>>[];
 
-    if (clearShifts) {
-      deletedShifts = await _deleteCollection('shifts');
+    if (clearOrders) {
+      tasks.add(_deleteCollection('orders').then((n) => deletedOrders = n));
+      tasks.add(_deleteCollection('order_counters'));
     }
 
     if (clearUsers) {
-      deletedUsers = await deleteAllCustomerUsers(keepUid: keepUid);
+      tasks.add(
+        deleteAllCustomerUsers(keepUid: keepUid)
+            .then((n) => deletedUsers = n),
+      );
     }
 
     if (resetCustomerDisplay) {
-      await _firestore
-          .collection('pos_display')
-          .doc('active')
-          .set(const CustomerDisplayState().toMap());
+      tasks.add(
+        _firestore
+            .collection('pos_display')
+            .doc('active')
+            .set(const CustomerDisplayState().toMap()),
+      );
     }
 
     if (resetInventory) {
-      await _deleteCollection('inventory');
-      await _deleteCollection('stock_logs');
+      tasks.add(_deleteCollection('inventory'));
+      tasks.add(_deleteCollection('stock_logs'));
     }
 
     if (resetMenus) {
-      await _deleteCollection('menus');
-    }
-
-    if (resetPromos) {
-      await _deleteCollection('promos');
+      tasks.add(_deleteCollection('menus'));
     }
 
     if (resetSettings) {
-      await SettingsRepository(firestore: _firestore)
-          .saveSettings(const CafeSettings());
+      tasks.add(
+        SettingsRepository(firestore: _firestore)
+            .saveSettings(const CafeSettings()),
+      );
     }
+
+    await Future.wait(tasks);
 
     return DebugResetResult(
       deletedOrders: deletedOrders,
-      deletedShifts: deletedShifts,
       deletedUsers: deletedUsers,
       resetDisplay: resetCustomerDisplay,
       resetInventory: resetInventory,
       resetMenus: resetMenus,
-      resetPromos: resetPromos,
       resetSettings: resetSettings,
     );
   }
@@ -150,6 +141,11 @@ class DebugResetService {
     return _deleteDocs(targets);
   }
 
+  Future<int> _countCollection(String collectionPath) async {
+    final agg = await _firestore.collection(collectionPath).count().get();
+    return agg.count ?? 0;
+  }
+
   Future<int> _deleteCollection(String collectionPath) async {
     final snap = await _firestore.collection(collectionPath).get();
     return _deleteDocs(snap.docs);
@@ -160,16 +156,18 @@ class DebugResetService {
   ) async {
     if (docs.isEmpty) return 0;
 
-    // Firestore batches are capped at 500 operations.
+    // Firestore batches are capped at 500 operations; commit chunks concurrently.
     const chunkSize = 400;
+    final commits = <Future<void>>[];
     for (int i = 0; i < docs.length; i += chunkSize) {
       final batch = _firestore.batch();
       final end = (i + chunkSize < docs.length) ? i + chunkSize : docs.length;
       for (int j = i; j < end; j++) {
         batch.delete(docs[j].reference);
       }
-      await batch.commit();
+      commits.add(batch.commit());
     }
+    await Future.wait(commits);
     return docs.length;
   }
 
@@ -179,7 +177,9 @@ class DebugResetService {
     List<T> items,
     Map<String, dynamic> Function(String docId, T item) toPayload,
   ) async {
+    if (items.isEmpty) return 0;
     const chunkSize = 400;
+    final commits = <Future<void>>[];
     for (int i = 0; i < items.length; i += chunkSize) {
       final batch = _firestore.batch();
       final end = (i + chunkSize < items.length) ? i + chunkSize : items.length;
@@ -187,8 +187,9 @@ class DebugResetService {
         final docRef = collection.doc();
         batch.set(docRef, toPayload(docRef.id, items[j]));
       }
-      await batch.commit();
+      commits.add(batch.commit());
     }
+    await Future.wait(commits);
     return items.length;
   }
 
@@ -396,7 +397,7 @@ class DebugResetService {
           customerId: resolvedCustomerId,
           customerName: resolvedCustomerName,
           kasirId: staffUid,
-          shiftId: '',
+          branchId: settings.primaryBranchId,
           tipeOrder: tipeOrder,
           tipeLayanan: tipeLayanan,
           items: items,
@@ -431,26 +432,31 @@ class DebugResetService {
     String staffUid = 'demo_staff',
   }) async {
     List<MenuItemModel> menus = menuCatalog ?? const [];
-    if (menus.isEmpty) {
-      final snap = await _firestore.collection('menus').get();
-      menus = snap.docs
-          .map((d) => MenuItemModel.fromMap(d.data(), id: d.id))
-          .toList();
-    }
-
     List<AppUser> resolvedCustomers = customers ?? const [];
-    if (resolvedCustomers.isEmpty) {
-      final userSnap = await _firestore
-          .collection('users')
-          .where('role', isEqualTo: UserRole.customer.value)
-          .get();
-      resolvedCustomers = userSnap.docs
-          .map((d) => AppUser.fromMap(d.data(), id: d.id))
-          .toList();
-    }
+    int existingOrderCount = 0;
 
-    final existingSnap = await _firestore.collection('orders').get();
-    final offset = 200 + existingSnap.docs.length;
+    await Future.wait([
+      if (menus.isEmpty)
+        _firestore.collection('menus').get().then((snap) {
+          menus = snap.docs
+              .map((d) => MenuItemModel.fromMap(d.data(), id: d.id))
+              .toList();
+        }),
+      if (resolvedCustomers.isEmpty)
+        _firestore
+            .collection('users')
+            .where('role', isEqualTo: UserRole.customer.value)
+            .limit(250)
+            .get()
+            .then((userSnap) {
+          resolvedCustomers = userSnap.docs
+              .map((d) => AppUser.fromMap(d.data(), id: d.id))
+              .toList();
+        }),
+      _countCollection('orders').then((n) => existingOrderCount = n),
+    ]);
+
+    final offset = 200 + existingOrderCount;
 
     final samples = buildSampleOrders(
       count: count,
@@ -470,7 +476,7 @@ class DebugResetService {
         customerId: order.customerId,
         customerName: order.customerName,
         kasirId: order.kasirId,
-        shiftId: order.shiftId,
+        branchId: order.branchId,
         tipeOrder: order.tipeOrder,
         tipeLayanan: order.tipeLayanan,
         items: order.items,
@@ -695,31 +701,40 @@ class DebugResetService {
     int seedOffset = 0,
   }) {
     final now = nowOverride ?? DateTime.now();
-    const specs = <(String name, double stock, String unit, double min, double unitCost)>[
-      ('Biji Kopi Espresso Arabica', 3000, 'gram', 600, 270),
-      ('Biji Kopi House Blend', 2500, 'gram', 500, 230),
-      ('Susu Segar UHT Full Cream', 15000, 'ml', 3000, 22),
-      ('Oat Milk Barista Edition', 8000, 'ml', 2000, 38),
-      ('Sirup Gula Aren Organik', 3000, 'ml', 500, 55),
-      ('Sirup Vanilla Premium', 2000, 'ml', 400, 65),
-      ('Sirup Hazelnut', 2000, 'ml', 400, 65),
-      ('Saus Caramel & Butterscotch', 2000, 'ml', 400, 75),
-      ('Bubuk Matcha Ceremonial', 1200, 'gram', 250, 380),
-      ('Cokelat Bubuk Belgian', 1800, 'gram', 350, 190),
-      ('Teh Hitam Ceylon & Earl Grey', 1000, 'gram', 200, 180),
-      ('Konsentrat Yuzu & Lemon', 1800, 'ml', 350, 95),
-      ('Whipping Cream & Foam Cheese', 2400, 'ml', 500, 85),
-      ('Butter Croissant Beku', 60, 'pcs', 12, 9200),
-      ('Donat Glaze & Bomboloni', 50, 'pcs', 10, 6800),
-      ('Beras Putih Pulen', 10000, 'gram', 2000, 17),
-      ('Fillet Ayam Katsu Marinasi', 55, 'pcs', 10, 11500),
-      ('Daging Slice Beef Teriyaki', 4500, 'gram', 900, 140),
-      ('Kentang Shoestring Frozen', 5000, 'gram', 1000, 48),
-      ('Saus Mentai & Teriyaki', 2000, 'ml', 400, 60),
-      ('Es Batu Kristal Food Grade', 20000, 'gram', 4000, 3),
-      ('Cup Iced PET 16oz + Lid', 350, 'pcs', 75, 1150),
-      ('Cup Hot Paper 12oz + Sleeve', 250, 'pcs', 50, 1300),
-      ('Kotak Bento & Kantong Takeaway', 200, 'pcs', 40, 1600),
+    const specs = <(
+      String name,
+      String brand,
+      double stock,
+      String unit,
+      double min,
+      double brandQty,
+      double brandPrice,
+    )>[
+      ('Biji Kopi Espresso Arabica', 'Otten Coffee', 3000, 'gram', 600, 1000, 270000),
+      ('Biji Kopi House Blend', 'Toffin Roastery', 2500, 'gram', 500, 1000, 230000),
+      ('Susu Segar UHT Full Cream', 'Greenfields', 15000, 'ml', 3000, 1000, 22000),
+      ('Oat Milk Barista Edition', 'Oatside', 8000, 'ml', 2000, 1000, 38000),
+      ('Sirup Gula Aren Organik', 'JavaGula', 3000, 'ml', 500, 1000, 55000),
+      ('Sirup Vanilla Premium', 'Monin', 2000, 'ml', 400, 1000, 65000),
+      ('Sirup Hazelnut', 'Dripp', 2000, 'ml', 400, 760, 49400),
+      ('Saus Caramel & Butterscotch', 'Davinci', 2000, 'ml', 400, 2000, 150000),
+      ('Bubuk Matcha Ceremonial', 'Uji Matcha', 1200, 'gram', 250, 500, 190000),
+      ('Cokelat Bubuk Belgian', 'Callebaut', 1800, 'gram', 350, 1000, 190000),
+      ('Teh Hitam Ceylon & Earl Grey', 'Dilmah', 1000, 'gram', 200, 500, 90000),
+      ('Konsentrat Yuzu & Lemon', 'Sunquick', 1800, 'ml', 350, 840, 79800),
+      ('Whipping Cream & Foam Cheese', "Rich's", 2400, 'ml', 500, 1000, 85000),
+      ('Butter Croissant Beku', 'Elle & Vire', 60, 'pcs', 12, 20, 184000),
+      ('Donat Glaze & Bomboloni', 'RichCreme Bakery', 50, 'pcs', 10, 25, 170000),
+      ('Beras Putih Pulen', 'Sania', 10000, 'gram', 2000, 5000, 85000),
+      ('Fillet Ayam Katsu Marinasi', 'So Good', 55, 'pcs', 10, 10, 115000),
+      ('Daging Slice Beef Teriyaki', 'BeefShop', 4500, 'gram', 900, 1000, 140000),
+      ('Kentang Shoestring Frozen', 'McCain', 5000, 'gram', 1000, 2500, 120000),
+      ('Saus Mentai & Teriyaki', 'Kewpie & Kikkoman', 2000, 'ml', 400, 1000, 60000),
+      ('Es Batu Kristal Food Grade', 'Kristal Ice', 20000, 'gram', 4000, 10000, 30000),
+      ('Air Mineral Galon (Panas/Dingin)', 'Aqua', 38000, 'ml', 5000, 19000, 19000),
+      ('Cup Iced PET 16oz + Lid', 'Starindo Pack', 350, 'pcs', 75, 50, 57500),
+      ('Cup Hot Paper 12oz + Sleeve', 'Starindo Pack', 250, 'pcs', 50, 50, 65000),
+      ('Kotak Bento & Kantong Takeaway', 'EcoPack', 200, 'pcs', 40, 50, 80000),
     ];
 
     return [
@@ -727,10 +742,16 @@ class DebugResetService {
         InventoryItem(
           itemId: 'sample_inv_${seedOffset + i + 1}',
           namaBahan: specs[i].$1,
-          stokSaatIni: specs[i].$2,
-          satuan: specs[i].$3,
-          batasMinimum: specs[i].$4,
-          hargaPerSatuan: specs[i].$5,
+          namaBrand: specs[i].$2,
+          stokSaatIni: specs[i].$3,
+          satuan: specs[i].$4,
+          batasMinimum: specs[i].$5,
+          isiPerBrand: specs[i].$6,
+          hargaBeliPerBrand: specs[i].$7,
+          hargaPerSatuan: InventoryItem.calculateUnitCost(
+            brandPrice: specs[i].$7,
+            brandQuantity: specs[i].$6,
+          ),
           updatedAt: now,
         ),
     ];
@@ -738,17 +759,20 @@ class DebugResetService {
 
   /// Writes sample cafe raw ingredients into Firestore `inventory`.
   Future<int> seedSampleInventory() async {
-    final existingSnap = await _firestore.collection('inventory').get();
-    final items = buildSampleInventory(seedOffset: existingSnap.docs.length);
+    final existingCount = await _countCollection('inventory');
+    final items = buildSampleInventory(seedOffset: existingCount);
     return _commitDocsInBatches<InventoryItem>(
       _firestore.collection('inventory'),
       items,
       (docId, item) => InventoryItem(
         itemId: docId,
         namaBahan: item.namaBahan,
+        namaBrand: item.namaBrand,
         stokSaatIni: item.stokSaatIni,
         satuan: item.satuan,
         batasMinimum: item.batasMinimum,
+        hargaBeliPerBrand: item.hargaBeliPerBrand,
+        isiPerBrand: item.isiPerBrand,
         hargaPerSatuan: item.hargaPerSatuan,
         updatedAt: item.updatedAt,
       ).toMap(),
@@ -788,7 +812,7 @@ class DebugResetService {
 
     final defs = <(
       String name,
-      String category,
+      List<String> categories,
       double price,
       String visualLabel,
       bool hasSize,
@@ -800,7 +824,7 @@ class DebugResetService {
     )>[
       (
         'Es Kopi Susu Gula Aren Signature',
-        'Signature Mayra',
+        ['Signature Mayra', 'Kopi Klasik'],
         23000,
         'Best Seller',
         true,
@@ -812,7 +836,7 @@ class DebugResetService {
       ),
       (
         'Butterscotch Cheese Cream Latte',
-        'Signature Mayra',
+        ['Signature Mayra'],
         28000,
         'Baru',
         true,
@@ -824,7 +848,7 @@ class DebugResetService {
       ),
       (
         'Oat Hazelnut Cold Brew',
-        'Signature Mayra',
+        ['Signature Mayra', 'Kopi Klasik'],
         29000,
         'Rekomendasi Barista',
         true,
@@ -836,7 +860,7 @@ class DebugResetService {
       ),
       (
         'Kopi Pandan Aren Latte',
-        'Signature Mayra',
+        ['Signature Mayra'],
         25000,
         '',
         true,
@@ -847,20 +871,20 @@ class DebugResetService {
         [(['kopi'], 18), (['susu'], 150), (['aren'], 20)],
       ),
       (
-        'Iced Long Black Arabica',
-        'Kopi Klasik',
+        'Americano Espresso',
+        ['Kopi Klasik', 'Signature Mayra'],
         19000,
-        '',
+        'Favorit',
         true,
         4000,
         0,
-        'Double shot espresso arabica segar tanpa pemanis tambahan.',
+        'Double shot espresso arabica segar dengan air mineral panas atau dingin.',
         'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['kopi'], 18), (['es batu'], 120)],
+        [(['kopi'], 16), (['air mineral', 'air'], 150), (['es batu'], 100), (['16oz', 'iced'], 1)],
       ),
       (
         'Hot Caffe Latte',
-        'Kopi Klasik',
+        ['Kopi Klasik'],
         24000,
         'Favorit',
         true,
@@ -872,7 +896,7 @@ class DebugResetService {
       ),
       (
         'Vanilla Cappuccino Iced',
-        'Kopi Klasik',
+        ['Kopi Klasik'],
         26000,
         '',
         true,
@@ -884,7 +908,7 @@ class DebugResetService {
       ),
       (
         'Caramel Macchiato Blend',
-        'Kopi Klasik',
+        ['Kopi Klasik'],
         27000,
         'Best Seller',
         true,
@@ -896,7 +920,7 @@ class DebugResetService {
       ),
       (
         'Ceremonial Matcha Latte',
-        'Non-Kopi & Matcha',
+        ['Non-Kopi & Matcha'],
         27000,
         'Best Seller',
         true,
@@ -908,7 +932,7 @@ class DebugResetService {
       ),
       (
         'Belgian Dark Chocolate Iced',
-        'Non-Kopi & Matcha',
+        ['Non-Kopi & Matcha'],
         26000,
         'Favorit',
         true,
@@ -920,7 +944,7 @@ class DebugResetService {
       ),
       (
         'Yuzu Sparkle Honey Tea',
-        'Non-Kopi & Matcha',
+        ['Non-Kopi & Matcha'],
         22000,
         'Baru',
         true,
@@ -928,11 +952,11 @@ class DebugResetService {
         0,
         'Teh hitam Ceylon dipadukan konsentrat yuzu segar.',
         'https://images.unsplash.com/photo-1556679343-c7306c1976bc?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['teh'], 8), (['yuzu'], 30)],
+        [(['teh'], 8), (['yuzu'], 30), (['air mineral', 'air'], 150)],
       ),
       (
         'Earl Grey Milk Tea',
-        'Non-Kopi & Matcha',
+        ['Non-Kopi & Matcha'],
         23000,
         '',
         true,
@@ -944,7 +968,7 @@ class DebugResetService {
       ),
       (
         'Almond Butter Croissant',
-        'Pastry & Snack',
+        ['Pastry & Snack'],
         25000,
         'Favorit',
         false,
@@ -956,7 +980,7 @@ class DebugResetService {
       ),
       (
         'Bomboloni Vanilla Cream',
-        'Pastry & Snack',
+        ['Pastry & Snack'],
         18000,
         'Baru',
         false,
@@ -968,7 +992,7 @@ class DebugResetService {
       ),
       (
         'Truffle French Fries',
-        'Pastry & Snack',
+        ['Pastry & Snack'],
         22000,
         '',
         false,
@@ -980,7 +1004,7 @@ class DebugResetService {
       ),
       (
         'Cinnamon Sugar Puff',
-        'Pastry & Snack',
+        ['Pastry & Snack'],
         20000,
         '',
         false,
@@ -992,7 +1016,7 @@ class DebugResetService {
       ),
       (
         'Chicken Katsu Mentai Rice',
-        'Makanan Berat',
+        ['Makanan Berat'],
         36000,
         'Best Seller',
         false,
@@ -1004,7 +1028,7 @@ class DebugResetService {
       ),
       (
         'Beef Teriyaki Donburi',
-        'Makanan Berat',
+        ['Makanan Berat'],
         42000,
         'Rekomendasi Barista',
         false,
@@ -1016,7 +1040,7 @@ class DebugResetService {
       ),
       (
         'Honey Soy Chicken Bowl',
-        'Makanan Berat',
+        ['Makanan Berat'],
         34000,
         '',
         false,
@@ -1028,7 +1052,7 @@ class DebugResetService {
       ),
       (
         'Crispy Chicken Sambal Matah',
-        'Makanan Berat',
+        ['Makanan Berat'],
         35000,
         'Favorit',
         false,
@@ -1045,7 +1069,8 @@ class DebugResetService {
         MenuItemModel(
           menuId: 'sample_menu_${seedOffset + i + 1}',
           nama: defs[i].$1,
-          kategori: defs[i].$2,
+          kategori: defs[i].$2.first,
+          kategoriList: defs[i].$2,
           harga: defs[i].$3,
           labelVisual: defs[i].$4,
           hasSizeOption: defs[i].$5,
@@ -1067,120 +1092,26 @@ class DebugResetService {
   /// Fetches existing `inventory` so recipe links populate HPP automatically.
   Future<int> seedSampleMenus({List<InventoryItem>? inventoryCatalog}) async {
     List<InventoryItem> inventory = inventoryCatalog ?? const [];
-    if (inventory.isEmpty) {
-      final invSnap = await _firestore.collection('inventory').get();
-      inventory = invSnap.docs
-          .map((d) => InventoryItem.fromMap(d.data(), id: d.id))
-          .toList();
-    }
-    final menuSnap = await _firestore.collection('menus').get();
+    int existingMenuCount = 0;
+
+    await Future.wait([
+      if (inventory.isEmpty)
+        _firestore.collection('inventory').get().then((invSnap) {
+          inventory = invSnap.docs
+              .map((d) => InventoryItem.fromMap(d.data(), id: d.id))
+              .toList();
+        }),
+      _countCollection('menus').then((n) => existingMenuCount = n),
+    ]);
+
     final samples = buildSampleMenus(
       inventory: inventory,
-      seedOffset: menuSnap.docs.length,
+      seedOffset: existingMenuCount,
     );
     return _commitDocsInBatches<MenuItemModel>(
       _firestore.collection('menus'),
       samples,
       (docId, menu) => menu.copyWith(menuId: docId).toMap(),
-    );
-  }
-
-  /// Builds realistic cafe promos for promotional banners & checkout testing.
-  static List<PromoModel> buildSamplePromos({
-    DateTime? nowOverride,
-    int seedOffset = 0,
-  }) {
-    final now = nowOverride ?? DateTime.now();
-    const defs = <(
-      String name,
-      String code,
-      PromoType type,
-      double value,
-      double minSpend,
-      double maxDiscount,
-      String bannerUrl,
-    )>[
-      (
-        'Promo Mayra Pagi 15%',
-        'MAYRA15',
-        PromoType.persen,
-        15,
-        30000,
-        12000,
-        'https://images.unsplash.com/photo-1510586909270-7b3ba37fd565?auto=format&fit=crop&w=1200&h=720&q=80',
-      ),
-      (
-        'Potongan Hemat Rp 5.000',
-        'HEMAT5K',
-        PromoType.nominal,
-        5000,
-        40000,
-        0,
-        'https://images.unsplash.com/photo-1763647872237-c76e660cf38b?auto=format&fit=crop&w=1200&h=720&q=80',
-      ),
-      (
-        'Diskon Signature 20%',
-        'SIGNATURE20',
-        PromoType.persen,
-        20,
-        50000,
-        18000,
-        'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=1200&h=720&q=80',
-      ),
-      (
-        'Matcha Treat Rp 4.000',
-        'MATCHA4K',
-        PromoType.nominal,
-        4000,
-        32000,
-        0,
-        'https://images.unsplash.com/photo-1515823064-d6e0c04616a7?auto=format&fit=crop&w=1200&h=720&q=80',
-      ),
-      (
-        'Ngopi Bareng 10%',
-        'NGOPI10',
-        PromoType.persen,
-        10,
-        25000,
-        10000,
-        'https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=1200&h=720&q=80',
-      ),
-      (
-        'Hemat Ramean Rp 10.000',
-        'RAME10K',
-        PromoType.nominal,
-        10000,
-        85000,
-        0,
-        'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=1200&h=720&q=80',
-      ),
-    ];
-
-    return [
-      for (int i = 0; i < defs.length; i++)
-        PromoModel(
-          promoId: 'sample_promo_${seedOffset + i + 1}',
-          nama: defs[i].$1,
-          kode: seedOffset == 0 ? defs[i].$2 : '${defs[i].$2}_${seedOffset + i + 1}',
-          tipe: defs[i].$3,
-          nilai: defs[i].$4,
-          minBelanja: defs[i].$5,
-          maksDiskon: defs[i].$6,
-          bannerImageUrl: defs[i].$7,
-          isActive: true,
-          updatedAt: now,
-        ),
-    ];
-  }
-
-  /// Writes realistic sample promos into Firestore `promos`.
-  Future<int> seedSamplePromos() async {
-    final existingSnap = await _firestore.collection('promos').get();
-    final samples = buildSamplePromos(seedOffset: existingSnap.docs.length);
-    return _commitDocsInBatches<PromoModel>(
-      _firestore.collection('promos'),
-      samples,
-      (docId, promo) => promo.copyWith(promoId: docId).toMap(),
     );
   }
 }

@@ -101,15 +101,16 @@ class _StaffAuthScreenState extends State<StaffAuthScreen> {
       );
       if (!profile.role.isStaff) {
         await widget.authService.signOut();
+        if (!mounted) return;
         setState(() {
           _error =
               'Akun Anda terdaftar sebagai Customer dan tidak memiliki akses ke sistem POS & Manajemen Staf.';
         });
       }
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = _mapError(e));
+      if (mounted) setState(() => _error = _mapError(e));
     } catch (e) {
-      setState(() => _error = 'Gagal masuk: $e');
+      if (mounted) setState(() => _error = 'Gagal masuk: $e');
     } finally {
       if (mounted) setState(() => _loading = false);
     }

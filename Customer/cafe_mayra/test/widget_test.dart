@@ -1,12 +1,18 @@
 import 'package:cafe_mayra/screens/auth_screen.dart';
+import 'package:cafe_mayra/screens/checkout_sheet.dart';
+import 'package:cafe_mayra/screens/customer_shell.dart';
+import 'package:cafe_mayra/screens/home_tab.dart';
 import 'package:cafe_mayra/screens/menu_tab.dart';
 import 'package:cafe_mayra/screens/orders_tab.dart';
 import 'package:cafe_mayra/screens/profile_tab.dart';
 import 'package:cafe_mayra/state/cart_controller.dart';
+import 'package:cafe_mayra/theme/customer_theme.dart';
+import 'package:cafe_mayra/widgets/menu_catalog_widgets.dart';
 import 'package:cafe_mayra/widgets/promo_carousel.dart';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 void main() {
   test('CartController merges identical customized items and updates totals', () {
@@ -70,22 +76,18 @@ void main() {
     expect(cart.subtotal, 98000);
   });
 
-  testWidgets('PromoCarousel renders promo slides and advances manually',
+  testWidgets('PromoCarousel renders showcase slides and advances manually',
       (tester) async {
-    const promos = [
-      PromoModel(
-        promoId: 'p1',
-        nama: 'Promo Pagi 15%',
-        kode: 'MAYRA15',
-        tipe: PromoType.persen,
-        nilai: 15,
+    const slides = [
+      ShowcaseSlideItem(
+        badge: 'SIGNATURE',
+        title: 'Promo Pagi 15%',
+        subtitle: 'Diskon spesial pagi hari',
       ),
-      PromoModel(
-        promoId: 'p2',
-        nama: 'Hemat 5K',
-        kode: 'HEMAT5K',
-        tipe: PromoType.nominal,
-        nilai: 5000,
+      ShowcaseSlideItem(
+        badge: 'BARU',
+        title: 'Hemat 5K',
+        subtitle: 'Pilihan favorit barista',
       ),
     ];
 
@@ -93,7 +95,7 @@ void main() {
       const MaterialApp(
         home: Scaffold(
           body: PromoCarousel(
-            promos: promos,
+            slides: slides,
             settings: CafeSettings(
               carouselAutoPlay: false,
               carouselTransition: 'fade',
@@ -104,7 +106,9 @@ void main() {
     );
 
     expect(find.text('Promo Pagi 15%'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.chevron_right_rounded));
+    expect(find.byIcon(Icons.chevron_left_rounded), findsNothing);
+    expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
+    await tester.fling(find.byType(PromoCarousel), const Offset(-500, 0), 1000);
     await tester.pumpAndSettle();
     expect(find.text('Hemat 5K'), findsOneWidget);
   });
@@ -190,6 +194,23 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.byType(SegmentedButton<bool>), findsNothing);
+    expect(find.byIcon(Icons.check), findsNothing);
+    expect(find.textContaining('Guest'), findsNothing);
+    expect(find.byIcon(Icons.login_rounded), findsAtLeastNWidgets(1));
+    expect(find.byIcon(Icons.person_add_alt_1_rounded), findsOneWidget);
+
+    await tester.tap(find.text('Daftar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nama Lengkap'), findsOneWidget);
+    expect(find.byKey(const ValueKey('register_phone')), findsOneWidget);
+    expect(find.byKey(const ValueKey('login_identifier')), findsNothing);
+    expect(find.widgetWithText(TextFormField, 'Email'), findsNothing);
+
+    await tester.tap(find.text('Masuk'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('login_identifier')), findsOneWidget);
+
     final btnFinder = find.text('Masuk Otomatis Akun Customer');
     await tester.ensureVisible(btnFinder);
     await tester.tap(btnFinder);
@@ -197,6 +218,118 @@ void main() {
 
     expect(signedEmail, 'customer@cafemayra.com');
     expect(signedPassword, 'mayra123');
+  });
+
+  testWidgets(
+      'Customer registers with phone number without email and adds email after login in ProfileTab',
+      (tester) async {
+    String? regNama;
+    String? regPhone;
+    String? regEmail;
+    String? updatedUid;
+    String? updatedEmail;
+
+    final fakeAuth = _FakeCustomerAuthService(
+      (email, password) async => AppUser(
+        uid: 'uid_cust',
+        nama: 'Customer Cafe Mayra',
+        email: email,
+        role: UserRole.customer,
+        createdAt: DateTime(2026, 11, 29),
+      ),
+      onRegister: ({
+        required nama,
+        required whatsapp,
+        email = '',
+        required password,
+      }) async {
+        regNama = nama;
+        regPhone = whatsapp;
+        regEmail = email;
+        return AppUser(
+          uid: 'uid_phone',
+          nama: nama.trim(),
+          email: email,
+          whatsapp: AuthService.normalizePhone(whatsapp),
+          role: UserRole.customer,
+          createdAt: DateTime(2026, 12, 3),
+        );
+      },
+      onUpdateOwnProfile: ({required uid, email}) async {
+        updatedUid = uid;
+        updatedEmail = email;
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CustomerAuthScreen(authService: fakeAuth),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Daftar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No. Telpon'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Email'), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('register_name')),
+      'Siti Aminah',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('register_phone')),
+      '0812-3456-7890',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Kata Sandi'),
+      'secret123',
+    );
+    await tester.tap(find.text('Daftar Akun Customer'));
+    await tester.pumpAndSettle();
+
+    expect(regNama, 'Siti Aminah');
+    expect(regPhone, '0812-3456-7890');
+    expect(regEmail, '');
+
+    final signedPhoneUser = AppUser(
+      uid: 'uid_phone',
+      nama: 'Siti Aminah',
+      email: '',
+      whatsapp: '081234567890',
+      role: UserRole.customer,
+      createdAt: DateTime(2026, 12, 3),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProfileTab(
+            user: signedPhoneUser,
+            settings: const CafeSettings(),
+            authService: fakeAuth,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('081234567890'), findsOneWidget);
+    expect(find.text('Tambahkan Email'), findsOneWidget);
+
+    await tester.tap(find.text('Tambahkan Email'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Alamat Email'),
+      'siti@example.com',
+    );
+    await tester.tap(find.text('Simpan Email'));
+    await tester.pumpAndSettle();
+
+    expect(updatedUid, 'uid_phone');
+    expect(updatedEmail, 'siti@example.com');
+    expect(find.text('siti@example.com'), findsAtLeastNWidgets(1));
   });
 
   testWidgets(
@@ -248,7 +381,6 @@ void main() {
                 ),
               ],
               orderRepo: orderRepo,
-              promos: const [],
               settings: const CafeSettings(),
               onOrderPlaced: () {},
             ),
@@ -256,6 +388,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.byType(MenuShowcaseTile), findsNWidgets(2));
       expect(find.text('Es Kopi Susu Mayra'), findsOneWidget);
       expect(find.text('Matcha Latte'), findsOneWidget);
       expect(find.text('Habis'), findsWidgets);
@@ -273,18 +406,1149 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Profil Pelanggan'), findsOneWidget);
+      expect(find.text('Informasi Kafe'), findsNothing);
     }
+  });
+
+  testWidgets(
+      'CustomerShell opens straight to Beranda without login, shows Beranda/Menu/Profil tabs, and prompts login only on Checkout',
+      (tester) async {
+    tester.view.physicalSize = const Size(420, 840);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final authService = _FakeCustomerAuthService(
+      (e, p) async => AppUser(
+        uid: 'uid_cust',
+        nama: 'Customer Demo',
+        email: e,
+        role: UserRole.customer,
+        createdAt: DateTime(2026, 11, 29),
+      ),
+    );
+    final cart = CartController();
+    addTearDown(cart.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CustomerShell(
+          user: null,
+          authService: authService,
+          cart: cart,
+          menuRepo: _FakeCustomerMenuRepository(const [
+            MenuItemModel(
+              menuId: 'm1',
+              nama: 'Es Kopi Susu Mayra',
+              kategori: 'Kopi',
+              harga: 22000,
+              deskripsi: 'Espresso + gula aren',
+              gambarUrl: '',
+              isAvailable: true,
+              labelVisual: 'Best Seller',
+            ),
+            MenuItemModel(
+              menuId: 'm2',
+              nama: 'Croissant Butter',
+              kategori: 'Pastry',
+              harga: 28000,
+              deskripsi: 'Pastry renyah hangat',
+              gambarUrl: '',
+              isAvailable: true,
+            ),
+          ]),
+          orderRepo: _FakeCustomerOrderRepository(),
+          settingsRepo: _FakeCustomerSettingsRepository(const CafeSettings()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Opens directly to Beranda with 3 requested navigation tabs, solid background, pinned compact outlet bar & horizontal shelves
+    expect(find.text('Beranda'), findsOneWidget);
+    expect(find.text('Menu'), findsOneWidget);
+    expect(find.text('Profil'), findsOneWidget);
+    expect(find.text('Melayani'), findsNothing);
+    expect(find.text('Promo Pagi 15%'), findsNothing);
+    expect(find.text('Takeaway'), findsNothing);
+    expect(find.text('Dine-In'), findsNothing);
+    expect(find.text('Spesial Hari Ini'), findsOneWidget);
+    expect(find.text('Baru!'), findsOneWidget);
+    expect(find.text('Daftar atau Masuk'), findsOneWidget);
+
+    // Greeting ("Hai, Guest") scrolls off-screen while cafe location stays pinned at top
+    final pinnedHeaderFinder = find.byType(SliverPersistentHeader);
+    expect(pinnedHeaderFinder, findsOneWidget);
+    expect(
+      tester.widget<SliverPersistentHeader>(pinnedHeaderFinder).pinned,
+      isTrue,
+    );
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Hai, '), findsNothing);
+    expect(
+      find.descendant(
+        of: pinnedHeaderFinder,
+        matching: find.text('Cafe Mayra'),
+      ),
+      findsOneWidget,
+    );
+
+    // Tapping pinned branch bar opens company branch list (1 branch initially)
+    await tester.tap(
+      find.descendant(
+        of: pinnedHeaderFinder,
+        matching: find.text('Cafe Mayra'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Pilih Cabang'), findsOneWidget);
+    expect(find.text('1 Cabang'), findsOneWidget);
+    expect(find.text('Buka'), findsOneWidget);
+    expect(find.text('Pilih Layanan Pesanan'), findsNothing);
+    Navigator.of(tester.element(find.text('Pilih Cabang'))).pop();
+    await tester.pumpAndSettle();
+
+    // Add item from Beranda without logging in
+    await tester.ensureVisible(find.text('Es Kopi Susu Mayra'));
+    await tester.tap(find.text('Es Kopi Susu Mayra'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('Tambah •'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(cart.totalCount, 1);
+    expect(find.text('Checkout'), findsOneWidget);
+
+    // Tapping Checkout when signed out prompts login without wiping the cart (no Guest option)
+    await tester.tap(find.text('Checkout'));
+    await tester.pumpAndSettle();
+    expect(find.text('Masuk untuk Melanjutkan Checkout'), findsOneWidget);
+    expect(find.text('Masuk atau Daftar Akun'), findsOneWidget);
+    expect(find.textContaining('Guest'), findsNothing);
+    await tester.tap(find.text('Nanti Saja'));
+    await tester.pumpAndSettle();
+    expect(cart.totalCount, 1);
+
+    // Switch to Menu tab (loaded lazily via LazyTabGate)
+    await tester.tap(find.text('Menu'));
+    await tester.pumpAndSettle();
+    expect(find.text('Menu Kafe'), findsOneWidget);
+    expect(find.textContaining('menu tersedia di'), findsNothing);
+    expect(find.text('Croissant Butter'), findsOneWidget);
+    // Search bar is replaced by sticky branch selector
+    expect(find.byIcon(Icons.search), findsNothing);
+    expect(find.textContaining('Cari menu'), findsNothing);
+    final menuPinnedHeader = find.byType(SliverPersistentHeader);
+    expect(menuPinnedHeader, findsOneWidget);
+    expect(
+      tester.widget<SliverPersistentHeader>(menuPinnedHeader).pinned,
+      isTrue,
+    );
+    expect(
+      find.descendant(
+        of: menuPinnedHeader,
+        matching: find.text('Cafe Mayra'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.descendant(
+        of: menuPinnedHeader,
+        matching: find.text('Cafe Mayra'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Pilih Cabang'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Pilih Cabang'))).pop();
+    await tester.pumpAndSettle();
+
+    // Switch to Profil tab (loaded lazily via LazyTabGate)
+    await tester.tap(find.text('Profil'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pengunjung Cafe Mayra'), findsOneWidget);
+    expect(find.text('Masuk / Daftar Akun'), findsOneWidget);
+  });
+
+  testWidgets(
+      'MenuTab lazy-loads catalog items in batches of 12 and loads more on request',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final menus = List.generate(
+      15,
+      (i) => MenuItemModel(
+        menuId: 'm_$i',
+        nama: 'Menu Item ${i + 1}',
+        kategori: 'Kopi',
+        harga: 20000 + i * 1000,
+        deskripsi: 'Menu kopi segar',
+        gambarUrl: '',
+        isAvailable: true,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuTab(
+            user: null,
+            cart: CartController(),
+            menus: menus,
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: const CafeSettings(),
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MenuShowcaseTile), findsNWidgets(12));
+    expect(find.text('Muat lebih banyak (12/15)'), findsOneWidget);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -200));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MenuShowcaseTile), findsNWidgets(15));
+  });
+
+  testWidgets(
+      'MenuTab auto-switches active category while scrolling and jumps to section on chip tap',
+      (tester) async {
+    tester.view.physicalSize = const Size(420, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final menus = <MenuItemModel>[
+      for (var i = 0; i < 8; i++)
+        MenuItemModel(
+          menuId: 'k_$i',
+          nama: 'Kopi ${i + 1}',
+          kategori: 'Kopi',
+          harga: 20000,
+          deskripsi: 'Kopi',
+          gambarUrl: '',
+          isAvailable: true,
+        ),
+      for (var i = 0; i < 8; i++)
+        MenuItemModel(
+          menuId: 'nk_$i',
+          nama: 'Non Kopi ${i + 1}',
+          kategori: 'Non-Kopi',
+          harga: 22000,
+          deskripsi: 'Non-Kopi',
+          gambarUrl: '',
+          isAvailable: true,
+        ),
+      for (var i = 0; i < 6; i++)
+        MenuItemModel(
+          menuId: 'p_$i',
+          nama: 'Pastry ${i + 1}',
+          kategori: 'Pastry',
+          harga: 25000,
+          deskripsi: 'Pastry',
+          gambarUrl: '',
+          isAvailable: true,
+        ),
+    ];
+
+    final categoryEvents = <String>[];
+    const settings = CafeSettings(
+      catalogCategories: [
+        CatalogCategoryConfig(nama: 'Kopi'),
+        CatalogCategoryConfig(nama: 'Non-Kopi'),
+        CatalogCategoryConfig(nama: 'Pastry', useDrinkOptions: false),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuTab(
+            user: null,
+            cart: CartController(),
+            menus: menus,
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: settings,
+            onOrderPlaced: () {},
+            onCategoryChanged: categoryEvents.add,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Verify 'Semua' tab is removed and swipe bar cleanly taps 'Pastry'
+    final stickyHeader = find.byType(SliverPersistentHeader);
+    expect(
+      find.descendant(of: stickyHeader, matching: find.text('Semua')),
+      findsNothing,
+    );
+    expect(find.byType(CatalogCategoryChip), findsNothing);
+
+    final chipBarScroll = find.descendant(
+      of: stickyHeader,
+      matching: find.byType(SingleChildScrollView),
+    );
+    await tester.drag(chipBarScroll, const Offset(-120, 0));
+    await tester.pumpAndSettle();
+
+    final pastryChipFinder = find.descendant(
+      of: stickyHeader,
+      matching: find.text('Pastry'),
+    );
+    await tester.tap(pastryChipFinder);
+    await tester.pumpAndSettle();
+
+    expect(categoryEvents.last, 'Pastry');
+    final pastrySectionTitle = find.text('Pastry').last;
+    final pastryRect = tester.getRect(pastrySectionTitle);
+    final headerRect = tester.getRect(
+      find.descendant(of: stickyHeader, matching: find.byType(ColoredBox)).first,
+    );
+    expect(pastryRect.top, greaterThanOrEqualTo(headerRect.bottom));
+    expect(pastryRect.top, lessThan(headerRect.bottom + 80));
+
+    // Tap first category ('Kopi') to jump back to top
+    await tester.drag(chipBarScroll, const Offset(120, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: stickyHeader,
+        matching: find.text('Kopi'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(categoryEvents.last, 'Kopi');
+
+    // Scroll manually down past 'Kopi' into 'Non-Kopi' and verify scroll-spy updates active underline tab
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -1000));
+    await tester.pumpAndSettle();
+    expect(categoryEvents.last, 'Non-Kopi');
+
+    final activeNonKopiText = tester.widget<Text>(
+      find.descendant(
+        of: stickyHeader,
+        matching: find.text('Non-Kopi'),
+      ),
+    );
+    expect(activeNonKopiText.style?.color, CustomerColors.caramel);
+  });
+
+  testWidgets('HomeTab renders custom shelf titles and curated items from CafeSettings',
+      (tester) async {
+    tester.view.physicalSize = const Size(420, 840);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomeTab(
+            user: null,
+            cart: CartController(),
+            menus: const [
+              MenuItemModel(
+                menuId: 'm1',
+                nama: 'Es Kopi Susu Mayra',
+                kategori: 'Kopi',
+                harga: 22000,
+                deskripsi: '',
+                gambarUrl: '',
+                isAvailable: true,
+              ),
+              MenuItemModel(
+                menuId: 'm2',
+                nama: 'Croissant Butter',
+                kategori: 'Pastry',
+                harga: 25000,
+                deskripsi: '',
+                gambarUrl: '',
+                isAvailable: true,
+              ),
+            ],
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: const CafeSettings(
+              customerSpecialTitle: 'Rekomendasi Chef',
+              customerSpecialMenuIds: ['m2'],
+              customerNewTitle: 'Menu Fresh',
+              customerNewMenuIds: ['m1'],
+            ),
+            onSelectCategory: (_) {},
+            onOpenMenuTab: () {},
+            onOpenOrders: () {},
+            onOpenLogin: () {},
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rekomendasi Chef'), findsOneWidget);
+    expect(find.text('Menu Fresh'), findsOneWidget);
+    expect(find.text('Croissant Butter'), findsOneWidget);
+    expect(find.text('Es Kopi Susu Mayra'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is ListView && w.scrollDirection == Axis.horizontal,
+      ),
+      findsNothing,
+    );
+    expect(find.byType(SliverGrid), findsNWidgets(2));
+  });
+
+  testWidgets(
+      'HomeTab renders 3 dynamic customerHomeShelves and respects empty shelves when all deleted',
+      (tester) async {
+    tester.view.physicalSize = const Size(420, 840);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    const menus = [
+      MenuItemModel(
+        menuId: 'm1',
+        nama: 'Es Kopi Susu Mayra',
+        kategori: 'Kopi',
+        harga: 22000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+      ),
+      MenuItemModel(
+        menuId: 'm2',
+        nama: 'Croissant Butter',
+        kategori: 'Pastry',
+        harga: 25000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomeTab(
+            user: null,
+            cart: CartController(),
+            menus: menus,
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: const CafeSettings(
+              customerHomeShelvesCustomized: true,
+              customerHomeShelves: [
+                CustomerHomeShelf(
+                  shelfId: 's1',
+                  title: 'Favorit Pagi',
+                  menuIds: ['m1'],
+                ),
+                CustomerHomeShelf(
+                  shelfId: 's2',
+                  title: 'Teman Ngopi',
+                  menuIds: ['m2'],
+                ),
+                CustomerHomeShelf(
+                  shelfId: 's3',
+                  title: 'Paket Hemat',
+                  menuIds: ['m1', 'm2'],
+                ),
+              ],
+            ),
+            onSelectCategory: (_) {},
+            onOpenMenuTab: () {},
+            onOpenOrders: () {},
+            onOpenLogin: () {},
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Favorit Pagi'), findsOneWidget);
+    expect(find.text('Teman Ngopi'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Paket Hemat'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Paket Hemat'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomeTab(
+            user: null,
+            cart: CartController(),
+            menus: menus,
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: const CafeSettings(
+              customerHomeShelvesCustomized: true,
+              customerHomeShelves: [],
+            ),
+            onSelectCategory: (_) {},
+            onOpenMenuTab: () {},
+            onOpenOrders: () {},
+            onOpenLogin: () {},
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Spesial Hari Ini'), findsNothing);
+    expect(find.text('Baru!'), findsNothing);
+    expect(find.text('Favorit Pagi'), findsNothing);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomeTab(
+            user: null,
+            cart: CartController(),
+            menus: menus,
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: const CafeSettings(
+              customerHomeShelvesCustomized: true,
+              customerHomeShelves: [
+                CustomerHomeShelf(
+                  shelfId: 's_off',
+                  title: 'Rak Dimatikan',
+                  menuIds: ['m1'],
+                  isActive: false,
+                ),
+                CustomerHomeShelf(
+                  shelfId: 's_on',
+                  title: 'Rak Nyala',
+                  menuIds: ['m2'],
+                  isActive: true,
+                ),
+              ],
+            ),
+            onSelectCategory: (_) {},
+            onOpenMenuTab: () {},
+            onOpenOrders: () {},
+            onOpenLogin: () {},
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rak Dimatikan'), findsNothing);
+    expect(find.text('Rak Nyala'), findsOneWidget);
+    expect(find.text('Croissant Butter'), findsOneWidget);
+  });
+
+  testWidgets(
+      'showCustomizeMenuSheet reflects custom sugar, ice, and preset add-ons from CafeSettings',
+      (tester) async {
+    final cart = CartController();
+    const coffee = MenuItemModel(
+      menuId: 'm_c',
+      nama: 'Kopi Tubruk Signature',
+      kategori: 'Kopi Klasik',
+      harga: 20000,
+      deskripsi: 'Kopi pilihan',
+      gambarUrl: '',
+      isAvailable: true,
+    );
+    const settings = CafeSettings(
+      presetDrinkAddons: [
+        MenuAddonOption(nama: 'Hazelnut Syrup', harga: 6000),
+      ],
+      sugarLevelOptions: ['Normal', 'Extra Sweet'],
+      iceLevelOptions: ['Ice', 'Hot'],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => ElevatedButton(
+              onPressed: () => showCustomizeMenuSheet(
+                context: ctx,
+                menu: coffee,
+                settings: settings,
+                cart: cart,
+              ),
+              child: const Text('Buka Opsi'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Buka Opsi'));
+    await tester.pumpAndSettle();
+
+    // Verify full-screen detail page with top-left back button and full-width hero image
+    final heroFinder = find.byKey(const ValueKey('customize_hero_image'));
+    expect(heroFinder, findsOneWidget);
+    final backBtnFinder = find.byTooltip('Kembali');
+    expect(backBtnFinder, findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+
+    final pageRect = tester.getRect(find.byType(Scaffold).last);
+    final heroRect = tester.getRect(heroFinder);
+    final backRect = tester.getRect(backBtnFinder);
+    final titleRect = tester.getRect(find.text('Kopi Tubruk Signature'));
+    expect(heroRect.width, pageRect.width);
+    expect(heroRect.left, pageRect.left);
+    expect(heroRect.top, pageRect.top);
+    expect(heroRect.bottom, lessThanOrEqualTo(titleRect.top));
+    expect(backRect.left, lessThan(pageRect.width * 0.25));
+
+    // Verify back button returns cleanly
+    await tester.tap(backBtnFinder);
+    await tester.pumpAndSettle();
+    expect(find.text('Buka Opsi'), findsOneWidget);
+
+    // Re-open full-screen customize page and select card options
+    await tester.tap(find.text('Buka Opsi'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pilih 1'), findsAtLeastNWidgets(2));
+    expect(find.text('Extra Sweet'), findsOneWidget);
+    expect(find.text('Hazelnut Syrup (+Rp 6.000)'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Extra Sweet'));
+    await tester.tap(find.text('Extra Sweet'));
+    await tester.ensureVisible(find.text('Hazelnut Syrup (+Rp 6.000)'));
+    await tester.tap(find.text('Hazelnut Syrup (+Rp 6.000)'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('Tambah •'));
+    await tester.pumpAndSettle();
+
+    expect(cart.items.length, 1);
+    expect(cart.items.first.sugarLevel, 'Extra Sweet');
+    expect(cart.items.first.selectedAddons, ['Hazelnut Syrup']);
+    expect(cart.items.first.hargaSatuan, 26000);
+  });
+
+  testWidgets('HomeTab dynamically adds bottom reserve when cart transitions from empty to non-empty',
+      (tester) async {
+    final cart = CartController();
+    final customer = AppUser(
+      uid: 'u_home',
+      nama: 'Raja',
+      email: 'raja@test.com',
+      role: UserRole.customer,
+      createdAt: DateTime(2026, 12, 3),
+    );
+    const menus = [
+      MenuItemModel(
+        menuId: 'm1',
+        nama: 'Espresso Tonic',
+        kategori: 'Kopi',
+        harga: 24000,
+        deskripsi: 'Espresso segar dengan tonic',
+        gambarUrl: '',
+        isAvailable: true,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: HomeTab(
+            user: customer,
+            cart: cart,
+            menus: menus,
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: const CafeSettings(),
+            onSelectCategory: (_) {},
+            onOpenMenuTab: () {},
+            onOpenOrders: () {},
+            onOpenLogin: () {},
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byWidgetPredicate((w) => w is SizedBox && w.height == 104.0),
+      findsNothing,
+    );
+
+    cart.addItem(
+      const OrderItem(
+        menuId: 'm1',
+        namaMenu: 'Espresso Tonic',
+        hargaSatuan: 24000,
+        qty: 1,
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      find.byWidgetPredicate((w) => w is SizedBox && w.height == 104.0),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('MenuTab matches categories case-insensitively and ignores extra whitespace',
+      (tester) async {
+    final cart = CartController();
+    const menus = [
+      MenuItemModel(
+        menuId: 'm_kopi',
+        nama: 'Tubruk Caramel',
+        kategori: ' kopi ',
+        harga: 19000,
+        deskripsi: 'Tubruk karamel hangat',
+        gambarUrl: '',
+        isAvailable: true,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: MenuTab(
+            user: null,
+            cart: cart,
+            menus: menus,
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: const CafeSettings(
+              catalogCategories: [
+                CatalogCategoryConfig(nama: 'Kopi'),
+              ],
+            ),
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kopi'), findsAtLeastNWidgets(1));
+    expect(find.text('kopi'), findsNothing);
+    expect(find.text('Tubruk Caramel'), findsOneWidget);
+  });
+
+  testWidgets('OrdersTab digital receipt handles long item names without horizontal overflow',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final order = OrderModel(
+      orderId: 'ord_long',
+      orderNumber: 'TRX-0312-2026-019',
+      customerId: 'c1',
+      customerName: 'Pelanggan Setia Mayra',
+      kasirId: '',
+      shiftId: '',
+      tipeOrder: OrderType.appAndroid,
+      tipeLayanan: ServiceType.takeaway,
+      items: const [
+        OrderItem(
+          menuId: 'm_long',
+          namaMenu:
+              'Es Kopi Susu Gula Aren Caramel Macchiato Special Reserve Extra Large Signature',
+          hargaSatuan: 38000,
+          qty: 2,
+          cupSize: 'Large',
+          sugarLevel: 'Less Sugar',
+          iceLevel: 'Less Ice',
+        ),
+      ],
+      subtotal: 76000,
+      diskon: 0,
+      pajak: 0,
+      biayaLayanan: 0,
+      totalHarga: 76000,
+      metodeBayar: PaymentMethod.qris,
+      uangDiterima: 76000,
+      kembalian: 0,
+      statusBayar: PaymentStatus.lunas,
+      statusPesanan: OrderStatus.diproses,
+      createdAt: DateTime(2026, 12, 3, 11, 0),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: OrdersTab(
+            orders: [order],
+            settings: const CafeSettings(),
+            isLoading: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Lihat Struk →'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Struk Digital'), findsOneWidget);
+    expect(find.text('Metode Bayar'), findsNothing);
+    expect(find.text('Dibayar'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'OrdersTab aligns 3 progress steps symmetrically and shows Uang Tunai & Kembalian on cash digital receipt',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final cashOrder = OrderModel(
+      orderId: 'ord_cash',
+      orderNumber: 'TRX-0312-2026-041',
+      customerId: 'c1',
+      customerName: 'Raja',
+      kasirId: 'k1',
+      shiftId: 's1',
+      tipeOrder: OrderType.appAndroid,
+      tipeLayanan: ServiceType.takeaway,
+      items: const [
+        OrderItem(
+          menuId: 'm1',
+          namaMenu: 'Americano',
+          hargaSatuan: 20000,
+          qty: 2,
+        ),
+      ],
+      subtotal: 40000,
+      diskon: 5000,
+      pajak: 0,
+      biayaLayanan: 0,
+      totalHarga: 35000,
+      metodeBayar: PaymentMethod.tunai,
+      uangDiterima: 50000,
+      kembalian: 15000,
+      statusBayar: PaymentStatus.lunas,
+      statusPesanan: OrderStatus.menunggu,
+      createdAt: DateTime(2026, 12, 3, 12, 0),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: OrdersTab(
+            orders: [cashOrder],
+            settings: const CafeSettings(),
+            isLoading: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final leftCenter = tester.getCenter(find.text('Menunggu')).dx;
+    final midCenter = tester.getCenter(find.text('Diproses')).dx;
+    final rightCenter = tester.getCenter(find.text('Siap Diambil')).dx;
+    expect(((leftCenter + rightCenter) / 2 - midCenter).abs(), lessThan(2.0));
+    expect((midCenter - leftCenter) - (rightCenter - midCenter),
+        inInclusiveRange(-2.0, 2.0));
+
+    await tester.tap(find.text('Lihat Struk →'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Metode Bayar'), findsOneWidget);
+    expect(find.text('Tunai (Cash)'), findsOneWidget);
+    expect(find.text('Uang Tunai'), findsOneWidget);
+    expect(find.text('Rp 50.000'), findsOneWidget);
+    expect(find.text('Kembalian'), findsOneWidget);
+    expect(find.text('Rp 15.000'), findsOneWidget);
+  });
+
+  testWidgets(
+      'CheckoutSheet QRIS dialog renders dynamic QrImageView with non-zero bounds and supports custom qrisImageBase64',
+      (tester) async {
+    tester.view.physicalSize = const Size(420, 860);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final user = AppUser(
+      uid: 'u_qris',
+      nama: 'Raja',
+      email: 'raja@test.com',
+      role: UserRole.customer,
+      createdAt: DateTime(2026, 12, 3),
+    );
+    final cart = CartController()
+      ..addItem(
+        const OrderItem(
+          menuId: 'm1',
+          namaMenu: 'Caramel Latte',
+          hargaSatuan: 25000,
+          qty: 1,
+        ),
+      );
+    final orderRepo = _FakeCustomerOrderRepository();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: CheckoutSheet(
+            user: user,
+            cart: cart,
+            orderRepo: orderRepo,
+            settings: const CafeSettings(),
+            menuCatalog: const [],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('Bayar via QRIS'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Pembayaran QRIS Dinamis'), findsOneWidget);
+    final qrFinder = find.byType(QrImageView);
+    expect(qrFinder, findsOneWidget);
+    expect(tester.getSize(qrFinder), const Size(190, 190));
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+
+    const tinyPngBase64 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: CheckoutSheet(
+            user: user,
+            cart: cart,
+            orderRepo: orderRepo,
+            settings: const CafeSettings(qrisImageBase64: tinyPngBase64),
+            menuCatalog: const [],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('Bayar via QRIS'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Pembayaran QRIS Dinamis'), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('MenuTab renders multi-category product across all selected categories',
+      (tester) async {
+    final cart = CartController();
+    const menus = [
+      MenuItemModel(
+        menuId: 'm_multi_cust',
+        nama: 'Matcha Cloud Signature',
+        kategori: 'Signature Mayra',
+        kategoriList: ['Signature Mayra', 'Non-Kopi & Matcha'],
+        harga: 29000,
+        deskripsi: 'Matcha creamy dingin',
+        gambarUrl: '',
+        isAvailable: true,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: MenuTab(
+            user: null,
+            cart: cart,
+            menus: menus,
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: const CafeSettings(),
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Signature Mayra'), findsAtLeastNWidgets(1));
+    expect(find.text('Non-Kopi & Matcha'), findsAtLeastNWidgets(1));
+    expect(find.text('Matcha Cloud Signature'), findsNWidgets(2));
+  });
+
+  testWidgets(
+      'showCustomizeMenuSheet renders description under title with right-aligned price',
+      (tester) async {
+    final cart = CartController();
+    const menu = MenuItemModel(
+      menuId: 'm_blue',
+      nama: 'Bluebericano',
+      kategori: 'Signature Mayra',
+      harga: 19000,
+      deskripsi: 'Americano dengan blueberry chunks',
+      gambarUrl: '',
+      isAvailable: true,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showCustomizeMenuSheet(
+                context: context,
+                menu: menu,
+                settings: const CafeSettings(),
+                cart: cart,
+              ),
+              child: const Text('Buka Bluebericano'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Buka Bluebericano'));
+    await tester.pumpAndSettle();
+
+    final titleFinder = find.text('Bluebericano');
+    final descFinder = find.text('Americano dengan blueberry chunks');
+    final priceFinder = find.byWidgetPredicate(
+      (w) => w is Text && w.data == 'Rp 19.000' && w.style?.fontSize == 18,
+    );
+
+    expect(titleFinder, findsOneWidget);
+    expect(descFinder, findsOneWidget);
+    expect(priceFinder, findsOneWidget);
+
+    final titleRect = tester.getRect(titleFinder);
+    final descRect = tester.getRect(descFinder);
+    final priceRect = tester.getRect(priceFinder);
+    expect(descRect.top, greaterThan(titleRect.bottom));
+    expect((descRect.left - titleRect.left).abs(), lessThan(2.0));
+    expect(priceRect.left, greaterThan(titleRect.right));
+  });
+
+  testWidgets('MenuTab filters branch menus and CheckoutSheet shows active branch',
+      (tester) async {
+    final cart = CartController();
+    final orderRepo = _FakeCustomerOrderRepository();
+    const settings = CafeSettings(
+      branches: [
+        CafeBranch(branchId: 'cabang_utama', nama: 'Cabang Pusat'),
+        CafeBranch(branchId: 'cabang_jkt', nama: 'Cabang Jakarta'),
+      ],
+    );
+    const menus = [
+      MenuItemModel(
+        menuId: 'm_global',
+        nama: 'Americano Global',
+        kategori: 'Kopi',
+        harga: 18000,
+        deskripsi: 'Tersedia semua cabang',
+        gambarUrl: '',
+        isAvailable: true,
+      ),
+      MenuItemModel(
+        menuId: 'm_jkt',
+        nama: 'Kopi Jakarta',
+        kategori: 'Kopi',
+        harga: 24000,
+        deskripsi: 'Khusus cabang Jakarta',
+        gambarUrl: '',
+        isAvailable: true,
+        branchId: 'cabang_jkt',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: MenuTab(
+            user: null,
+            cart: cart,
+            menus: menus,
+            orderRepo: orderRepo,
+            settings: settings,
+            selectedBranchId: 'cabang_utama',
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Americano Global'), findsOneWidget);
+    expect(find.text('Kopi Jakarta'), findsNothing);
   });
 }
 
+class _FakeCustomerMenuRepository implements MenuRepository {
+  _FakeCustomerMenuRepository(this._menus);
+  final List<MenuItemModel> _menus;
+
+  @override
+  Stream<List<MenuItemModel>> watchMenus({int limit = 200}) =>
+      Stream.value(_menus);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeCustomerSettingsRepository implements SettingsRepository {
+  _FakeCustomerSettingsRepository(this._settings);
+  final CafeSettings _settings;
+
+  @override
+  Stream<CafeSettings> watchSettings() => Stream.value(_settings);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _FakeCustomerOrderRepository implements OrderRepository {
+  @override
+  Future<String> generateNextOrderNumber([DateTime? now]) async =>
+      'TRX-0312-2026-077';
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeCustomerAuthService implements AuthService {
-  _FakeCustomerAuthService(this._onSignIn);
+  _FakeCustomerAuthService(
+    this._onSignIn, {
+    this.onRegister,
+    this.onUpdateOwnProfile,
+  });
+
   final Future<AppUser> Function(String email, String password) _onSignIn;
+  final Future<AppUser> Function({
+    required String nama,
+    required String whatsapp,
+    String email,
+    required String password,
+  })? onRegister;
+  final Future<void> Function({
+    required String uid,
+    String? email,
+  })? onUpdateOwnProfile;
 
   @override
   Future<AppUser> signInWithEmail({
@@ -292,6 +1556,41 @@ class _FakeCustomerAuthService implements AuthService {
     required String password,
   }) =>
       _onSignIn(email, password);
+
+  @override
+  Future<AppUser> registerCustomer({
+    required String nama,
+    required String whatsapp,
+    String email = '',
+    required String password,
+  }) async {
+    if (onRegister != null) {
+      return onRegister!(
+        nama: nama,
+        whatsapp: whatsapp,
+        email: email,
+        password: password,
+      );
+    }
+    return AppUser(
+      uid: 'uid_registered',
+      nama: nama,
+      email: email,
+      whatsapp: whatsapp,
+      role: UserRole.customer,
+      createdAt: DateTime(2026, 12, 3),
+    );
+  }
+
+  @override
+  Future<void> updateOwnCustomerProfile({
+    required String uid,
+    String? nama,
+    String? email,
+    String? whatsapp,
+  }) async {
+    await onUpdateOwnProfile?.call(uid: uid, email: email);
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

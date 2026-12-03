@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:cafe_mayra_pos/screens/barista_queue_page.dart';
 import 'package:cafe_mayra_pos/screens/cafe_settings_page.dart';
 import 'package:cafe_mayra_pos/screens/customer_accounts_page.dart';
+import 'package:cafe_mayra_pos/screens/customer_app_config_page.dart';
 import 'package:cafe_mayra_pos/screens/customer_display_window_page.dart';
 import 'package:cafe_mayra_pos/screens/inventory_page.dart';
 import 'package:cafe_mayra_pos/screens/menu_management_page.dart';
@@ -28,15 +30,6 @@ void main() {
       const MaterialApp(
         home: Scaffold(
           body: PosShowcaseCarousel(
-            promos: [
-              PromoModel(
-                promoId: 'p1',
-                nama: 'Promo Mayra Pagi 15%',
-                kode: 'MAYRA15',
-                tipe: PromoType.persen,
-                nilai: 15,
-              ),
-            ],
             menus: [
               MenuItemModel(
                 menuId: 'm1',
@@ -73,10 +66,6 @@ void main() {
 
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
-    expect(find.text('Promo Mayra Pagi 15%'), findsOneWidget);
-
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpAndSettle();
     expect(find.text('Es Kopi Susu Mayra'), findsOneWidget);
   });
 
@@ -93,7 +82,6 @@ void main() {
       customerId: 'c1',
       customerName: 'Budi',
       kasirId: 'k1',
-      shiftId: 's1',
       tipeOrder: OrderType.posWeb,
       tipeLayanan: ServiceType.dineIn,
       items: const [
@@ -123,7 +111,6 @@ void main() {
       customerId: 'c1',
       customerName: 'Siti',
       kasirId: 'k1',
-      shiftId: 's1',
       tipeOrder: OrderType.posWeb,
       tipeLayanan: ServiceType.dineIn,
       items: const [
@@ -279,7 +266,6 @@ void main() {
       customerId: 'c1',
       customerName: 'Rani',
       kasirId: 'k1',
-      shiftId: 's1',
       tipeOrder: OrderType.posWeb,
       tipeLayanan: ServiceType.dineIn,
       items: const [item],
@@ -317,7 +303,6 @@ void main() {
       customerId: 'c2',
       customerName: 'Baru',
       kasirId: 'k1',
-      shiftId: 's1',
       tipeOrder: OrderType.posWeb,
       tipeLayanan: ServiceType.dineIn,
       items: const [
@@ -347,7 +332,6 @@ void main() {
       customerId: 'c1',
       customerName: 'Lama',
       kasirId: 'k1',
-      shiftId: 's1',
       tipeOrder: OrderType.appAndroid,
       tipeLayanan: ServiceType.dineIn,
       items: const [
@@ -420,7 +404,6 @@ void main() {
     bool seededCustomers = false;
     bool seededInventory = false;
     bool seededMenus = false;
-    bool seededPromos = false;
     bool clearedUsersButton = false;
 
     await tester.pumpWidget(
@@ -450,22 +433,16 @@ void main() {
                     seededMenus = true;
                     return 20;
                   },
-                  onSeedSamplePromos: () async {
-                    seededPromos = true;
-                    return 6;
-                  },
                   onClearCustomerUsers: () async {
                     clearedUsersButton = true;
                     return 15;
                   },
                   onConfirmReset: ({
                     required clearOrders,
-                    required clearShifts,
                     required clearUsers,
                     required resetCustomerDisplay,
                     required resetInventory,
                     required resetMenus,
-                    required resetPromos,
                     required resetSettings,
                   }) async {
                     called = true;
@@ -498,7 +475,8 @@ void main() {
     expect(find.text('Generate 100 Akun Customer'), findsOneWidget);
     expect(find.text('Generate Bahan Baku'), findsOneWidget);
     expect(find.text('Generate Produk / Menu'), findsOneWidget);
-    expect(find.text('Generate Daftar Promo'), findsOneWidget);
+    expect(find.text('Generate Daftar Promo'), findsNothing);
+    expect(find.text('Hapus Semua Daftar Promo'), findsNothing);
     expect(find.text('Hapus Semua Data Users (Customer)'), findsOneWidget);
     expect(find.text('Hapus Semua Data Sekaligus'), findsOneWidget);
 
@@ -529,12 +507,6 @@ void main() {
     await tester.tap(find.text('Generate Produk / Menu'));
     await tester.pumpAndSettle();
     expect(seededMenus, isTrue);
-
-    await tester.tap(find.text('Buka Debug'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Generate Daftar Promo'));
-    await tester.pumpAndSettle();
-    expect(seededPromos, isTrue);
 
     await tester.tap(find.text('Buka Debug'));
     await tester.pumpAndSettle();
@@ -571,7 +543,6 @@ void main() {
         home: Scaffold(
           body: SecondDisplayConfigPage(
             settings: const CafeSettings(),
-            promos: const [],
             menus: const [],
             onSaveSettings: (updated) async => savedSettings = updated,
           ),
@@ -602,11 +573,6 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
-
-    final promosToggle = find.text('Tampilkan Slide Promo di Showcase');
-    await scrollToClear(promosToggle);
-    await tester.tap(promosToggle);
-    await tester.pumpAndSettle();
 
     final qrisToggle =
         find.text('Tampilkan Tombol Konfirmasi Pembayaran QRIS');
@@ -639,7 +605,6 @@ void main() {
 
     expect(savedSettings, isNotNull);
     expect(savedSettings!.displayTitle, 'Menu Favorit Kasir');
-    expect(savedSettings!.displayShowPromos, isFalse);
     expect(savedSettings!.displayShowQrisConfirmButton, isFalse);
     expect(savedSettings!.displayCustomSlides.length, 1);
     expect(savedSettings!.displayCustomSlides.first.title, 'Diskon Member App');
@@ -650,6 +615,153 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Tombol Konfirmasi QRIS: Tersembunyi'), findsOneWidget);
+  });
+
+  testWidgets(
+      'CustomerAppConfigPage adds, edits, deletes Beranda shelves and saves branches',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    CafeSettings? savedSettings;
+    const menus = [
+      MenuItemModel(
+        menuId: 'm1',
+        nama: 'Es Kopi Susu Mayra',
+        kategori: 'Kopi',
+        harga: 22000,
+        deskripsi: 'Signature',
+        gambarUrl: '',
+        isAvailable: true,
+        labelVisual: 'Best Seller',
+      ),
+      MenuItemModel(
+        menuId: 'm2',
+        nama: 'Croissant Butter',
+        kategori: 'Pastry',
+        harga: 25000,
+        deskripsi: 'Hangat',
+        gambarUrl: '',
+        isAvailable: true,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomerAppConfigPage(
+            settings: const CafeSettings(),
+            menus: menus,
+            onSaveSettings: (updated) async {
+              savedSettings = updated;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('PENGATURAN APLIKASI CUSTOMER'), findsOneWidget);
+    expect(find.text('Pratinjau Susunan Beranda Customer'), findsOneWidget);
+    expect(find.text('Daftar Cabang Perusahaan'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Judul Rak 1 di Beranda Customer'),
+      'Rekomendasi Manager',
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Pilih Menu Manual').first);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Croissant Butter'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Terapkan (1)'));
+    await tester.pumpAndSettle();
+
+    // Tambah rak ke-3
+    await tester.tap(find.text('Tambah Rak'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Judul Rak 3 di Beranda Customer'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Judul Rak 3 di Beranda Customer'),
+      'Best Seller Paket',
+    );
+    await tester.pumpAndSettle();
+
+    // Pick menu on shelf 3 (the remaining "Pilih Menu Manual" for shelf 3)
+    await tester.ensureVisible(find.text('Pilih Menu Manual').last);
+    await tester.tap(find.text('Pilih Menu Manual').last);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Es Kopi Susu Mayra'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Terapkan (1)'));
+    await tester.pumpAndSettle();
+
+    // Delete shelf 2 ("Baru!")
+    final deleteShelf2 = find.byTooltip('Hapus rak').at(1);
+    await tester.ensureVisible(deleteShelf2);
+    await tester.tap(deleteShelf2);
+    await tester.pumpAndSettle();
+
+    // Toggle off shelf 1 ("Rekomendasi Manager")
+    final toggleShelf1 = find.byType(Switch).first;
+    await tester.ensureVisible(toggleShelf1);
+    await tester.tap(toggleShelf1);
+    await tester.pumpAndSettle();
+    expect(find.text('Nonaktif'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('1 Rak Aktif • 1 Cabang'),
+      -300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('1 Rak Aktif • 1 Cabang'), findsOneWidget);
+
+    final saveBtn = find.text('Simpan pengaturan ini');
+    expect(saveBtn, findsOneWidget);
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+
+    expect(savedSettings, isNotNull);
+    expect(savedSettings!.customerHomeShelvesCustomized, isTrue);
+    expect(savedSettings!.customerHomeShelves.length, 2);
+    expect(
+      savedSettings!.customerHomeShelves.map((s) => s.title).toList(),
+      ['Rekomendasi Manager', 'Best Seller Paket'],
+    );
+    expect(savedSettings!.customerHomeShelves[0].isActive, isFalse);
+    expect(savedSettings!.customerHomeShelves[1].isActive, isTrue);
+    expect(savedSettings!.customerHomeShelves[0].menuIds, ['m2']);
+    expect(savedSettings!.customerHomeShelves[1].menuIds, ['m1']);
+  });
+
+  test(
+      'posNavGroupLabelsForRole orders sidebar as Operasional > Menu & Stok > Keuangan > Akun > Pengaturan',
+      () {
+    const expected = [
+      'Operasional',
+      'Menu & Stok',
+      'Keuangan',
+      'Akun',
+      'Pengaturan',
+    ];
+    expect(posNavGroupLabelsForRole(UserRole.admin), expected);
+    expect(posNavGroupLabelsForRole(UserRole.manager), expected);
   });
 
   testWidgets(
@@ -711,7 +823,6 @@ void main() {
         home: Scaffold(
           body: CustomerDisplayContent(
             settings: CafeSettings(),
-            promos: [],
             menus: [],
             state: CustomerDisplayState(),
           ),
@@ -728,7 +839,6 @@ void main() {
         home: Scaffold(
           body: CustomerDisplayContent(
             settings: CafeSettings(),
-            promos: [],
             menus: [],
             state: CustomerDisplayState(
               items: [
@@ -769,7 +879,6 @@ void main() {
         home: Scaffold(
           body: CustomerDisplayContent(
             settings: const CafeSettings(),
-            promos: const [],
             menus: const [],
             state: const CustomerDisplayState(
               items: [
@@ -1060,6 +1169,8 @@ void main() {
     // Create discounted catalog item via editor
     await tester.tap(find.text('Tambah Menu'));
     await tester.pumpAndSettle();
+    expect(find.text('Menu Tersedia untuk Dipesan'), findsNothing);
+    expect(find.textContaining('Extra Espresso Shot'), findsNothing);
     await tester.enterText(
       find.widgetWithText(TextField, 'Nama Menu'),
       'Paket Kopi Pagi',
@@ -1098,6 +1209,79 @@ void main() {
     expect(savedDiscountMenu!.diskonTipe, PromoType.persen);
     expect(savedDiscountMenu!.diskonNilai, 10);
     expect(savedDiscountMenu!.hargaSetelahDiskon, 27000);
+  });
+
+  testWidgets(
+      'MenuManagementPage manages global preset add-ons, sugar & ice levels via Kustomisasi Menu',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    CafeSettings? savedCustomization;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuManagementPage(
+            menus: const [],
+            inventory: const [],
+            settings: const CafeSettings(),
+            onSaveCustomization: (updated) async {
+              savedCustomization = updated;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Kustomisasi Menu'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kustomisasi Menu Global'), findsOneWidget);
+    expect(find.text('Preset Add-On Minuman'), findsOneWidget);
+    expect(find.text('Pilihan Level Gula'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Add-On').first,
+      'Hazelnut Syrup',
+    );
+    await tester.tap(find.byTooltip('Tambah ke Preset Add-On Minuman'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Tambah Level Gula'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(Dialog),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Tambah Level Gula'),
+      'Extra Sweet',
+    );
+    await tester.ensureVisible(find.byTooltip('Tambah Pilihan Level Gula'));
+    await tester.tap(find.byTooltip('Tambah Pilihan Level Gula'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Simpan Kustomisasi'));
+    await tester.pumpAndSettle();
+
+    expect(savedCustomization, isNotNull);
+    expect(
+      savedCustomization!.presetDrinkAddons.any(
+        (a) => a.nama == 'Hazelnut Syrup' && a.harga == 5000,
+      ),
+      isTrue,
+    );
+    expect(
+      savedCustomization!.sugarLevelOptions.contains('Extra Sweet'),
+      isTrue,
+    );
   });
 
   test('PosWalkInDraft preserves cart and resets cleanly on clearOrder/resetAll', () {
@@ -1188,6 +1372,209 @@ void main() {
     expect(deletedId, 'i_low');
   });
 
+  testWidgets(
+      'InventoryPage blocks negative stock input and calculates unit price from brand purchase',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime.now();
+    InventoryItem? savedItem;
+    List<String>? savedUnits;
+    double? adjustedDelta;
+    String? adjustedTipe;
+    String? adjustedNote;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InventoryPage(
+            inventory: [
+              InventoryItem(
+                itemId: 'i_beans',
+                namaBahan: 'Biji Kopi',
+                namaBrand: 'Otten Coffee',
+                stokSaatIni: 50,
+                satuan: 'gram',
+                batasMinimum: 100,
+                hargaBeliPerBrand: 260000,
+                isiPerBrand: 1000,
+                hargaPerSatuan: 260,
+                updatedAt: now,
+              ),
+            ],
+            onSaveItem: (item) async => savedItem = item,
+            onSaveUnits: (units) async => savedUnits = units,
+            onAdjustStock: (id, delta, tipe, note) async {
+              adjustedDelta = delta;
+              adjustedTipe = tipe;
+              adjustedNote = note;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Otten Coffee'), findsOneWidget);
+    expect(find.text('Unlimited'), findsNothing);
+    expect(find.text('Restock / Ubah'), findsNothing);
+    expect(find.text('Restock / Edit'), findsOneWidget);
+
+    // Check brand-pack restock via merged Restock / Edit dialog (enter 2 packs of Otten Coffee @ 1000g -> +2000g)
+    await tester.tap(find.text('Restock / Edit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit Info & Brand'), findsOneWidget);
+    expect(find.text('Kemasan Otten Coffee (1000 gram)'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Jumlah Kemasan (Otten Coffee)'),
+      '2',
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Total masuk otomatis: +2000 gram'), findsOneWidget);
+    await tester.tap(find.text('Terapkan'));
+    await tester.pumpAndSettle();
+    expect(adjustedDelta, 2000);
+    expect(adjustedTipe, 'restock');
+    expect(adjustedNote, '2x Otten Coffee (1000 gram)');
+
+    // Check Edit Info & Brand tab inside the same merged Restock / Edit dialog
+    await tester.tap(find.text('Restock / Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit Info & Brand'));
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(TextField, 'Nama Bahan Baku'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+
+    // Check negative adjustment guard on Koreksi Opname (-100 when stock is 50)
+    await tester.tap(find.text('Restock / Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Koreksi Opname (+/-)'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Selisih Opname (+/-)'),
+      '-100',
+    );
+    await tester.tap(find.text('Terapkan'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Stok setelah mutasi tidak boleh kurang dari 0'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+
+    // Open Tambah Bahan, verify no Unlimited toggle, block '-1', fill brand price & qty
+    await tester.tap(find.text('Tambah Bahan'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Unlimited'), findsNothing);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Bahan Baku'),
+      'Susu Oat',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Brand'),
+      'Oatside',
+    );
+    await tester.tap(find.byTooltip('Kelola Satuan'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Satuan Baru'),
+      'galon',
+    );
+    await tester.tap(find.text('Tambahkan'));
+    await tester.pumpAndSettle();
+    expect(savedUnits, isNotNull);
+    expect(savedUnits, contains('galon'));
+    await tester.tap(find.text('Selesai'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.widgetWithText(TextField, 'Stok Saat Ini'))
+          .decoration
+          ?.suffixText,
+      ' galon',
+    );
+
+    // Kelola/Hapus satuan: satuan aktif ('gram') dilindungi, satuan tak terpakai ('galon') bisa dihapus
+    await tester.tap(find.byTooltip('Kelola Satuan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Satuan gram dipakai bahan baku aktif'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('masih dipakai oleh bahan baku aktif'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byTooltip('Hapus satuan galon'));
+    await tester.pumpAndSettle();
+    expect(savedUnits, isNot(contains('galon')));
+    await tester.tap(find.text('Selesai'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.widgetWithText(TextField, 'Stok Saat Ini'))
+          .decoration
+          ?.suffixText,
+      ' gram',
+    );
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ml').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Stok Saat Ini'),
+      '-1',
+    );
+    await tester.pumpAndSettle();
+    final stockField = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'Stok Saat Ini'),
+    );
+    expect(stockField.controller?.text, isNot('-1'));
+    expect(stockField.decoration?.suffixText, ' ml');
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Stok Saat Ini'),
+      '1000',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga Beli per Brand').last,
+      '42000',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Isi per Brand'),
+      '1000',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Otomatis: Rp 42 / ml'), findsOneWidget);
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(savedItem, isNotNull);
+    expect(savedItem!.namaBahan, 'Susu Oat');
+    expect(savedItem!.namaBrand, 'Oatside');
+    expect(savedItem!.stokSaatIni, 1000);
+    expect(savedItem!.hargaBeliPerBrand, 42000);
+    expect(savedItem!.isiPerBrand, 1000);
+    expect(savedItem!.hargaPerSatuan, 42);
+
+    // Kelola Satuan dari header halaman: hapus satuan preset yang tidak dipakai ('sachet')
+    await tester.tap(find.text('Kelola Satuan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Hapus satuan sachet'));
+    await tester.pumpAndSettle();
+    expect(savedUnits, isNot(contains('sachet')));
+    await tester.tap(find.text('Selesai'));
+    await tester.pumpAndSettle();
+  });
+
   test('PosWalkInDraft preserves parkedOrders across clearOrder and clears on resetAll', () {
     final draft = PosWalkInDraft();
     draft.parkedOrders.add(
@@ -1233,7 +1620,6 @@ void main() {
       customerId: 'c1',
       customerName: 'Dimas',
       kasirId: 'k1',
-      shiftId: 's1',
       tipeOrder: OrderType.posWeb,
       tipeLayanan: ServiceType.dineIn,
       items: const [
@@ -1332,7 +1718,6 @@ void main() {
                 customerId: '',
                 customerName: 'Pelanggan',
                 kasirId: 'k1',
-                shiftId: 's1',
                 tipeOrder: OrderType.posWeb,
                 tipeLayanan: ServiceType.takeaway,
                 items: const [
@@ -1356,7 +1741,6 @@ void main() {
                 createdAt: now,
               ),
             ],
-            shifts: const [],
             settings: const CafeSettings(),
             menus: const [
               MenuItemModel(
@@ -1523,7 +1907,6 @@ void main() {
         home: Scaffold(
           body: ReportsPage(
             orders: orders,
-            shifts: const [],
             settings: const CafeSettings(),
             menus: const [],
             inventory: const [],
@@ -1660,7 +2043,6 @@ void main() {
       customerId: '',
       customerName: 'Pelanggan',
       kasirId: 'k1',
-      shiftId: 's1',
       tipeOrder: OrderType.posWeb,
       tipeLayanan: ServiceType.dineIn,
       items: const [
@@ -1695,7 +2077,6 @@ void main() {
         home: Scaffold(
           body: ReportsPage(
             orders: [order],
-            shifts: const [],
             settings: const CafeSettings(),
             menus: menus,
             inventory: const [],
@@ -1764,7 +2145,6 @@ void main() {
       customerId: '',
       customerName: 'Pelanggan Umum',
       kasirId: 'kasir_1',
-      shiftId: 's1',
       tipeOrder: OrderType.posWeb,
       tipeLayanan: ServiceType.dineIn,
       items: const [
@@ -1964,7 +2344,6 @@ void main() {
         nama: 'Kantor Kelurahan',
         email: 'kelurahan@example.com',
         whatsapp: '08005400872',
-        customerSegment: 'Kantor/Instansi',
         role: UserRole.customer,
         createdAt: now,
       ),
@@ -2000,7 +2379,7 @@ void main() {
     expect(find.text('PELANGGAN'), findsOneWidget);
     expect(find.text('TOTAL PELANGGAN'), findsOneWidget);
     expect(find.text('Kantor Kelurahan'), findsOneWidget);
-    expect(find.text('Kantor/Instansi'), findsNWidgets(2)); // filter chip + badge
+    expect(find.text('Baru di aplikasi'), findsWidgets);
     // All guest orders combine into 1 single "Akun Guest" ledger row
     expect(find.text('Akun Guest'), findsOneWidget);
     expect(find.text('Raja (Guest)'), findsNothing);
@@ -2014,6 +2393,15 @@ void main() {
     expect(find.text('Akun Guest'), findsOneWidget);
     expect(find.text('Budi App'), findsNothing);
     expect(find.text('Raja'), findsNothing);
+
+    await tester.tap(find.text('Baru di aplikasi').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Budi App'), findsOneWidget);
+    expect(find.text('Raja'), findsOneWidget);
+    expect(find.text('Kantor Kelurahan'), findsNothing);
+
+    await tester.tap(find.text('Semua'));
+    await tester.pumpAndSettle();
 
     // Tambah Pelanggan rejects duplicate phone/email even when name matches
     await tester.tap(find.text('Tambah'));
@@ -2112,6 +2500,99 @@ void main() {
     expect(find.text('Barista Rina'), findsOneWidget);
     // Customer should not show up in Staff & Hak Akses list
     expect(find.text('Pelanggan App'), findsNothing);
+  });
+
+  testWidgets(
+      'StaffManagementPage allows Manager to view staff read-only and open Barista-only registration dialog',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime(2026, 11, 29, 10, 0);
+    final managerUser = AppUser(
+      uid: 'u_mgr',
+      nama: 'Manager Maya',
+      email: 'manager@cafemayra.com',
+      role: UserRole.manager,
+      createdAt: now,
+    );
+    final adminUser = AppUser(
+      uid: 'u_admin',
+      nama: 'Admin Cafe Mayra',
+      email: 'admin@cafemayra.com',
+      role: UserRole.admin,
+      createdAt: now,
+    );
+    final baristaUser = AppUser(
+      uid: 'u_barista',
+      nama: 'Barista Rina',
+      email: 'rina@cafemayra.com',
+      role: UserRole.barista,
+      createdAt: now,
+    );
+
+    final statusUpdates = <({String uid, UserRole role, bool isActive})>[];
+    final fakeAuth = _FakeStaffAuthService(
+      (email, password) async => managerUser,
+      usersStream: Stream.value([adminUser, managerUser, baristaUser]),
+      onUpdateStatus: ({required uid, required role, required isActive}) async {
+        statusUpdates.add((uid: uid, role: role, isActive: isActive));
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StaffManagementPage(
+            currentUser: managerUser,
+            authService: fakeAuth,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('STAFF & HAK AKSES'), findsOneWidget);
+    expect(find.text('Manager Maya (Anda)'), findsOneWidget);
+    expect(find.text('Admin Cafe Mayra'), findsOneWidget);
+    expect(find.text('Barista Rina'), findsOneWidget);
+    expect(find.text('Tambah Akun Staf'), findsOneWidget);
+
+    // Manager cannot reassign roles via dropdown, and Switch is enabled only for Barista rows
+    expect(find.byType(DropdownButton<UserRole>), findsNothing);
+    expect(find.byType(Switch), findsOneWidget);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(statusUpdates.length, 1);
+    expect(statusUpdates.first.uid, 'u_barista');
+    expect(statusUpdates.first.isActive, isFalse);
+
+    // Opening Tambah Akun Staf restricts registration role to Barista only
+    await tester.tap(find.text('Tambah Akun Staf'));
+    await tester.pumpAndSettle();
+
+    final dialogFinder = find.byType(AlertDialog);
+    expect(dialogFinder, findsOneWidget);
+    expect(
+      find.descendant(
+        of: dialogFinder,
+        matching: find.text(
+          'Sebagai Manager, Anda dapat mendaftarkan akun Barista baru.',
+        ),
+      ),
+      findsOneWidget,
+    );
+    final roleDropdown = tester.widget<DropdownButton<UserRole>>(
+      find.descendant(
+        of: dialogFinder,
+        matching: find.byType(DropdownButton<UserRole>),
+      ),
+    );
+    expect(roleDropdown.onChanged, isNull);
+    expect(roleDropdown.items?.map((item) => item.value).toList(), [
+      UserRole.barista,
+    ]);
   });
 
   testWidgets(
@@ -2429,12 +2910,12 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    final baseDay = DateTime(2026, 11, 1);
+    final today = DateTime.now();
     final orders = List.generate(
       25,
       (i) => _buildSampleTestOrder(
         idx: i + 1,
-        createdAt: baseDay.add(Duration(days: i)),
+        createdAt: DateTime(today.year, today.month - i, 10, 10, 0),
       ),
     );
 
@@ -2443,7 +2924,6 @@ void main() {
         home: Scaffold(
           body: ReportsPage(
             orders: orders,
-            shifts: const [],
             settings: const CafeSettings(),
             menus: const [],
             inventory: const [],
@@ -2451,6 +2931,10 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
+
+    // Ensure 25 monthly buckets are visible for horizontal wheel scrolling
+    await tester.tap(find.text('Semua data'));
     await tester.pumpAndSettle();
 
     final chartScrollView = tester.widget<SingleChildScrollView>(
@@ -2518,6 +3002,928 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Isi Laporan & HPP'), findsOneWidget);
   });
+
+  testWidgets('BaristaQueuePage defers new-order snackbar cleanly across widget updates',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final order1 = _buildSampleTestOrder(idx: 1, createdAt: DateTime.now());
+    final order2 = OrderModel(
+      orderId: 'ord_2',
+      orderNumber: 'TRX-0312-2026-002',
+      customerId: 'c2',
+      customerName: 'Sari',
+      kasirId: 'k1',
+      tipeOrder: OrderType.posWeb,
+      tipeLayanan: ServiceType.dineIn,
+      items: const [
+        OrderItem(
+          menuId: 'm1',
+          namaMenu: 'Iced Americano',
+          hargaSatuan: 18000,
+          qty: 1,
+        ),
+      ],
+      subtotal: 18000,
+      diskon: 0,
+      pajak: 0,
+      biayaLayanan: 0,
+      totalHarga: 18000,
+      metodeBayar: PaymentMethod.tunai,
+      uangDiterima: 20000,
+      kembalian: 2000,
+      statusBayar: PaymentStatus.lunas,
+      statusPesanan: OrderStatus.menunggu,
+      createdAt: DateTime.now(),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BaristaQueuePage(
+            paidOrders: [order1],
+            settings: const CafeSettings(),
+            menus: const [],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BaristaQueuePage(
+            paidOrders: [order1, order2],
+            settings: const CafeSettings(),
+            menus: const [],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(
+      find.text('Pesanan baru masuk (1) ke antrean Customer!'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('InventoryPage rejects NaN on Koreksi Opname without adjusting stock',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    var adjusted = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InventoryPage(
+            inventory: [
+              InventoryItem(
+                itemId: 'i_nan',
+                namaBahan: 'Gula Aren',
+                stokSaatIni: 100,
+                satuan: 'gram',
+                batasMinimum: 50,
+                updatedAt: DateTime.now(),
+              ),
+            ],
+            onAdjustStock: (_, _, _, _) async => adjusted = true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Restock / Edit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Koreksi Opname (+/-)'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Selisih Opname (+/-)'),
+      'NaN',
+    );
+    await tester.tap(find.text('Terapkan'));
+    await tester.pumpAndSettle();
+
+    expect(adjusted, isFalse);
+    expect(find.text('Masukkan jumlah mutasi yang valid.'), findsOneWidget);
+  });
+
+  testWidgets('ReportsPage falls back to namaMenu for HPP and subtracts proportional order discount',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime.now();
+    final paidDiscountedOrder = OrderModel(
+      orderId: 'o_disc',
+      orderNumber: 'TRX-0312-2026-088',
+      customerId: 'c1',
+      customerName: 'Dina',
+      kasirId: 'k1',
+      tipeOrder: OrderType.posWeb,
+      tipeLayanan: ServiceType.dineIn,
+      items: const [
+        OrderItem(
+          menuId: 'legacy_renamed_id',
+          namaMenu: 'Kopi Tubruk',
+          hargaSatuan: 20000,
+          qty: 1,
+        ),
+      ],
+      subtotal: 20000,
+      diskon: 5000,
+      pajak: 0,
+      biayaLayanan: 0,
+      totalHarga: 15000,
+      metodeBayar: PaymentMethod.qris,
+      uangDiterima: 15000,
+      kembalian: 0,
+      statusBayar: PaymentStatus.lunas,
+      statusPesanan: OrderStatus.selesai,
+      createdAt: now,
+    );
+
+    final unpaidOrder = OrderModel(
+      orderId: 'o_unpaid',
+      orderNumber: 'TRX-0312-2026-089',
+      customerId: 'c2',
+      customerName: 'Belum Bayar',
+      kasirId: '',
+      tipeOrder: OrderType.appAndroid,
+      tipeLayanan: ServiceType.takeaway,
+      items: const [
+        OrderItem(
+          menuId: 'legacy_renamed_id',
+          namaMenu: 'Kopi Tubruk',
+          hargaSatuan: 20000,
+          qty: 2,
+        ),
+      ],
+      subtotal: 40000,
+      diskon: 10000,
+      pajak: 0,
+      biayaLayanan: 0,
+      totalHarga: 30000,
+      metodeBayar: PaymentMethod.tunai,
+      uangDiterima: 0,
+      kembalian: 0,
+      statusBayar: PaymentStatus.belumBayar,
+      statusPesanan: OrderStatus.menunggu,
+      createdAt: now,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReportsPage(
+            orders: [paidDiscountedOrder, unpaidOrder],
+            settings: const CafeSettings(),
+            inventory: [
+              InventoryItem(
+                itemId: 'inv_kopi',
+                namaBahan: 'Biji Kopi',
+                stokSaatIni: 500,
+                satuan: 'gram',
+                batasMinimum: 50,
+                hargaPerSatuan: 200,
+                updatedAt: now,
+              ),
+            ],
+            menus: const [
+              MenuItemModel(
+                menuId: 'new_catalog_id',
+                nama: 'Kopi Tubruk',
+                kategori: 'Kopi',
+                harga: 20000,
+                deskripsi: 'Kopi tubruk hitam klasik',
+                gambarUrl: '',
+                isAvailable: true,
+                resep: [
+                  RecipeIngredient(
+                    inventoryItemId: 'inv_kopi',
+                    namaBahan: 'Biji Kopi',
+                    jumlahPakai: 20,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Paid revenue is 15.000; HPP via namaMenu fallback is 20 * 200 = 4.000 -> Laba Kotor = 11.000.
+    // Unpaid order's 10.000 discount must be excluded (only 5.000 discount shown).
+    expect(find.text('Rp 4.000'), findsOneWidget);
+    expect(find.text('Rp 11.000'), findsOneWidget);
+    expect(find.textContaining('Rp 5.000'), findsWidgets);
+  });
+
+  testWidgets(
+      'MenuManagementPage Edit Produk stacks Kategori and Label Visual vertically and saves multi-category',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    MenuItemModel? updatedMenu;
+    final initialMenu = MenuItemModel(
+      menuId: 'm_edit_multi',
+      nama: 'Kopi Susu Caramel',
+      kategori: 'Signature Mayra',
+      harga: 24000,
+      deskripsi: 'Kopi susu manis karamel',
+      gambarUrl: '',
+      isAvailable: true,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuManagementPage(
+            menus: [initialMenu],
+            inventory: const [],
+            settings: CafeSettings(
+              catalogCategories: [
+                const CatalogCategoryConfig(
+                  nama: 'Signature Mayra',
+                  useDrinkOptions: true,
+                ),
+                const CatalogCategoryConfig(
+                  nama: 'Coffee Classic',
+                  useDrinkOptions: true,
+                ),
+              ],
+            ),
+            onSaveMenu: (m) async => updatedMenu = m,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Edit Menu & Resep'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit Produk'), findsOneWidget);
+    final katLabelBottom =
+        tester.getBottomLeft(find.text('KATEGORI (BISA PILIH > 1)')).dy;
+    final labelVisualTop = tester.getTopLeft(find.text('LABEL VISUAL')).dy;
+    expect(labelVisualTop, greaterThan(katLabelBottom));
+
+    final secondChip = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.widgetWithText(FilterChip, 'Coffee Classic'),
+    );
+    await tester.tap(secondChip);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(updatedMenu, isNotNull);
+    expect(
+      updatedMenu!.resolvedCategories,
+      ['Signature Mayra', 'Coffee Classic'],
+    );
+    expect(updatedMenu!.hasCategory('Coffee Classic'), isTrue);
+  });
+
+  testWidgets(
+      'MenuManagementPage supports decimal and comma recipe quantities like 0,15 liter without truncating',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    MenuItemModel? savedMenu;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuManagementPage(
+            menus: const [],
+            inventory: [
+              InventoryItem(
+                itemId: 'inv_air',
+                namaBahan: 'Air Panas',
+                namaBrand: 'Aqua',
+                stokSaatIni: 285,
+                satuan: 'liter',
+                batasMinimum: 70,
+                hargaPerSatuan: 1205,
+                updatedAt: DateTime(2026, 12, 3),
+              ),
+            ],
+            onSaveMenu: (m) async => savedMenu = m,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Tambah Menu'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Menu'),
+      'Americano',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga Normal (Rp)'),
+      '18000',
+    );
+    await tester.pumpAndSettle();
+
+    final dialogScrollable = find
+        .descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.byTooltip('Tambah Bahan ke Resep'),
+      200,
+      scrollable: dialogScrollable,
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Takaran'),
+      '0,15',
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Tambah Bahan ke Resep'));
+    await tester.tap(find.byTooltip('Tambah Bahan ke Resep'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Air Panas: 0.15 liter'), findsOneWidget);
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(savedMenu, isNotNull);
+    expect(savedMenu!.resep.first.jumlahPakai, 0.15);
+  });
+
+  testWidgets(
+      'InventoryPage calculates brand unit cost directly in base Satuan without unit conversion',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    InventoryItem? savedItem;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InventoryPage(
+            inventory: [
+              InventoryItem(
+                itemId: 'inv_galon',
+                namaBahan: 'Air Panas',
+                namaBrand: 'Aqua',
+                stokSaatIni: 19000,
+                satuan: 'ml',
+                batasMinimum: 5000,
+                hargaBeliPerBrand: 19000,
+                isiPerBrand: 19000,
+                hargaPerSatuan: 1,
+                updatedAt: DateTime(2026, 12, 3),
+              ),
+            ],
+            onSaveItem: (item) async => savedItem = item,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Brand: Rp 19.000 / 19000 ml'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Tambah Bahan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Satuan Brand'), findsNothing);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Bahan Baku'),
+      'Susu Segar',
+    );
+    await tester.tap(find.widgetWithText(DropdownButtonFormField<String>, 'Satuan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ml').last);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga Beli per Brand').last,
+      '40000',
+    );
+    await tester.enterText(find.widgetWithText(TextField, 'Isi per Brand'), '2000');
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Otomatis: Rp 20 / ml (Rp 40.000 ÷ 2000 ml)'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(savedItem, isNotNull);
+    expect(savedItem!.satuan, 'ml');
+    expect(savedItem!.isiPerBrand, 2000);
+    expect(savedItem!.hargaPerSatuan, 20);
+  });
+
+  testWidgets(
+      'Delete guards block deleting related inventory, menu, and active/open-shift transactions',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    String? deletedInventoryId;
+    String? deletedMenuId;
+
+    // 1. InventoryPage blocks deleting ingredient still used by a menu recipe
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InventoryPage(
+            inventory: [
+              InventoryItem(
+                itemId: 'inv_kopi',
+                namaBahan: 'Biji Kopi',
+                stokSaatIni: 1000,
+                satuan: 'gram',
+                batasMinimum: 200,
+                hargaPerSatuan: 250,
+                updatedAt: DateTime(2026, 12, 3),
+              ),
+            ],
+            menus: const [
+              MenuItemModel(
+                menuId: 'm_espresso',
+                nama: 'Espresso',
+                kategori: 'Kopi',
+                harga: 18000,
+                deskripsi: 'Shot espresso',
+                gambarUrl: '',
+                isAvailable: true,
+                resep: [
+                  RecipeIngredient(
+                    inventoryItemId: 'inv_kopi',
+                    namaBahan: 'Biji Kopi',
+                    jumlahPakai: 18,
+                  ),
+                ],
+              ),
+            ],
+            onDeleteItem: (id) async => deletedInventoryId = id,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Hapus'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bahan Tidak Dapat Dihapus'), findsOneWidget);
+    expect(find.textContaining('Espresso'), findsWidgets);
+    await tester.tap(find.text('Mengerti'));
+    await tester.pumpAndSettle();
+    expect(deletedInventoryId, isNull);
+
+    // 2. MenuManagementPage blocks deleting menu referenced by shelves or orders
+    final linkedOrder = _buildSampleTestOrder(
+      idx: 77,
+      createdAt: DateTime(2026, 12, 3),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuManagementPage(
+            menus: const [
+              MenuItemModel(
+                menuId: 'm1',
+                nama: 'Iced Americano',
+                kategori: 'Kopi',
+                harga: 18000,
+                deskripsi: 'Segar',
+                gambarUrl: '',
+                isAvailable: true,
+              ),
+            ],
+            inventory: const [],
+            orders: [linkedOrder],
+            settings: const CafeSettings(
+              customerHomeShelvesCustomized: true,
+              customerHomeShelves: [
+                CustomerHomeShelf(
+                  shelfId: 's_fav',
+                  title: 'Menu Pilihan',
+                  menuIds: ['m1'],
+                ),
+              ],
+            ),
+            onDeleteMenu: (id) async => deletedMenuId = id,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Hapus'));
+    await tester.pumpAndSettle();
+    expect(find.text('Menu Tidak Dapat Dihapus'), findsOneWidget);
+    expect(find.textContaining('Menu Pilihan'), findsOneWidget);
+    expect(find.textContaining('#${linkedOrder.orderNumber}'), findsWidgets);
+    await tester.tap(find.text('Mengerti'));
+    await tester.pumpAndSettle();
+    expect(deletedMenuId, isNull);
+
+    // 3. TransactionsPage blocks deleting transaction on active queue
+    final adminUser = AppUser(
+      uid: 'admin_1',
+      nama: 'Admin',
+      email: 'admin@cafemayra.id',
+      role: UserRole.admin,
+      createdAt: DateTime(2026, 12, 1),
+    );
+    final activeOrder = OrderModel(
+      orderId: 'o_active',
+      orderNumber: 'TRX-0312-2026-088',
+      customerId: 'c1',
+      customerName: 'Sari',
+      kasirId: 'k1',
+      tipeOrder: OrderType.posWeb,
+      tipeLayanan: ServiceType.dineIn,
+      items: linkedOrder.items,
+      subtotal: 18000,
+      diskon: 0,
+      pajak: 1800,
+      biayaLayanan: 0,
+      totalHarga: 19800,
+      metodeBayar: PaymentMethod.qris,
+      uangDiterima: 19800,
+      kembalian: 0,
+      statusBayar: PaymentStatus.lunas,
+      statusPesanan: OrderStatus.diproses,
+      createdAt: DateTime(2026, 12, 3),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TransactionsPage(
+            currentUser: adminUser,
+            orders: [activeOrder],
+            settings: const CafeSettings(),
+            orderRepo: _DummyOrderRepository(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Sari'));
+    await tester.pumpAndSettle();
+    expect(find.text('Detail Transaksi'), findsOneWidget);
+
+    await tester.tap(find.text('Hapus'));
+    await tester.pumpAndSettle();
+    expect(find.text('Transaksi Tidak Dapat Dihapus'), findsOneWidget);
+    expect(find.textContaining('antrean barista'), findsOneWidget);
+    await tester.tap(find.text('Mengerti'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+      'PosShell switches active branch, manages branches, and hides Second Display when disabled',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final adminUser = AppUser(
+      uid: 'admin_1',
+      nama: 'Admin',
+      email: 'admin@cafemayra.id',
+      role: UserRole.admin,
+      createdAt: DateTime(2026, 12, 1),
+    );
+    final initialSettings = CafeSettings(
+      branches: const [
+        CafeBranch(branchId: 'cabang_utama', nama: 'Pusat', isOpen: true),
+        CafeBranch(branchId: 'branch_2', nama: 'Cabang Kemang', isOpen: true),
+      ],
+      enableSecondDisplay: true,
+    );
+    final fakeSettingsRepo = _FakeShellSettingsRepository(initialSettings);
+    addTearDown(fakeSettingsRepo.dispose);
+    final fakeMenuRepo = _FakeShellMenuRepository([
+      const MenuItemModel(
+        menuId: 'm_global',
+        nama: 'Kopi Susu Global',
+        kategori: 'Kopi',
+        harga: 22000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+      ),
+    ]);
+    final fakeInvRepo = _FakeShellInventoryRepository([
+      InventoryItem(
+        itemId: 'inv_1',
+        namaBahan: 'Susu Oat Pusat',
+        stokSaatIni: 2,
+        satuan: 'liter',
+        batasMinimum: 5,
+        branchId: 'cabang_utama',
+        updatedAt: DateTime(2026, 12, 1),
+      ),
+      InventoryItem(
+        itemId: 'inv_2',
+        namaBahan: 'Matcha Kemang',
+        stokSaatIni: 10,
+        satuan: 'gram',
+        batasMinimum: 2,
+        branchId: 'branch_2',
+        updatedAt: DateTime(2026, 12, 1),
+      ),
+    ]);
+    final fakeOrderRepo = _FakeShellOrderRepository();
+    final fakeAuth = _FakeStaffAuthService((_, _) async => adminUser);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PosShell(
+          currentUser: adminUser,
+          authService: fakeAuth,
+          settingsRepo: fakeSettingsRepo,
+          menuRepo: fakeMenuRepo,
+          inventoryRepo: fakeInvRepo,
+          orderRepo: fakeOrderRepo,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Initially on Pusat and Second Display is visible in sidebar
+    expect(find.text('Pusat'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Layar ke-2 Kasir'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Layar ke-2 Kasir'), findsOneWidget);
+
+    // Switch branch via Pindah Cabang dialog
+    await tester.tap(find.text('Pindah'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pindah & Kelola Cabang'), findsOneWidget);
+    await tester.tap(find.text('Cabang Kemang'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cabang Kemang'), findsWidgets);
+
+    // Turning off enableSecondDisplay hides Second Display nav item
+    await fakeSettingsRepo.saveSettings(
+      initialSettings.copyWith(enableSecondDisplay: false),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Layar ke-2 Kasir'), findsNothing);
+    expect(
+      posNavGroupLabelsForRole(UserRole.admin, enableSecondDisplay: false),
+      isNotEmpty,
+    );
+  });
+
+  testWidgets(
+      'MenuManagementPage & InventoryPage scope per branch and CustomerAppConfigPage blocks deleting linked branch',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final settings = CafeSettings(
+      branches: const [
+        CafeBranch(branchId: 'cabang_utama', nama: 'Pusat', isOpen: true),
+        CafeBranch(branchId: 'branch_2', nama: 'Cabang Kemang', isOpen: true),
+      ],
+    );
+    InventoryItem? savedInv;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InventoryPage(
+            inventory: [
+              InventoryItem(
+                itemId: 'inv_pusat',
+                namaBahan: 'Gula Aren Pusat',
+                stokSaatIni: 10,
+                satuan: 'gram',
+                batasMinimum: 2,
+                branchId: 'cabang_utama',
+                updatedAt: DateTime(2026, 12, 1),
+              ),
+              InventoryItem(
+                itemId: 'inv_kemang',
+                namaBahan: 'Biji Kemang',
+                stokSaatIni: 10,
+                satuan: 'gram',
+                batasMinimum: 2,
+                branchId: 'branch_2',
+                updatedAt: DateTime(2026, 12, 1),
+              ),
+            ],
+            settings: settings,
+            activeBranchId: 'branch_2',
+            onSaveItem: (item) async => savedInv = item,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Cabang Aktif: Cabang Kemang'), findsOneWidget);
+    expect(find.text('Biji Kemang'), findsOneWidget);
+    expect(find.text('Gula Aren Pusat'), findsNothing);
+
+    await tester.tap(find.text('Tambah Bahan'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Bahan Baku'),
+      'Susu Segar Kemang',
+    );
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+    expect(savedInv, isNotNull);
+    expect(savedInv!.branchId, 'branch_2');
+
+    // MenuManagementPage hides menus exclusive to other branch
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuManagementPage(
+            menus: const [
+              MenuItemModel(
+                menuId: 'm_global',
+                nama: 'Americano Global',
+                kategori: 'Kopi',
+                harga: 18000,
+                deskripsi: '',
+                gambarUrl: '',
+                isAvailable: true,
+              ),
+              MenuItemModel(
+                menuId: 'm_pusat',
+                nama: 'Menu Khusus Pusat',
+                kategori: 'Kopi',
+                harga: 25000,
+                deskripsi: '',
+                gambarUrl: '',
+                isAvailable: true,
+                branchId: 'cabang_utama',
+              ),
+              MenuItemModel(
+                menuId: 'm_kemang',
+                nama: 'Menu Khusus Kemang',
+                kategori: 'Kopi',
+                harga: 26000,
+                deskripsi: '',
+                gambarUrl: '',
+                isAvailable: true,
+                branchId: 'branch_2',
+              ),
+            ],
+            inventory: const [],
+            settings: settings,
+            activeBranchId: 'branch_2',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Americano Global'), findsOneWidget);
+    expect(find.text('Menu Khusus Kemang'), findsOneWidget);
+    expect(find.text('Menu Khusus Pusat'), findsNothing);
+
+    // CustomerAppConfigPage blocks deleting branch_2 when menu uses branch_2
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomerAppConfigPage(
+            settings: settings,
+            menus: const [
+              MenuItemModel(
+                menuId: 'm_kemang',
+                nama: 'Menu Khusus Kemang',
+                kategori: 'Kopi',
+                harga: 26000,
+                deskripsi: '',
+                gambarUrl: '',
+                isAvailable: true,
+                branchId: 'branch_2',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final deleteBranchBtn = find.byTooltip('Hapus cabang').last;
+    await tester.scrollUntilVisible(
+      deleteBranchBtn,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await Scrollable.ensureVisible(
+      tester.element(deleteBranchBtn),
+      alignment: 0.3,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(deleteBranchBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Cabang Tidak Dapat Dihapus'), findsOneWidget);
+    await tester.tap(find.text('Mengerti'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+      'CafeSettingsPage saves USB cable printer mode, Second Display toggle, and builds ESC/POS receipt',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    CafeSettings? saved;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CafeSettingsPage(
+            settings: const CafeSettings(),
+            onSaveSettings: (updated) async => saved = updated,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final listScrollable = find.byType(Scrollable).first;
+    Future<void> scrollToClear(Finder finder, {double delta = 180}) async {
+      await tester.scrollUntilVisible(
+        finder,
+        delta,
+        scrollable: listScrollable,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(finder),
+        alignment: 0.3,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await scrollToClear(find.text('Kabel USB'));
+    await tester.tap(find.text('Kabel USB'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sambungkan Kabel'), findsOneWidget);
+    expect(find.text('Sambungkan Bluetooth'), findsOneWidget);
+
+    await scrollToClear(find.text('Tampilkan Fitur Layar ke-2 Customer'));
+    await tester.tap(find.text('Tampilkan Fitur Layar ke-2 Customer'));
+    await tester.pumpAndSettle();
+
+    final saveBtn = find.text('Simpan pengaturan ini');
+    expect(saveBtn, findsOneWidget);
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+
+    expect(saved, isNotNull);
+    expect(saved!.printMode, 'cable');
+    expect(saved!.enableSecondDisplay, isFalse);
+
+    final sampleOrder = _buildSampleTestOrder(
+      idx: 7,
+      createdAt: DateTime(2026, 12, 3, 12, 0),
+    );
+    final escPos = ThermalPrinterService.buildEscPosCustomerReceipt(
+      sampleOrder,
+      const CafeSettings(namaKafe: 'Cafe Mayra'),
+    );
+    expect(escPos.take(2).toList(), [0x1B, 0x40]);
+    expect(String.fromCharCodes(escPos), contains('CAFE MAYRA'));
+    expect(String.fromCharCodes(escPos), contains('Iced Americano'));
+  });
 }
 
 OrderModel _buildSampleTestOrder({
@@ -2534,7 +3940,6 @@ OrderModel _buildSampleTestOrder({
     customerId: customerId ?? 'c_$idx',
     customerName: customerName ?? 'Pelanggan $idx',
     kasirId: 'k1',
-    shiftId: 's1',
     tipeOrder: OrderType.posWeb,
     tipeLayanan: ServiceType.dineIn,
     items: const [
@@ -2575,6 +3980,7 @@ class _FakePosOrderRepository implements OrderRepository {
   Future<OrderModel> createOrder(
     OrderModel order, {
     List<MenuItemModel> menuCatalog = const [],
+    bool deductInventory = true,
   }) async {
     final saved = OrderModel(
       orderId: 'order_1',
@@ -2582,7 +3988,7 @@ class _FakePosOrderRepository implements OrderRepository {
       customerId: order.customerId,
       customerName: order.customerName,
       kasirId: order.kasirId,
-      shiftId: order.shiftId,
+      branchId: order.branchId,
       tipeOrder: order.tipeOrder,
       tipeLayanan: order.tipeLayanan,
       items: order.items,
@@ -2610,27 +4016,113 @@ class _FakePosOrderRepository implements OrderRepository {
 
 class _FakeDisplayRepository implements CustomerDisplayRepository {
   @override
-  Stream<CustomerDisplayState> watchDisplayState() =>
+  Stream<CustomerDisplayState> watchDisplayState({String branchId = ''}) =>
       const Stream<CustomerDisplayState>.empty();
 
   @override
-  Future<void> updateDisplayState(CustomerDisplayState state) async {}
+  Future<void> updateDisplayState(
+    CustomerDisplayState state, {
+    String branchId = '',
+  }) async {}
 
   @override
-  Future<void> clearDisplayState() async {}
+  Future<void> clearDisplayState({String branchId = ''}) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeShellSettingsRepository implements SettingsRepository {
+  _FakeShellSettingsRepository(this._current);
+
+  CafeSettings _current;
+  final _ctrl = StreamController<CafeSettings>.broadcast();
+
+  void dispose() => _ctrl.close();
+
+  @override
+  Stream<CafeSettings> watchSettings() async* {
+    yield _current;
+    yield* _ctrl.stream;
+  }
+
+  @override
+  Future<void> saveSettings(CafeSettings settings) async {
+    _current = settings;
+    if (!_ctrl.isClosed) _ctrl.add(settings);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeShellMenuRepository implements MenuRepository {
+  _FakeShellMenuRepository(this._menus);
+
+  final List<MenuItemModel> _menus;
+
+  @override
+  Stream<List<MenuItemModel>> watchMenus() => Stream.value(_menus);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeShellInventoryRepository implements InventoryRepository {
+  _FakeShellInventoryRepository(this._items);
+
+  final List<InventoryItem> _items;
+
+  @override
+  Stream<List<InventoryItem>> watchInventory() => Stream.value(_items);
+
+  @override
+  Stream<List<StockMutationLog>> watchStockLogs({int limit = 250}) =>
+      Stream.value(const []);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeShellOrderRepository implements OrderRepository {
+  @override
+  Stream<List<OrderModel>> watchAllOrders({int? limit}) =>
+      Stream.value(const []);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeStaffAuthService implements AuthService {
-  _FakeStaffAuthService(this._onSignIn, {this.usersStream});
+  _FakeStaffAuthService(
+    this._onSignIn, {
+    this.usersStream,
+    this.onUpdateStatus,
+  });
   final Future<AppUser> Function(String email, String password) _onSignIn;
   final Stream<List<AppUser>>? usersStream;
+  final Future<void> Function({
+    required String uid,
+    required UserRole role,
+    required bool isActive,
+  })? onUpdateStatus;
 
   @override
-  Stream<List<AppUser>> watchAllUsers() =>
+  Stream<List<AppUser>> watchAllUsers({int limit = 250}) =>
       usersStream ?? const Stream<List<AppUser>>.empty();
+
+  @override
+  Stream<List<AppUser>> watchStaffUsers() => watchAllUsers();
+
+  @override
+  Future<void> updateUserRoleAndStatus({
+    required String uid,
+    required UserRole role,
+    required bool isActive,
+    String? nama,
+  }) async {
+    await onUpdateStatus?.call(uid: uid, role: role, isActive: isActive);
+  }
 
   @override
   Future<AppUser> signInWithEmail({

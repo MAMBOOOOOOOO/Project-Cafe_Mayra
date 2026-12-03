@@ -2,8 +2,8 @@ import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
-import 'screens/auth_screen.dart';
 import 'screens/customer_shell.dart';
+import 'state/cart_controller.dart';
 import 'theme/customer_theme.dart';
 
 Future<void> main() async {
@@ -24,50 +24,68 @@ class CafeMayraCustomerApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: buildCustomerTheme(),
       scrollBehavior: const SmoothScrollBehavior(),
-      home: const _CustomerAuthGate(),
+      home: const _CustomerHomeRoot(),
     );
   }
 }
 
-class _CustomerAuthGate extends StatefulWidget {
-  const _CustomerAuthGate();
+class _CustomerHomeRoot extends StatefulWidget {
+  const _CustomerHomeRoot();
 
   @override
-  State<_CustomerAuthGate> createState() => _CustomerAuthGateState();
+  State<_CustomerHomeRoot> createState() => _CustomerHomeRootState();
 }
 
-class _CustomerAuthGateState extends State<_CustomerAuthGate> {
+class _CustomerHomeRootState extends State<_CustomerHomeRoot> {
   final _authService = AuthService();
+  final _cart = CartController();
+  late final Stream<User?> _authStream = _authService.authStateChanges();
+  String? _profileUid;
+  Stream<AppUser?>? _profileStream;
+
+  Stream<AppUser?> _profileStreamFor(String uid) {
+    if (_profileUid != uid || _profileStream == null) {
+      _profileUid = uid;
+      _profileStream = _authService.watchUserProfile(uid);
+    }
+    return _profileStream!;
+  }
+
+  @override
+  void dispose() {
+    _cart.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
-      stream: _authService.authStateChanges(),
+      stream: _authStream,
       builder: (context, authSnap) {
-        if (authSnap.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
-        }
         final fbUser = authSnap.data;
         if (fbUser == null) {
-          return CustomerAuthScreen(authService: _authService);
+          _profileUid = null;
+          _profileStream = null;
+          return CustomerShell(
+            user: null,
+            authService: _authService,
+            cart: _cart,
+          );
         }
 
         return StreamBuilder<AppUser?>(
-          stream: _authService.watchUserProfile(fbUser.uid),
+          stream: _profileStreamFor(fbUser.uid),
           builder: (context, profileSnap) {
-            if (profileSnap.connectionState == ConnectionState.waiting) {
-              return const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
-              );
-            }
+            final fbEmail = fbUser.email ?? '';
+            final isPhoneAlias = AuthService.isSyntheticPhoneAuthEmail(fbEmail);
+            final fallbackPhone = AuthService.phoneFromAuthAlias(fbEmail) ?? '';
             final profile = profileSnap.data ??
                 AppUser(
                   uid: fbUser.uid,
                   nama: fbUser.displayName ??
                       (fbUser.isAnonymous ? 'Tamu Cafe Mayra' : 'Pelanggan'),
-                  email: fbUser.email ?? '',
+                  email: isPhoneAlias ? '' : fbEmail,
+                  whatsapp: fallbackPhone,
                   role: UserRole.customer,
                   isGuest: fbUser.isAnonymous,
                   createdAt: DateTime.now(),
@@ -75,6 +93,7 @@ class _CustomerAuthGateState extends State<_CustomerAuthGate> {
             return CustomerShell(
               user: profile,
               authService: _authService,
+              cart: _cart,
             );
           },
         );

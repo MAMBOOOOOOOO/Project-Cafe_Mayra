@@ -27,17 +27,17 @@ class ReportsPage extends StatefulWidget {
   const ReportsPage({
     super.key,
     required this.orders,
-    required this.shifts,
     required this.settings,
     this.menus = const [],
     this.inventory = const [],
+    this.activeBranchId = '',
   });
 
   final List<OrderModel> orders;
-  final List<ShiftModel> shifts;
   final CafeSettings settings;
   final List<MenuItemModel> menus;
   final List<InventoryItem> inventory;
+  final String activeBranchId;
 
   @override
   State<ReportsPage> createState() => _ReportsPageState();
@@ -87,7 +87,6 @@ class _ChartBucket {
 class _ReportComputedSnapshot {
   const _ReportComputedSnapshot({
     required this.filteredOrders,
-    required this.filteredShifts,
     required this.paidOrders,
     required this.totalOmzet,
     required this.penjualanBersih,
@@ -111,7 +110,6 @@ class _ReportComputedSnapshot {
   });
 
   final List<OrderModel> filteredOrders;
-  final List<ShiftModel> filteredShifts;
   final List<OrderModel> paidOrders;
   final double totalOmzet;
   final double penjualanBersih;
@@ -169,8 +167,10 @@ class _ReportsPageState extends State<ReportsPage> {
         oldWidget.menus.length != widget.menus.length ||
         !identical(oldWidget.inventory, widget.inventory) ||
         oldWidget.inventory.length != widget.inventory.length ||
-        !identical(oldWidget.shifts, widget.shifts) ||
-        oldWidget.shifts.length != widget.shifts.length) {
+        oldWidget.activeBranchId != widget.activeBranchId) {
+      if (_period != _ReportPeriodPreset.custom) {
+        _applyPreset(_period, notify: false);
+      }
       _snapshot = _computeSnapshot();
     }
   }
@@ -261,7 +261,7 @@ class _ReportsPageState extends State<ReportsPage> {
       lastDate: DateTime.now().add(const Duration(days: 365)),
       initialDateRange: DateTimeRange(start: _startDate, end: _endDate),
     );
-    if (picked == null) return;
+    if (!mounted || picked == null) return;
     _tableLazyTimer?.cancel();
     setState(() {
       _period = _ReportPeriodPreset.custom;
@@ -358,7 +358,13 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   _ReportComputedSnapshot _computeSnapshot() {
+    final branchId = widget.activeBranchId.trim();
+    final defaultBranchId = widget.settings.primaryBranchId;
     final periodOrders = widget.orders.where((o) {
+      if (branchId.isNotEmpty &&
+          !o.belongsToBranch(branchId, defaultBranchId: defaultBranchId)) {
+        return false;
+      }
       return !o.createdAt.isBefore(_startDate) &&
           !o.createdAt.isAfter(_endDate);
     }).toList();
@@ -369,11 +375,6 @@ class _ReportsPageState extends State<ReportsPage> {
         _ReportChannelFilter.posWeb => o.tipeOrder == OrderType.posWeb,
         _ReportChannelFilter.appAndroid => o.tipeOrder == OrderType.appAndroid,
       };
-    }).toList();
-
-    final filteredShifts = widget.shifts.where((s) {
-      return !s.waktuBuka.isBefore(_startDate) &&
-          !s.waktuBuka.isAfter(_endDate);
     }).toList();
 
     final paidOrders = filteredOrders
@@ -402,25 +403,45 @@ class _ReportsPageState extends State<ReportsPage> {
         .fold<double>(0, (sum, o) => sum + o.totalHarga);
     final totalNonTunai = totalOmzet - totalTunai;
 
-    final invById = {for (final i in widget.inventory) i.itemId: i};
-    final hppByMenuId = {
-      for (final m in widget.menus)
-        m.menuId: m.calculateHpp(widget.inventory, inventoryById: invById),
-    };
+    final branchMenus = branchId.isEmpty
+        ? widget.menus
+        : widget.menus.where((m) => m.isAvailableInBranch(branchId)).toList();
+    final branchInventory = branchId.isEmpty
+        ? widget.inventory
+        : widget.inventory
+            .where((i) => i.belongsToBranch(branchId, defaultBranchId: defaultBranchId))
+            .toList();
+    final invById = {for (final i in branchInventory) i.itemId: i};
+    final hppByMenuId = <String, double>{};
+    final hppByMenuName = <String, double>{};
+    for (final m in branchMenus) {
+      final unitHpp = m.calculateHpp(branchInventory, inventoryById: invById);
+      if (m.menuId.isNotEmpty) hppByMenuId[m.menuId] = unitHpp;
+      final nameKey = m.nama.trim().toLowerCase();
+      if (nameKey.isNotEmpty) hppByMenuName.putIfAbsent(nameKey, () => unitHpp);
+    }
     final profitMap = <String, _MenuProfitSummary>{};
     double totalHpp = 0;
     for (final order in paidOrders) {
+      final orderGross =
+          order.items.fold<double>(0, (sum, item) => sum + item.subtotal);
+      final orderDisc = order.diskon.clamp(0.0, orderGross);
       for (final item in order.items) {
-        final unitHpp = hppByMenuId[item.menuId] ?? 0;
+        final unitHpp = hppByMenuId[item.menuId] ??
+            hppByMenuName[item.namaMenu.trim().toLowerCase()] ??
+            0;
         final lineHpp = unitHpp * item.qty;
         totalHpp += lineHpp;
+        final itemShare = orderGross > 0 ? (item.subtotal / orderGross) : 0.0;
+        final netItemRevenue =
+            (item.subtotal - orderDisc * itemShare).clamp(0.0, double.infinity);
         final key = item.menuId.isNotEmpty ? item.menuId : item.namaMenu;
         final row = profitMap.putIfAbsent(
           key,
           () => _MenuProfitSummary(menuId: key, namaMenu: item.namaMenu),
         );
         row.qtySold += item.qty;
-        row.revenue += item.subtotal;
+        row.revenue += netItemRevenue;
         row.hppTotal += lineHpp;
       }
     }
@@ -435,7 +456,7 @@ class _ReportsPageState extends State<ReportsPage> {
       for (final entry in profitMap.entries) entry.key: entry.value,
     };
     if (paidOrders.isNotEmpty) {
-      for (final menu in widget.menus) {
+      for (final menu in branchMenus) {
         final key = menu.menuId.isNotEmpty ? menu.menuId : menu.nama;
         leastMap.putIfAbsent(
           key,
@@ -454,12 +475,11 @@ class _ReportsPageState extends State<ReportsPage> {
     final profitRows = profitMap.values.toList()
       ..sort((a, b) => b.grossProfit.compareTo(a.grossProfit));
     final discountedOrders =
-        filteredOrders.where((o) => o.diskon > 0).toList();
+        paidOrders.where((o) => o.diskon > 0).toList();
     final chartBuckets = _buildChartBuckets(paidOrders);
 
     return _ReportComputedSnapshot(
       filteredOrders: filteredOrders,
-      filteredShifts: filteredShifts,
       paidOrders: paidOrders,
       totalOmzet: totalOmzet,
       penjualanBersih: penjualanBersih,
@@ -487,7 +507,6 @@ class _ReportsPageState extends State<ReportsPage> {
   Widget build(BuildContext context) {
     final snap = _snapshot;
     final filteredOrders = snap.filteredOrders;
-    final filteredShifts = snap.filteredShifts;
     final paidOrders = snap.paidOrders;
     final totalOmzet = snap.totalOmzet;
     final totalDiskon = snap.totalDiskon;
@@ -545,7 +564,6 @@ class _ReportsPageState extends State<ReportsPage> {
                                 await ReportExporter.exportExcelReport(
                                   settings: widget.settings,
                                   orders: filteredOrders,
-                                  shifts: filteredShifts,
                                   startDate: _startDate,
                                   endDate: _endDate,
                                 );
@@ -575,7 +593,6 @@ class _ReportsPageState extends State<ReportsPage> {
                                 await ReportExporter.exportPdfReport(
                                   settings: widget.settings,
                                   orders: filteredOrders,
-                                  shifts: filteredShifts,
                                   startDate: _startDate,
                                   endDate: _endDate,
                                 );

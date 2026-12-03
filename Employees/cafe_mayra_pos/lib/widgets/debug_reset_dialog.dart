@@ -4,12 +4,10 @@ import '../theme/pos_theme.dart';
 
 typedef DebugResetExecutor = Future<DebugResetResult> Function({
   required bool clearOrders,
-  required bool clearShifts,
   required bool clearUsers,
   required bool resetCustomerDisplay,
   required bool resetInventory,
   required bool resetMenus,
-  required bool resetPromos,
   required bool resetSettings,
 });
 
@@ -24,7 +22,6 @@ class DebugResetDialog extends StatefulWidget {
     this.onSeedSampleCustomers,
     this.onSeedSampleInventory,
     this.onSeedSampleMenus,
-    this.onSeedSamplePromos,
     this.onClearCustomerUsers,
   });
 
@@ -36,7 +33,6 @@ class DebugResetDialog extends StatefulWidget {
   final Future<int> Function()? onSeedSampleCustomers;
   final Future<int> Function()? onSeedSampleInventory;
   final Future<int> Function()? onSeedSampleMenus;
-  final Future<int> Function()? onSeedSamplePromos;
   final Future<int> Function()? onClearCustomerUsers;
 
   @override
@@ -89,7 +85,6 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
     bool resetCustomerDisplay = false,
     bool resetInventory = false,
     bool resetMenus = false,
-    bool resetPromos = false,
     bool resetSettings = false,
   }) async {
     if (_running) return;
@@ -101,12 +96,10 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
     try {
       final result = await widget.onConfirmReset(
         clearOrders: clearOrders,
-        clearShifts: false,
         clearUsers: widget.canResetUsers && clearUsers,
         resetCustomerDisplay: resetCustomerDisplay,
         resetInventory: widget.canResetCatalog && resetInventory,
         resetMenus: widget.canResetCatalog && resetMenus,
-        resetPromos: widget.canResetCatalog && resetPromos,
         resetSettings: widget.canResetCatalog && resetSettings,
       );
       if (mounted) Navigator.pop(context, result);
@@ -190,8 +183,7 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
     final hasGenerators = widget.onSeedSampleOrders != null ||
         widget.onSeedSampleCustomers != null ||
         widget.onSeedSampleInventory != null ||
-        widget.onSeedSampleMenus != null ||
-        widget.onSeedSamplePromos != null;
+        widget.onSeedSampleMenus != null;
 
     return AlertDialog(
       title: const Row(
@@ -210,7 +202,7 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildSectionTitle('LAYAR PELANGGAN'),
+                _buildSectionTitle('LAYAR KE-2 KASIR'),
                 if (widget.onOpenSecondDisplay != null)
                   _buildActionButton(
                     actionKey: 'open_display',
@@ -288,19 +280,6 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
                             '$c produk menu contoh berhasil ditambahkan.',
                       ),
                     ),
-                  if (widget.onSeedSamplePromos != null)
-                    _buildActionButton(
-                      actionKey: 'promos',
-                      icon: Icons.local_offer_outlined,
-                      label: 'Generate Daftar Promo',
-                      onPressed: () => _runGenerator(
-                        actionKey: 'promos',
-                        actionLabel: 'Generate Daftar Promo',
-                        runner: widget.onSeedSamplePromos!,
-                        successMessage: (c) =>
-                            '$c promo contoh berhasil ditambahkan.',
-                      ),
-                    ),
                 ],
                 const Divider(),
                 _buildSectionTitle('HAPUS / RESET DATA'),
@@ -339,17 +318,6 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
                     ),
                   ),
                   _buildActionButton(
-                    actionKey: 'clear_promos',
-                    icon: Icons.money_off_csred_outlined,
-                    label: 'Hapus Semua Daftar Promo',
-                    isDanger: true,
-                    onPressed: () => _runReset(
-                      actionKey: 'clear_promos',
-                      actionLabel: 'Hapus Semua Daftar Promo',
-                      resetPromos: true,
-                    ),
-                  ),
-                  _buildActionButton(
                     actionKey: 'reset_settings',
                     icon: Icons.settings_backup_restore_rounded,
                     label: 'Reset Pengaturan Kafe',
@@ -374,8 +342,8 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
                           actionLabel: 'Hapus Semua Data Users (Customer)',
                           runner: widget.onClearCustomerUsers!,
                           successMessage: (c) => c == 0
-                              ? 'Tidak ada data user customer untuk dihapus.'
-                              : '$c data user customer berhasil dihapus (akun Staff tetap aman).',
+                              ? 'Tidak ada data user customer di Firestore untuk dihapus.'
+                              : '$c profil customer Firestore dihapus (Staff aman). Akun Firebase Auth dikelola di Firebase Console.',
                         );
                       } else {
                         _runReset(
@@ -405,7 +373,6 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
                             resetCustomerDisplay: true,
                             resetInventory: widget.canResetCatalog,
                             resetMenus: widget.canResetCatalog,
-                            resetPromos: widget.canResetCatalog,
                             resetSettings: widget.canResetCatalog,
                           ),
                   icon: _running && _activeActionKey == 'reset_all'

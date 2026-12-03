@@ -67,11 +67,10 @@ class PosCashierPage extends StatefulWidget {
     required this.waitingOrders,
     required this.paidOrders,
     this.customers = const [],
-    this.openShift,
     required this.settings,
+    this.activeBranchId = '',
     required this.orderRepo,
     this.displayRepo,
-    this.shiftRepo,
     this.draft,
   });
 
@@ -81,11 +80,10 @@ class PosCashierPage extends StatefulWidget {
   final List<OrderModel> waitingOrders;
   final List<OrderModel> paidOrders;
   final List<AppUser> customers;
-  final ShiftModel? openShift;
   final CafeSettings settings;
+  final String activeBranchId;
   final OrderRepository orderRepo;
   final CustomerDisplayRepository? displayRepo;
-  final ShiftRepository? shiftRepo;
   final PosWalkInDraft? draft;
 
   @override
@@ -429,14 +427,59 @@ class _PosCashierPageState extends State<PosCashierPage>
     );
   }
 
+  String get _defaultBranchId => widget.settings.primaryBranchId;
+
+  CafeBranch get _activeBranch => widget.settings.resolveBranchById(
+        widget.activeBranchId.trim().isNotEmpty
+            ? widget.activeBranchId
+            : _defaultBranchId,
+      );
+
+  String get _resolvedBranchId => widget.activeBranchId.trim().isNotEmpty
+      ? _activeBranch.branchId
+      : _defaultBranchId;
+
+  List<MenuItemModel> get _branchMenus {
+    if (widget.activeBranchId.trim().isEmpty) return widget.menus;
+    return widget.menus
+        .where((m) => m.isAvailableInBranch(_activeBranch.branchId))
+        .toList();
+  }
+
+  List<InventoryItem> get _branchInventory {
+    if (widget.activeBranchId.trim().isEmpty) return widget.inventory;
+    final branchId = _activeBranch.branchId;
+    return widget.inventory
+        .where(
+          (item) =>
+              item.belongsToBranch(branchId, defaultBranchId: _defaultBranchId),
+        )
+        .toList();
+  }
+
+  List<OrderModel> get _branchWaitingOrders {
+    if (widget.activeBranchId.trim().isEmpty) return widget.waitingOrders;
+    final branchId = _activeBranch.branchId;
+    return widget.waitingOrders
+        .where(
+          (order) => order.belongsToBranch(
+            branchId,
+            defaultBranchId: _defaultBranchId,
+          ),
+        )
+        .toList();
+  }
+
   void _syncCustomerDisplay({
     String? overrideMode,
     String orderNumber = '',
     String qrisPayload = '',
     OrderModel? paidOrder,
+    OrderModel? overrideOrder,
   }) {
     _paidDisplayResetTimer?.cancel();
     _paidDisplayResetTimer = null;
+    final displayBranchId = widget.activeBranchId.trim();
 
     if (paidOrder != null) {
       _displayRepo
@@ -455,6 +498,7 @@ class _PosCashierPageState extends State<PosCashierPage>
               paymentMode: 'paid',
               updatedAt: DateTime.now(),
             ),
+            branchId: displayBranchId,
           )
           .catchError((_) {});
       _paidDisplayResetTimer = Timer(const Duration(seconds: 5), () {
@@ -464,34 +508,48 @@ class _PosCashierPageState extends State<PosCashierPage>
       return;
     }
 
-    final totals = OrderCalculator.calculateTotals(
-      items: _cart,
-      settings: widget.settings,
-    );
-    final mode = overrideMode ?? (_cart.isEmpty ? 'idle' : 'cart');
+    final items = overrideOrder?.items ?? _cart;
+    final totals = overrideOrder != null
+        ? null
+        : OrderCalculator.calculateTotals(
+            items: _cart,
+            settings: widget.settings,
+          );
+    final subtotal = overrideOrder?.subtotal ?? totals!.subtotal;
+    final diskon = overrideOrder?.diskon ?? totals!.diskon;
+    final pajak = overrideOrder?.pajak ?? totals!.pajak;
+    final biayaLayanan = overrideOrder?.biayaLayanan ?? totals!.biayaLayanan;
+    final baseTotal = overrideOrder?.totalHarga ?? totals!.totalHarga;
+    final mode = overrideMode ?? (items.isEmpty ? 'idle' : 'cart');
     final applyRounding = mode != 'qris';
-    final displayTotal = applyRounding
-        ? OrderCalculator.roundCashTotal(totals.totalHarga)
-        : totals.totalHarga;
-    final displayPembulatan = displayTotal - totals.totalHarga;
+    final displayTotal =
+        applyRounding ? OrderCalculator.roundCashTotal(baseTotal) : baseTotal;
+    final displayPembulatan = displayTotal - baseTotal;
+    final displayCustomerName = overrideOrder != null
+        ? (overrideOrder.customerName.trim().isEmpty
+            ? 'Pelanggan'
+            : overrideOrder.customerName)
+        : (_customerNameCtrl.text.trim().isEmpty
+            ? 'Pelanggan'
+            : _customerNameCtrl.text.trim());
     _displayRepo
         .updateDisplayState(
           CustomerDisplayState(
-            items: List<OrderItem>.from(_cart),
-            subtotal: totals.subtotal,
-            diskon: totals.diskon,
-            pajak: totals.pajak,
-            biayaLayanan: totals.biayaLayanan,
+            items: List<OrderItem>.from(items),
+            subtotal: subtotal,
+            diskon: diskon,
+            pajak: pajak,
+            biayaLayanan: biayaLayanan,
             pembulatan: displayPembulatan,
             totalHarga: displayTotal,
+            promoName: overrideOrder?.promoName,
             orderNumber: orderNumber,
-            customerName: _customerNameCtrl.text.trim().isEmpty
-                ? 'Pelanggan'
-                : _customerNameCtrl.text.trim(),
+            customerName: displayCustomerName,
             paymentMode: mode,
             qrisPayload: qrisPayload,
             updatedAt: DateTime.now(),
           ),
+          branchId: displayBranchId,
         )
         .catchError((_) {});
   }
@@ -507,7 +565,7 @@ class _PosCashierPageState extends State<PosCashierPage>
     String note = '',
   }) {
     if (!menu.isAvailable ||
-        menu.isOutOfIngredients(widget.inventory) ||
+        menu.isOutOfIngredients(_branchInventory) ||
         qty <= 0) {
       return;
     }
@@ -535,29 +593,33 @@ class _PosCashierPageState extends State<PosCashierPage>
 
   Future<void> _openCustomizeDialog(MenuItemModel menu) async {
     int qty = 1;
-    String sugar = 'Normal';
-    String ice = 'Normal';
+    final sugarOptions = widget.settings.sugarLevelOptions;
+    final iceOptions = widget.settings.iceLevelOptions;
+    String sugar = sugarOptions.contains('Normal')
+        ? 'Normal'
+        : (sugarOptions.isNotEmpty ? sugarOptions.first : '-');
+    String ice = iceOptions.contains('Normal')
+        ? 'Normal'
+        : (iceOptions.isNotEmpty ? iceOptions.first : '-');
     final noteCtrl = TextEditingController();
-    final isDrink = widget.settings.categoryUsesDrinkOptions(menu.kategori);
+    final isDrink =
+        menu.resolvedCategories.any(widget.settings.categoryUsesDrinkOptions);
     final isFood = !isDrink;
     final availableVariants = menu.effectiveVariants(isDrink: isDrink);
-    final availableAddons = menu.effectiveAddons(isDrink: isDrink);
+    final availableAddons = widget.settings.resolveAddonsForMenu(menu);
     String selectedVariantName =
         availableVariants.isNotEmpty ? availableVariants.first.nama : '';
     final Set<String> chosenAddonNames = {};
-    final maxServings = menu.maxServingsFromInventory(widget.inventory);
+    final maxServings = menu.maxServingsFromInventory(_branchInventory);
 
-    const quickNotes = [
-      'Tanpa Sedotan',
-      'Pisah Es',
-      'Hangat',
-      'Kemasan Terpisah',
-    ];
+    final quickNotes = widget.settings.quickNotePresets;
 
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
+      builder: (ctx) => _OwnedControllersHost(
+        controllers: [noteCtrl],
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) {
           MenuVariantOption? selectedVariant;
           for (final v in availableVariants) {
             if (v.nama == selectedVariantName) {
@@ -894,13 +956,10 @@ class _PosCashierPageState extends State<PosCashierPage>
                   Flexible(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-                      child: LayoutBuilder(
-                        builder: (_, bodyConstraints) {
-                          final wideIceRow = bodyConstraints.maxWidth >= 340;
-                          return Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                               if (availableVariants.isNotEmpty) ...[
                                 const Row(
                                   children: [
@@ -936,163 +995,80 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 const SizedBox(height: 12),
                               ],
                               if (!isFood) ...[
-                              const Row(
-                                children: [
-                                  Icon(Icons.water_drop_outlined,
-                                      size: 16, color: PosColors.caramel),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    'Level Gula',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 7),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: optionPill(
-                                      label: 'Normal',
-                                      selected: sugar == 'Normal',
-                                      onTap: () => setDialogState(
-                                          () => sugar = 'Normal'),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: optionPill(
-                                      label: 'Less Sugar',
-                                      selected: sugar == 'Less Sugar',
-                                      onTap: () => setDialogState(
-                                          () => sugar = 'Less Sugar'),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: optionPill(
-                                      label: 'No Sugar',
-                                      selected: sugar == 'No Sugar',
-                                      onTap: () => setDialogState(
-                                          () => sugar = 'No Sugar'),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              const Row(
-                                children: [
-                                  Icon(Icons.ac_unit_rounded,
-                                      size: 16, color: PosColors.caramel),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    'Level Es / Suhu',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13.5,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 7),
-                              if (wideIceRow)
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: optionPill(
-                                        label: 'Normal',
-                                        icon: Icons.ac_unit_rounded,
-                                        selected: ice == 'Normal',
-                                        onTap: () => setDialogState(
-                                            () => ice = 'Normal'),
+                                if (sugarOptions.isNotEmpty) ...[
+                                  const Row(
+                                    children: [
+                                      Icon(Icons.water_drop_outlined,
+                                          size: 16, color: PosColors.caramel),
+                                      SizedBox(width: 6),
+                                      Text(
+                                        'Level Gula',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13.5,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: optionPill(
-                                        label: 'Less Ice',
-                                        selected: ice == 'Less Ice',
-                                        onTap: () => setDialogState(
-                                            () => ice = 'Less Ice'),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 7),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: sugarOptions
+                                        .map(
+                                          (opt) => optionPill(
+                                            label: opt,
+                                            selected: sugar == opt,
+                                            onTap: () =>
+                                                setDialogState(() => sugar = opt),
+                                          ),
+                                        )
+                                        .toList(),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                                if (iceOptions.isNotEmpty) ...[
+                                  const Row(
+                                    children: [
+                                      Icon(Icons.ac_unit_rounded,
+                                          size: 16, color: PosColors.caramel),
+                                      SizedBox(width: 6),
+                                      Text(
+                                        'Level Es / Suhu',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13.5,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: optionPill(
-                                        label: 'No Ice',
-                                        selected: ice == 'No Ice',
-                                        onTap: () => setDialogState(
-                                            () => ice = 'No Ice'),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: optionPill(
-                                        label: 'Hot',
-                                        icon: Icons
-                                            .local_fire_department_rounded,
-                                        selected: ice == 'Hot',
+                                    ],
+                                  ),
+                                  const SizedBox(height: 7),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: iceOptions.map((opt) {
+                                      final lower = opt.toLowerCase();
+                                      IconData? icon;
+                                      if (lower == 'normal') {
+                                        icon = Icons.ac_unit_rounded;
+                                      } else if (lower.contains('hot') ||
+                                          lower.contains('panas') ||
+                                          lower.contains('hangat')) {
+                                        icon =
+                                            Icons.local_fire_department_rounded;
+                                      }
+                                      return optionPill(
+                                        label: opt,
+                                        icon: icon,
+                                        selected: ice == opt,
                                         onTap: () =>
-                                            setDialogState(() => ice = 'Hot'),
-                                      ),
-                                    ),
-                                  ],
-                                )
-                              else
-                                Column(
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: optionPill(
-                                            label: 'Normal',
-                                            icon: Icons.ac_unit_rounded,
-                                            selected: ice == 'Normal',
-                                            onTap: () => setDialogState(
-                                                () => ice = 'Normal'),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: optionPill(
-                                            label: 'Less Ice',
-                                            selected: ice == 'Less Ice',
-                                            onTap: () => setDialogState(
-                                                () => ice = 'Less Ice'),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: optionPill(
-                                            label: 'No Ice',
-                                            selected: ice == 'No Ice',
-                                            onTap: () => setDialogState(
-                                                () => ice = 'No Ice'),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: optionPill(
-                                            label: 'Hot',
-                                            icon: Icons
-                                                .local_fire_department_rounded,
-                                            selected: ice == 'Hot',
-                                            onTap: () => setDialogState(
-                                                () => ice = 'Hot'),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              const SizedBox(height: 12),
-                            ],
+                                            setDialogState(() => ice = opt),
+                                      );
+                                    }).toList(),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                              ],
                               if (availableAddons.isNotEmpty) ...[
                                 const Row(
                                   children: [
@@ -1190,13 +1166,15 @@ class _PosCashierPageState extends State<PosCashierPage>
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 7),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children:
-                                    quickNotes.map(quickNoteChip).toList(),
-                              ),
+                              if (quickNotes.isNotEmpty) ...[
+                                const SizedBox(height: 7),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children:
+                                      quickNotes.map(quickNoteChip).toList(),
+                                ),
+                              ],
                               const SizedBox(height: 10),
                               TextField(
                                 controller: noteCtrl,
@@ -1214,9 +1192,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 ),
                               ),
                             ],
-                          );
-                        },
-                      ),
+                          ),
                     ),
                   ),
 
@@ -1298,7 +1274,9 @@ class _PosCashierPageState extends State<PosCashierPage>
           );
         },
       ),
+      ),
     );
+    if (!mounted) return;
     if (ok == true) {
       MenuVariantOption? selectedVariant;
       for (final v in availableVariants) {
@@ -1351,7 +1329,7 @@ class _PosCashierPageState extends State<PosCashierPage>
         initialNote: _noteCtrl.text.trim(),
         initialMethod: initialMethod,
       );
-      if (payment == null) return;
+      if (!mounted || payment == null) return;
 
       final order = OrderModel(
         orderId: '',
@@ -1359,7 +1337,7 @@ class _PosCashierPageState extends State<PosCashierPage>
         customerId: payment.customerId,
         customerName: payment.customerName,
         kasirId: widget.currentUser.uid,
-        shiftId: widget.openShift?.shiftId ?? '',
+        branchId: _resolvedBranchId,
         tipeOrder: OrderType.posWeb,
         tipeLayanan: _serviceType,
         items: List<OrderItem>.from(_cart),
@@ -1380,14 +1358,14 @@ class _PosCashierPageState extends State<PosCashierPage>
 
       final saved = await widget.orderRepo.createOrder(
         order,
-        menuCatalog: widget.menus,
+        menuCatalog: _branchMenus,
       );
 
       // Always clear the cart once the order has been committed.
       _draft.clearOrder();
-      _customerNameCtrl.clear();
-      _noteCtrl.clear();
       if (mounted) {
+        _customerNameCtrl.clear();
+        _noteCtrl.clear();
         setState(() {});
       }
       _syncCustomerDisplay(paidOrder: saved);
@@ -1413,13 +1391,13 @@ class _PosCashierPageState extends State<PosCashierPage>
         initialCustomerId: order.customerId,
         initialCustomerName: order.customerName,
         initialNote: order.catatan,
+        overrideOrder: order,
       );
-      if (payment == null) return;
+      if (!mounted || payment == null) return;
 
       await widget.orderRepo.confirmCashierPayment(
         order: order,
         kasirId: widget.currentUser.uid,
-        shiftId: widget.openShift?.shiftId ?? '',
         customerId: payment.customerId,
         customerName: payment.customerName,
         catatan: payment.catatan,
@@ -1428,7 +1406,7 @@ class _PosCashierPageState extends State<PosCashierPage>
         kembalian: payment.change,
         finalTotalHarga: payment.finalTotalHarga,
         pembulatan: payment.pembulatan,
-        menuCatalog: widget.menus,
+        menuCatalog: _branchMenus,
       );
 
       final updated = OrderModel(
@@ -1437,7 +1415,11 @@ class _PosCashierPageState extends State<PosCashierPage>
         customerId: payment.customerId,
         customerName: payment.customerName,
         kasirId: widget.currentUser.uid,
-        shiftId: widget.openShift?.shiftId ?? '',
+        branchId: order.branchId.trim().isNotEmpty
+            ? order.branchId
+            : _resolvedBranchId,
+        promoId: order.promoId,
+        promoName: order.promoName,
         tipeOrder: order.tipeOrder,
         tipeLayanan: order.tipeLayanan,
         items: order.items,
@@ -1476,6 +1458,7 @@ class _PosCashierPageState extends State<PosCashierPage>
     String initialCustomerName = '',
     String initialNote = '',
     PaymentMethod? initialMethod,
+    OrderModel? overrideOrder,
   }) async {
     final availableMethods = <PaymentMethod>[
       if (widget.settings.tunaiEnabled) PaymentMethod.tunai,
@@ -1550,6 +1533,7 @@ class _PosCashierPageState extends State<PosCashierPage>
         overrideMode: 'qris',
         orderNumber: orderNumber,
         qrisPayload: qrisPayload,
+        overrideOrder: overrideOrder,
       );
     }
 
@@ -1561,7 +1545,9 @@ class _PosCashierPageState extends State<PosCashierPage>
         context: context,
         barrierDismissible: false,
         builder: (ctx) {
-          displaySub ??= _displayRepo.watchDisplayState().listen((displayState) {
+          displaySub ??= _displayRepo
+              .watchDisplayState(branchId: widget.activeBranchId.trim())
+              .listen((displayState) {
             if (dialogClosed || !ctx.mounted) return;
             if (displayState.paymentMode == 'qris_confirmed' &&
                 displayState.orderNumber == orderNumber) {
@@ -1582,8 +1568,15 @@ class _PosCashierPageState extends State<PosCashierPage>
               );
             }
           });
-          return StatefulBuilder(
-            builder: (ctx, setDialogState) {
+          return _OwnedControllersHost(
+            controllers: [
+              cashCtrl,
+              guestNameCtrl,
+              customerCtrl,
+              noteInputCtrl,
+            ],
+            builder: (ctx) => StatefulBuilder(
+              builder: (ctx, setDialogState) {
               final isCash = selectedMethod == PaymentMethod.tunai;
               final payableTotal = isCash
                   ? OrderCalculator.roundCashTotal(totalHarga)
@@ -2008,12 +2001,15 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         overrideMode: 'qris',
                                         orderNumber: orderNumber,
                                         qrisPayload: qrisPayload,
+                                        overrideOrder: overrideOrder,
                                       );
                                     } else {
                                       _syncCustomerDisplay(
-                                        overrideMode:
-                                            _cart.isEmpty ? 'idle' : 'cart',
+                                        overrideMode: overrideOrder != null
+                                            ? 'cart'
+                                            : (_cart.isEmpty ? 'idle' : 'cart'),
                                         orderNumber: orderNumber,
+                                        overrideOrder: overrideOrder,
                                       );
                                     }
                                   },
@@ -2314,6 +2310,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                 ),
               );
             },
+          ),
           );
         },
       );
@@ -2324,12 +2321,6 @@ class _PosCashierPageState extends State<PosCashierPage>
       return result;
     } finally {
       displaySub?.cancel().ignore();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        cashCtrl.dispose();
-        guestNameCtrl.dispose();
-        customerCtrl.dispose();
-        noteInputCtrl.dispose();
-      });
     }
   }
 
@@ -2399,9 +2390,12 @@ class _PosCashierPageState extends State<PosCashierPage>
         shortLabel = 'QRIS';
         break;
       case PaymentMethod.debit:
-      case PaymentMethod.kredit:
         icon = Icons.account_balance_outlined;
         shortLabel = 'Transfer';
+        break;
+      case PaymentMethod.kredit:
+        icon = Icons.credit_card_outlined;
+        shortLabel = 'Kredit';
         break;
     }
     return InkWell(
@@ -2448,8 +2442,8 @@ class _PosCashierPageState extends State<PosCashierPage>
       ThermalPrinterService.printReceiptAndKitchenTicket(
         order,
         widget.settings,
-        menus: widget.menus,
-        inventory: widget.inventory,
+        menus: _branchMenus,
+        inventory: _branchInventory,
       ).catchError((_) {}).ignore();
     }
 
@@ -2470,7 +2464,10 @@ class _PosCashierPageState extends State<PosCashierPage>
             Text('Order: ${order.orderNumber}',
                 style: const TextStyle(fontWeight: FontWeight.w700)),
             Text('Total: ${CurrencyFormatter.formatIdr(order.totalHarga)}'),
-            if (order.metodeBayar == PaymentMethod.tunai)
+            if (order.metodeBayar == PaymentMethod.tunai) ...[
+              Text(
+                'Uang Tunai: ${CurrencyFormatter.formatIdr(order.uangDiterima)}',
+              ),
               Text(
                 'Kembalian: ${CurrencyFormatter.formatIdr(order.kembalian)}',
                 style: const TextStyle(
@@ -2478,6 +2475,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                   fontWeight: FontWeight.w700,
                 ),
               ),
+            ],
             const SizedBox(height: 8),
             const Text(
               'Pesanan otomatis diteruskan ke layar Antrean Customer.',
@@ -2503,8 +2501,8 @@ class _PosCashierPageState extends State<PosCashierPage>
                 ThermalPrinterService.printReceiptAndKitchenTicket(
                   order,
                   widget.settings,
-                  menus: widget.menus,
-                  inventory: widget.inventory,
+                  menus: _branchMenus,
+                  inventory: _branchInventory,
                 ).catchError((_) {});
               },
               icon: const Icon(Icons.print_outlined, size: 17),
@@ -2521,10 +2519,12 @@ class _PosCashierPageState extends State<PosCashierPage>
 
   @override
   Widget build(BuildContext context) {
+    final branchMenus = _branchMenus;
+    final branchWaitingOrders = _branchWaitingOrders;
     final customCategories = widget.settings.resolveCatalogCategories(
-      widget.menus.map((m) => m.kategori),
+      branchMenus.expand((m) => m.resolvedCategories),
     );
-    final discountCount = widget.menus.where((m) => m.hasDiscount).length;
+    final discountCount = branchMenus.where((m) => m.hasDiscount).length;
     final categories = <String>[
       'Semua',
       if (discountCount > 0) 'Diskon',
@@ -2533,11 +2533,11 @@ class _PosCashierPageState extends State<PosCashierPage>
     final activeCategory =
         categories.contains(_category) ? _category : 'Semua';
 
-    final filteredMenus = widget.menus.where((m) {
+    final filteredMenus = branchMenus.where((m) {
       final matchCat = switch (activeCategory) {
         'Semua' => true,
         'Diskon' => m.hasDiscount,
-        _ => m.kategori == activeCategory,
+        _ => m.hasCategory(activeCategory),
       };
       final q = _search.trim().toLowerCase();
       final matchQ = q.isEmpty || m.nama.toLowerCase().contains(q);
@@ -2562,8 +2562,8 @@ class _PosCashierPageState extends State<PosCashierPage>
                 ),
                 Tab(
                   icon: Badge(
-                    isLabelVisible: widget.waitingOrders.isNotEmpty,
-                    label: Text('${widget.waitingOrders.length}'),
+                    isLabelVisible: branchWaitingOrders.isNotEmpty,
+                    label: Text('${branchWaitingOrders.length}'),
                     child: const Icon(Icons.phone_android_rounded),
                   ),
                   text: 'Bayar di Kasir',
@@ -2629,6 +2629,8 @@ class _PosCashierPageState extends State<PosCashierPage>
     required double paneWidth,
   }) {
     final compactPane = paneWidth < 460;
+    final branchInventory = _branchInventory;
+    final invById = {for (final item in branchInventory) item.itemId: item};
     final gridExtent = paneWidth >= 820
         ? 215.0
         : paneWidth >= 520
@@ -2720,11 +2722,15 @@ class _PosCashierPageState extends State<PosCashierPage>
                     itemCount: filteredMenus.length,
                     itemBuilder: (_, idx) {
                       final menu = filteredMenus[idx];
-                      final outOfIngredients =
-                          menu.isOutOfIngredients(widget.inventory);
+                      final outOfIngredients = menu.isOutOfIngredients(
+                        branchInventory,
+                        inventoryById: invById,
+                      );
                       final canOrder = menu.isAvailable && !outOfIngredients;
-                      final servings =
-                          menu.maxServingsFromInventory(widget.inventory);
+                      final servings = menu.maxServingsFromInventory(
+                        branchInventory,
+                        inventoryById: invById,
+                      );
                       return Card(
                         color: canOrder ? null : PosColors.softCream,
                         clipBehavior: Clip.antiAlias,
@@ -3149,35 +3155,6 @@ class _PosCashierPageState extends State<PosCashierPage>
                   ),
           ),
           const Divider(),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: PosColors.softCream,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: PosColors.border),
-            ),
-            child: const Row(
-              children: [
-                Icon(
-                  Icons.local_offer_outlined,
-                  size: 16,
-                  color: PosColors.caramel,
-                ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Promo hanya tersedia untuk pemesanan melalui Aplikasi Customer.',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: PosColors.mutedText,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
           SegmentedButton<ServiceType>(
             segments: const [
               ButtonSegment(value: ServiceType.dineIn, label: Text('Dine-In')),
@@ -3230,7 +3207,8 @@ class _PosCashierPageState extends State<PosCashierPage>
   }
 
   Widget _buildWaitingAndroidOrdersTab() {
-    if (widget.waitingOrders.isEmpty) {
+    final waitingOrders = _branchWaitingOrders;
+    if (waitingOrders.isEmpty) {
       return const Center(
         child: Text(
           'Tidak ada pesanan Android yang menunggu pembayaran di kasir.',
@@ -3238,7 +3216,7 @@ class _PosCashierPageState extends State<PosCashierPage>
         ),
       );
     }
-    final fifoWaiting = List<OrderModel>.from(widget.waitingOrders)
+    final fifoWaiting = List<OrderModel>.from(waitingOrders)
       ..sort((a, b) {
         final cmp = a.createdAt.compareTo(b.createdAt);
         return cmp != 0 ? cmp : a.orderNumber.compareTo(b.orderNumber);
@@ -3457,4 +3435,30 @@ class _PaymentDashedRectPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _PaymentDashedRectPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.radius != radius;
+}
+
+class _OwnedControllersHost extends StatefulWidget {
+  const _OwnedControllersHost({
+    required this.controllers,
+    required this.builder,
+  });
+
+  final List<TextEditingController> controllers;
+  final WidgetBuilder builder;
+
+  @override
+  State<_OwnedControllersHost> createState() => _OwnedControllersHostState();
+}
+
+class _OwnedControllersHostState extends State<_OwnedControllersHost> {
+  @override
+  void dispose() {
+    for (final c in widget.controllers) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
 }

@@ -12,6 +12,7 @@ class BaristaQueuePage extends StatefulWidget {
     required this.settings,
     this.menus = const [],
     this.inventory = const [],
+    this.activeBranchId = '',
     this.orderRepo,
     this.onChecklistSave,
     this.onStatusChange,
@@ -21,6 +22,7 @@ class BaristaQueuePage extends StatefulWidget {
   final CafeSettings settings;
   final List<MenuItemModel> menus;
   final List<InventoryItem> inventory;
+  final String activeBranchId;
   final OrderRepository? orderRepo;
   final Future<void> Function(OrderModel order, List<OrderItem> updatedItems)?
       onChecklistSave;
@@ -34,13 +36,17 @@ class BaristaQueuePage extends StatefulWidget {
 class _BaristaQueuePageState extends State<BaristaQueuePage> {
   bool _soundEnabled = true;
   Set<String> _knownOrderIds = {};
-  bool _initialized = false;
+  final Set<String> _updatingOrderIds = {};
   final Map<String, List<OrderItem>> _optimisticItems = {};
   Timer? _slaTickTimer;
 
   @override
   void initState() {
     super.initState();
+    _knownOrderIds = widget.paidOrders
+        .where((o) => o.statusPesanan == OrderStatus.menunggu)
+        .map((o) => o.orderId)
+        .toSet();
     _slaTickTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
     });
@@ -70,28 +76,24 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
         .map((o) => o.orderId)
         .toSet();
 
-    if (!_initialized) {
-      _knownOrderIds = currentWaitingIds;
-      _initialized = true;
-      return;
-    }
-
     final newlyArrived = currentWaitingIds.difference(_knownOrderIds);
     if (newlyArrived.isNotEmpty) {
       if (_soundEnabled) {
         SoundAlertService.playNewOrderChime();
       }
-      if (mounted) {
+      final arrivedCount = newlyArrived.length;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: PosColors.caramel,
             content: Text(
-              'Pesanan baru masuk (${newlyArrived.length}) ke antrean Customer!',
+              'Pesanan baru masuk ($arrivedCount) ke antrean Customer!',
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
         );
-      }
+      });
     }
     _knownOrderIds = currentWaitingIds;
   }
@@ -148,6 +150,7 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
     OrderModel order,
     OrderStatus nextStatus,
   ) async {
+    if (_updatingOrderIds.contains(order.orderId)) return;
     final effectiveItems = _optimisticItems[order.orderId] ?? order.items;
     if (nextStatus == OrderStatus.selesai) {
       final prepared = order.copyWith(items: effectiveItems).isAllItemsPrepared;
@@ -157,14 +160,28 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
             effectiveItems.map((e) => e.copyWith(doneQty: e.qty)).toList();
       });
     }
-    if (widget.onStatusChange != null) {
-      await widget.onStatusChange!(order, nextStatus);
-    } else {
-      await widget.orderRepo?.updateOrderStatus(
-        order.orderId,
-        nextStatus,
-        items: effectiveItems,
+    _updatingOrderIds.add(order.orderId);
+    try {
+      if (widget.onStatusChange != null) {
+        await widget.onStatusChange!(order, nextStatus);
+      } else {
+        await widget.orderRepo?.updateOrderStatus(
+          order.orderId,
+          nextStatus,
+          items: effectiveItems,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _optimisticItems.remove(order.orderId));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PosColors.danger,
+          content: Text('Gagal memperbarui status pesanan: $e'),
+        ),
       );
+    } finally {
+      _updatingOrderIds.remove(order.orderId);
     }
   }
 
@@ -175,7 +192,19 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveOrders = widget.paidOrders.map((o) {
+    final defaultBranchId = widget.settings.primaryBranchId;
+    final branchId = widget.activeBranchId.trim();
+    final branchInventory = branchId.isEmpty
+        ? widget.inventory
+        : widget.inventory
+            .where((i) => i.belongsToBranch(branchId, defaultBranchId: defaultBranchId))
+            .toList();
+    final effectiveOrders = widget.paidOrders
+        .where(
+          (o) => branchId.isEmpty ||
+              o.belongsToBranch(branchId, defaultBranchId: defaultBranchId),
+        )
+        .map((o) {
       final opt = _optimisticItems[o.orderId];
       return opt != null ? o.copyWith(items: opt) : o;
     }).toList();
@@ -201,6 +230,14 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
               .compareTo(a.updatedAt ?? a.createdAt)))
         .take(15)
         .toList();
+    final menuById = <String, MenuItemModel>{
+      for (final m in widget.menus)
+        if (m.menuId.isNotEmpty) m.menuId: m,
+    };
+    final menuByLowerName = <String, MenuItemModel>{
+      for (final m in widget.menus)
+        if (m.nama.trim().isNotEmpty) m.nama.trim().toLowerCase(): m,
+    };
 
     return Padding(
       padding: const EdgeInsets.all(20),
@@ -257,7 +294,9 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                           nextStatus: OrderStatus.diproses,
                           settings: widget.settings,
                           menus: widget.menus,
-                          inventory: widget.inventory,
+                          menuById: menuById,
+                          menuByLowerName: menuByLowerName,
+                          inventory: branchInventory,
                           interactiveChecklist: false,
                           showFifoBadges: true,
                           enforceFifoStart: true,
@@ -275,7 +314,9 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                           nextStatus: OrderStatus.selesai,
                           settings: widget.settings,
                           menus: widget.menus,
-                          inventory: widget.inventory,
+                          menuById: menuById,
+                          menuByLowerName: menuByLowerName,
+                          inventory: branchInventory,
                           interactiveChecklist: true,
                           showFifoBadges: true,
                           enforceFifoStart: false,
@@ -293,7 +334,9 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                           nextStatus: null,
                           settings: widget.settings,
                           menus: widget.menus,
-                          inventory: widget.inventory,
+                          menuById: menuById,
+                          menuByLowerName: menuByLowerName,
+                          inventory: branchInventory,
                           interactiveChecklist: false,
                           showFifoBadges: false,
                           enforceFifoStart: false,
@@ -327,6 +370,8 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                               nextStatus: OrderStatus.diproses,
                               settings: widget.settings,
                               menus: widget.menus,
+                              menuById: menuById,
+                              menuByLowerName: menuByLowerName,
                               inventory: widget.inventory,
                               interactiveChecklist: false,
                               showFifoBadges: true,
@@ -342,6 +387,8 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                               nextStatus: OrderStatus.selesai,
                               settings: widget.settings,
                               menus: widget.menus,
+                              menuById: menuById,
+                              menuByLowerName: menuByLowerName,
                               inventory: widget.inventory,
                               interactiveChecklist: true,
                               showFifoBadges: true,
@@ -357,6 +404,8 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                               nextStatus: null,
                               settings: widget.settings,
                               menus: widget.menus,
+                              menuById: menuById,
+                              menuByLowerName: menuByLowerName,
                               inventory: widget.inventory,
                               interactiveChecklist: false,
                               showFifoBadges: false,
@@ -388,6 +437,8 @@ class _QueueColumn extends StatelessWidget {
     required this.nextStatus,
     required this.settings,
     required this.menus,
+    required this.menuById,
+    required this.menuByLowerName,
     required this.inventory,
     required this.interactiveChecklist,
     required this.showFifoBadges,
@@ -403,6 +454,8 @@ class _QueueColumn extends StatelessWidget {
   final OrderStatus? nextStatus;
   final CafeSettings settings;
   final List<MenuItemModel> menus;
+  final Map<String, MenuItemModel> menuById;
+  final Map<String, MenuItemModel> menuByLowerName;
   final List<InventoryItem> inventory;
   final bool interactiveChecklist;
   final bool showFifoBadges;
@@ -461,6 +514,8 @@ class _QueueColumn extends StatelessWidget {
                         nextStatus: nextStatus,
                         settings: settings,
                         menus: menus,
+                        menuById: menuById,
+                        menuByLowerName: menuByLowerName,
                         inventory: inventory,
                         interactiveChecklist: interactiveChecklist,
                         queuePosition: queuePos,
@@ -485,6 +540,8 @@ class _BaristaOrderCard extends StatelessWidget {
     required this.nextStatus,
     required this.settings,
     required this.menus,
+    required this.menuById,
+    required this.menuByLowerName,
     required this.inventory,
     required this.interactiveChecklist,
     required this.queuePosition,
@@ -499,6 +556,8 @@ class _BaristaOrderCard extends StatelessWidget {
   final OrderStatus? nextStatus;
   final CafeSettings settings;
   final List<MenuItemModel> menus;
+  final Map<String, MenuItemModel> menuById;
+  final Map<String, MenuItemModel> menuByLowerName;
   final List<InventoryItem> inventory;
   final bool interactiveChecklist;
   final int? queuePosition;
@@ -509,28 +568,25 @@ class _BaristaOrderCard extends StatelessWidget {
       onAdvanceStatus;
 
   MenuItemModel? _findMenu(OrderItem item) {
-    for (final m in menus) {
-      if (m.menuId.isNotEmpty && m.menuId == item.menuId) return m;
+    if (item.menuId.isNotEmpty) {
+      final byId = menuById[item.menuId];
+      if (byId != null) return byId;
     }
-    final lower = item.namaMenu.trim().toLowerCase();
-    for (final m in menus) {
-      if (m.nama.trim().toLowerCase() == lower) return m;
-    }
-    return null;
+    return menuByLowerName[item.namaMenu.trim().toLowerCase()];
   }
 
   String _itemDescriptionText(OrderItem item) {
     final menu = _findMenu(item);
     final custom = item.customizationSummary;
     final isNonDrink = (menu != null &&
-            !settings.categoryUsesDrinkOptions(menu.kategori)) ||
+            !menu.resolvedCategories.any(settings.categoryUsesDrinkOptions)) ||
         (item.sugarLevel == '-' && item.iceLevel == '-');
     if (!isNonDrink) {
       return custom;
     }
     final parts = <String>[
-      if (menu != null && menu.kategori.trim().isNotEmpty)
-        menu.kategori.trim(),
+      if (menu != null && menu.categoriesLabel.trim().isNotEmpty)
+        menu.categoriesLabel.trim(),
       if (menu != null && menu.deskripsi.trim().isNotEmpty)
         menu.deskripsi.trim(),
       if (custom.isNotEmpty) custom,

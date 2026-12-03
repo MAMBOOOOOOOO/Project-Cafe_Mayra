@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -10,17 +12,17 @@ class CheckoutSheet extends StatefulWidget {
     required this.user,
     required this.cart,
     required this.orderRepo,
-    required this.promos,
     required this.settings,
     required this.menuCatalog,
+    this.selectedBranchId,
   });
 
   final AppUser user;
   final CartController cart;
   final OrderRepository orderRepo;
-  final List<PromoModel> promos;
   final CafeSettings settings;
   final List<MenuItemModel> menuCatalog;
+  final String? selectedBranchId;
 
   @override
   State<CheckoutSheet> createState() => _CheckoutSheetState();
@@ -28,17 +30,11 @@ class CheckoutSheet extends StatefulWidget {
 
 class _CheckoutSheetState extends State<CheckoutSheet> {
   late final TextEditingController _noteCtrl;
-  String? _selectedPromoId;
   bool _payWithQris = true;
   bool _submitting = false;
 
-  PromoModel? get _selectedPromo {
-    if (_selectedPromoId == null) return null;
-    for (final p in widget.promos) {
-      if (p.promoId == _selectedPromoId) return p;
-    }
-    return null;
-  }
+  CafeBranch get _activeBranch =>
+      widget.settings.resolveBranchById(widget.selectedBranchId);
 
   @override
   void initState() {
@@ -54,33 +50,40 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
   }
 
   Future<void> _submitOrder() async {
-    if (widget.cart.isEmpty) return;
+    if (_submitting || widget.cart.isEmpty) return;
 
-    final appliedPromo = _selectedPromo;
-    final promoDiscount =
-        appliedPromo?.calculateDiscount(widget.cart.subtotal) ?? 0;
+    final messenger = ScaffoldMessenger.of(context);
+    final branch = _activeBranch;
+    if (!branch.isOpen) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Cabang ${branch.nama} sedang tutup saat ini.'),
+        ),
+      );
+      return;
+    }
     final totals = OrderCalculator.calculateTotals(
       items: widget.cart.items,
       settings: widget.settings,
-      diskon: promoDiscount,
     );
-    final orderNumber = await widget.orderRepo.generateNextOrderNumber();
-    if (!mounted) return;
-
-    if (_payWithQris) {
-      final paid = await _showQrisDialog(orderNumber, totals.totalHarga);
-      if (paid != true) return;
-    }
 
     setState(() => _submitting = true);
     try {
+      final orderNumber = await widget.orderRepo.generateNextOrderNumber();
+      if (!mounted) return;
+
+      if (_payWithQris) {
+        final paid = await _showQrisDialog(orderNumber, totals.totalHarga);
+        if (!mounted || paid != true) return;
+      }
+
       final order = OrderModel(
         orderId: '',
         orderNumber: orderNumber,
         customerId: widget.user.uid,
         customerName: widget.user.nama,
         kasirId: '',
-        shiftId: '',
+        branchId: branch.branchId,
         tipeOrder: OrderType.appAndroid,
         tipeLayanan: widget.cart.serviceType,
         items: widget.cart.items,
@@ -95,8 +98,6 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
         statusBayar:
             _payWithQris ? PaymentStatus.lunas : PaymentStatus.belumBayar,
         statusPesanan: OrderStatus.menunggu,
-        promoId: promoDiscount > 0 ? appliedPromo?.promoId : null,
-        promoName: promoDiscount > 0 ? appliedPromo?.nama : null,
         catatan: _noteCtrl.text.trim(),
         createdAt: DateTime.now(),
       );
@@ -104,11 +105,12 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
       await widget.orderRepo.createOrder(
         order,
         menuCatalog: widget.menuCatalog,
+        deductInventory: false,
       );
       widget.cart.clear();
       if (!mounted) return;
       Navigator.pop(context, true);
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text(
             _payWithQris
@@ -119,7 +121,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(content: Text('Gagal mengirim pesanan: $e')),
       );
     } finally {
@@ -133,56 +135,89 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
       orderNumber: orderNumber,
       totalHarga: totalHarga,
     );
+    Uint8List? customQrisBytes;
+    if (widget.settings.qrisImageBase64.isNotEmpty) {
+      try {
+        customQrisBytes = base64Decode(widget.settings.qrisImageBase64);
+      } catch (_) {}
+    }
+
+    Widget buildQrFallback() {
+      return SizedBox(
+        width: 190,
+        height: 190,
+        child: QrImageView(
+          data: payload,
+          version: QrVersions.auto,
+          size: 190,
+          backgroundColor: Colors.white,
+        ),
+      );
+    }
+
     return showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: const Text('Pembayaran QRIS Dinamis'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              widget.settings.namaKafe,
-              style: const TextStyle(fontWeight: FontWeight.w700),
+        content: SizedBox(
+          width: 280,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.settings.namaKafe,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  CurrencyFormatter.formatIdr(totalHarga),
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: CustomerColors.caramel,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: CustomerColors.border),
+                  ),
+                  child: customQrisBytes != null
+                      ? ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.memory(
+                            customQrisBytes,
+                            width: 190,
+                            height: 210,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => buildQrFallback(),
+                          ),
+                        )
+                      : buildQrFallback(),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Ref: $orderNumber',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: CustomerColors.mutedText,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Scan QRIS menggunakan e-wallet/m-banking Anda, lalu klik verifikasi.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12),
+                ),
+              ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              CurrencyFormatter.formatIdr(totalHarga),
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: CustomerColors.caramel,
-              ),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: CustomerColors.border),
-              ),
-              child: QrImageView(
-                data: payload,
-                size: 190,
-                backgroundColor: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Ref: $orderNumber',
-              style: const TextStyle(
-                fontSize: 12,
-                color: CustomerColors.mutedText,
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Scan QRIS menggunakan e-wallet/m-banking Anda, lalu klik verifikasi.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12),
-            ),
-          ],
+          ),
         ),
         actions: [
           TextButton(
@@ -209,13 +244,10 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
         return ListenableBuilder(
           listenable: widget.cart,
           builder: (context, _) {
-            final activePromo = _selectedPromo;
-            final promoDiscount =
-                activePromo?.calculateDiscount(widget.cart.subtotal) ?? 0;
+            final branch = _activeBranch;
             final totals = OrderCalculator.calculateTotals(
               items: widget.cart.items,
               settings: widget.settings,
-              diskon: promoDiscount,
             );
 
             return Column(
@@ -316,6 +348,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                             ),
                             const SizedBox(height: 8),
                             SegmentedButton<ServiceType>(
+                              showSelectedIcon: false,
                               segments: const [
                                 ButtonSegment(
                                   value: ServiceType.dineIn,
@@ -342,55 +375,47 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                                 prefixIcon: Icon(Icons.note_alt_outlined),
                               ),
                             ),
-                            if (widget.promos.isNotEmpty) ...[
-                              const SizedBox(height: 14),
-                              const Text(
-                                'Promo Tersedia',
-                                style: TextStyle(fontWeight: FontWeight.w700),
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
                               ),
-                              const SizedBox(height: 8),
-                              DropdownButtonFormField<String?>(
-                                initialValue: activePromo?.promoId,
-                                isExpanded: true,
-                                decoration: const InputDecoration(
-                                  prefixIcon: Icon(Icons.local_offer_outlined),
-                                ),
-                                items: [
-                                  const DropdownMenuItem<String?>(
-                                    value: null,
-                                    child: Text('Tidak menggunakan promo'),
+                              decoration: BoxDecoration(
+                                color: CustomerColors.activePill,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: CustomerColors.border),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.storefront_rounded,
+                                    size: 18,
+                                    color: CustomerColors.caramel,
                                   ),
-                                  ...widget.promos.map((p) {
-                                    final eligible =
-                                        p.isEligible(widget.cart.subtotal);
-                                    return DropdownMenuItem<String?>(
-                                      value: p.promoId,
-                                      child: Text(
-                                        eligible
-                                            ? '${p.kode} • ${p.benefitSummary}'
-                                            : '${p.kode} (Min. ${CurrencyFormatter.formatIdr(p.minBelanja)})',
-                                        overflow: TextOverflow.ellipsis,
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Outlet Pesanan: ${branch.nama}',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: CustomerColors.espresso,
                                       ),
-                                    );
-                                  }),
-                                ],
-                                onChanged: (v) =>
-                                    setState(() => _selectedPromoId = v),
-                              ),
-                              if (activePromo != null &&
-                                  !activePromo.isEligible(widget.cart.subtotal))
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: Text(
-                                    'Belanja minimal ${CurrencyFormatter.formatIdr(activePromo.minBelanja)} untuk memakai promo ${activePromo.kode}.',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: CustomerColors.amber,
-                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                ),
-                            ],
+                                  if (!branch.isOpen)
+                                    const Text(
+                                      'TUTUP',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: CustomerColors.danger,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
                             const SizedBox(height: 16),
                             const Text(
                               'Metode Pembayaran',
@@ -437,7 +462,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                                     ),
                                     if (totals.diskon > 0)
                                       _summaryRow(
-                                        'Promo (${activePromo?.kode ?? 'Promo'})',
+                                        'Diskon',
                                         '-${CurrencyFormatter.formatIdr(totals.diskon)}',
                                       ),
                                     if (totals.pajak > 0)

@@ -28,8 +28,6 @@ class SettingsBackupService {
     List<OrderModel> orders = const [],
     List<MenuItemModel> menus = const [],
     List<InventoryItem> inventory = const [],
-    List<PromoModel> promos = const [],
-    List<ShiftModel> shifts = const [],
   }) {
     final payload = {
       'exported_at': DateTime.now().toIso8601String(),
@@ -37,9 +35,7 @@ class SettingsBackupService {
       'settings': _jsonEncodable(settings.toMap()),
       'menus': menus.map((m) => _jsonEncodable(m.toMap())).toList(),
       'inventory': inventory.map((i) => _jsonEncodable(i.toMap())).toList(),
-      'promos': promos.map((p) => _jsonEncodable(p.toMap())).toList(),
       'orders': orders.map((o) => _jsonEncodable(o.toMap())).toList(),
-      'shifts': shifts.map((s) => _jsonEncodable(s.toMap())).toList(),
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
@@ -49,16 +45,12 @@ class SettingsBackupService {
     List<OrderModel> orders = const [],
     List<MenuItemModel> menus = const [],
     List<InventoryItem> inventory = const [],
-    List<PromoModel> promos = const [],
-    List<ShiftModel> shifts = const [],
   }) {
     final jsonText = buildBackupJson(
       settings: settings,
       orders: orders,
       menus: menus,
       inventory: inventory,
-      promos: promos,
-      shifts: shifts,
     );
     final stamp = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
     final filename = 'cafe_mayra_backup_$stamp.json';

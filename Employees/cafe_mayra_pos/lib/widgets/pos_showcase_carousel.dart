@@ -25,12 +25,10 @@ class _ShowcaseSlide {
 class PosShowcaseCarousel extends StatefulWidget {
   const PosShowcaseCarousel({
     super.key,
-    required this.promos,
     required this.menus,
     required this.settings,
   });
 
-  final List<PromoModel> promos;
   final List<MenuItemModel> menus;
   final CafeSettings settings;
 
@@ -60,23 +58,6 @@ class _PosShowcaseCarouselState extends State<PosShowcaseCarousel> {
           isPromo: true,
         ),
       );
-    }
-
-    if (widget.settings.displayShowPromos) {
-      for (final p in widget.promos.where((e) => e.isActive)) {
-        items.add(
-          _ShowcaseSlide(
-            keyId: 'promo_${p.promoId}',
-            badge: 'PROMO • ${p.kode}',
-            title: p.nama,
-            subtitle: p.benefitSummary,
-            imageUrl: p.bannerImageUrl.trim().isNotEmpty
-                ? p.bannerImageUrl.trim()
-                : _fallbackUrl,
-            isPromo: true,
-          ),
-        );
-      }
     }
 
     if (widget.settings.displayShowMenus) {
@@ -131,13 +112,10 @@ class _PosShowcaseCarouselState extends State<PosShowcaseCarousel> {
     if (oldWidget.settings.carouselAutoPlay != widget.settings.carouselAutoPlay ||
         oldWidget.settings.carouselIntervalSeconds !=
             widget.settings.carouselIntervalSeconds ||
-        oldWidget.settings.displayShowPromos !=
-            widget.settings.displayShowPromos ||
         oldWidget.settings.displayShowMenus !=
             widget.settings.displayShowMenus ||
         oldWidget.settings.displayCustomSlides.length !=
             widget.settings.displayCustomSlides.length ||
-        oldWidget.promos.length != widget.promos.length ||
         oldWidget.menus.length != widget.menus.length) {
       if (_index >= _slides.length) _index = 0;
       _restartTimer();

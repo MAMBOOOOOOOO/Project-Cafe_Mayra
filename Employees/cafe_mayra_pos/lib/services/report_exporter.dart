@@ -11,7 +11,6 @@ class ReportExporter {
   static Future<void> exportPdfReport({
     required CafeSettings settings,
     required List<OrderModel> orders,
-    required List<ShiftModel> shifts,
     required DateTime startDate,
     required DateTime endDate,
   }) async {
@@ -92,41 +91,6 @@ class ReportExporter {
                     ])
                 .toList(),
           ),
-          if (shifts.isNotEmpty) ...[
-            pw.SizedBox(height: 18),
-            pw.Text(
-              'Rekap Shift Kasir',
-              style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
-            ),
-            pw.SizedBox(height: 6),
-            pw.TableHelper.fromTextArray(
-              headerStyle:
-                  pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
-              cellStyle: const pw.TextStyle(fontSize: 8.5),
-              headers: [
-                'Kasir',
-                'Buka',
-                'Tutup',
-                'Kas Awal',
-                'Tunai',
-                'Non-Tunai',
-                'Selisih',
-              ],
-              data: shifts
-                  .map((s) => [
-                        s.kasirNama,
-                        DateFormatter.dateTime(s.waktuBuka),
-                        s.waktuTutup != null
-                            ? DateFormatter.dateTime(s.waktuTutup!)
-                            : 'Aktif',
-                        CurrencyFormatter.formatIdr(s.kasAwal),
-                        CurrencyFormatter.formatIdr(s.totalTunai),
-                        CurrencyFormatter.formatIdr(s.totalNonTunai),
-                        CurrencyFormatter.formatIdr(s.selisihKas),
-                      ])
-                  .toList(),
-            ),
-          ],
         ],
       ),
     );
@@ -142,7 +106,6 @@ class ReportExporter {
   static Future<bool> exportExcelReport({
     required CafeSettings settings,
     required List<OrderModel> orders,
-    required List<ShiftModel> shifts,
     required DateTime startDate,
     required DateTime endDate,
   }) async {
@@ -182,34 +145,6 @@ class ReportExporter {
         DoubleCellValue(o.diskon),
         DoubleCellValue(o.pajak),
         DoubleCellValue(o.totalHarga),
-      ]);
-    }
-
-    final shiftSheet = excel['Rekap Shift'];
-    shiftSheet.appendRow([
-      TextCellValue('Kasir'),
-      TextCellValue('Waktu Buka'),
-      TextCellValue('Waktu Tutup'),
-      TextCellValue('Kas Awal'),
-      TextCellValue('Total Tunai'),
-      TextCellValue('Total Non-Tunai'),
-      TextCellValue('Kas Akhir Aktual'),
-      TextCellValue('Selisih Kas'),
-      TextCellValue('Status'),
-    ]);
-
-    for (final s in shifts) {
-      shiftSheet.appendRow([
-        TextCellValue(s.kasirNama),
-        TextCellValue(DateFormatter.dateTime(s.waktuBuka)),
-        TextCellValue(
-            s.waktuTutup != null ? DateFormatter.dateTime(s.waktuTutup!) : '-'),
-        DoubleCellValue(s.kasAwal),
-        DoubleCellValue(s.totalTunai),
-        DoubleCellValue(s.totalNonTunai),
-        DoubleCellValue(s.kasAkhirAktual),
-        DoubleCellValue(s.selisihKas),
-        TextCellValue(s.statusShift.label),
       ]);
     }
 

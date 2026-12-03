@@ -7,22 +7,29 @@ class CustomerDisplayRepository {
 
   final FirebaseFirestore _firestore;
 
-  DocumentReference<Map<String, dynamic>> get _doc =>
-      _firestore.collection('pos_display').doc('active');
+  DocumentReference<Map<String, dynamic>> _docForBranch(String branchId) {
+    final clean = branchId.trim();
+    final docId =
+        (clean.isEmpty || clean == 'cabang_utama') ? 'active' : 'branch_$clean';
+    return _firestore.collection('pos_display').doc(docId);
+  }
 
-  Stream<CustomerDisplayState> watchDisplayState() {
-    return _doc.snapshots().map((snap) {
+  Stream<CustomerDisplayState> watchDisplayState({String branchId = ''}) {
+    return _docForBranch(branchId).snapshots().map((snap) {
       final data = snap.data();
       if (!snap.exists || data == null) return const CustomerDisplayState();
       return CustomerDisplayState.fromMap(data);
     });
   }
 
-  Future<void> updateDisplayState(CustomerDisplayState state) async {
-    await _doc.set(state.toMap());
+  Future<void> updateDisplayState(
+    CustomerDisplayState state, {
+    String branchId = '',
+  }) async {
+    await _docForBranch(branchId).set(state.toMap());
   }
 
-  Future<void> clearDisplayState() async {
-    await _doc.set(const CustomerDisplayState().toMap());
+  Future<void> clearDisplayState({String branchId = ''}) async {
+    await _docForBranch(branchId).set(const CustomerDisplayState().toMap());
   }
 }

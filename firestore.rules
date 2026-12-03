@@ -43,16 +43,22 @@ service cloud.firestore {
       allow read: if isSignedIn() && (request.auth.uid == uid || isStaff());
 
       // Self-registration is strictly limited to customer role;
-      // Admin can create any user role, or bootstrap first admin if no role elevation conflict.
+      // Manager may register customer/barista profiles (no role elevation to manager/admin);
+      // Admin can create any user role.
       allow create: if isSignedIn() && (
         (request.auth.uid == uid && request.resource.data.role == 'customer') ||
+        (isManager() && request.resource.data.role in ['customer', 'barista']) ||
         isAdmin()
       );
 
       // Users can update their own display name without changing role/is_active;
+      // Manager can update customer/barista profiles & active status without changing role;
       // Admin can manage any user account.
       allow update: if isSignedIn() && (
         isAdmin() ||
+        (isManager() &&
+          resource.data.role in ['customer', 'barista'] &&
+          request.resource.data.role == resource.data.role) ||
         (request.auth.uid == uid &&
           request.resource.data.role == resource.data.role &&
           request.resource.data.get('is_active', true) == resource.data.get('is_active', true))

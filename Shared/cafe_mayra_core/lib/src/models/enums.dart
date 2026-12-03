@@ -1,3 +1,19 @@
+enum PromoType {
+  persen('persen', 'Persen (%)'),
+  nominal('nominal', 'Potongan (Rp)');
+
+  const PromoType(this.value, this.label);
+  final String value;
+  final String label;
+
+  static PromoType fromValue(String? raw) {
+    return PromoType.values.firstWhere(
+      (e) => e.value == raw,
+      orElse: () => PromoType.persen,
+    );
+  }
+}
+
 enum UserRole {
   customer('customer', 'Customer'),
   barista('barista', 'Barista'),
@@ -20,6 +36,10 @@ enum UserRole {
   bool get canManageCatalogAndStock =>
       this == UserRole.manager || this == UserRole.admin;
   bool get canViewReports =>
+      this == UserRole.manager || this == UserRole.admin;
+  bool get canViewAndRegisterStaff =>
+      this == UserRole.manager || this == UserRole.admin;
+  bool get canManageCafeSettings =>
       this == UserRole.manager || this == UserRole.admin;
   bool get canManageStaffAndSettings => this == UserRole.admin;
 

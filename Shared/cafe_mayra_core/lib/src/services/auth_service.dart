@@ -37,21 +37,73 @@ class AuthService {
     return AppUser.fromMap(data, id: snap.id);
   }
 
-  Stream<List<AppUser>> watchAllUsers() {
+  Stream<List<AppUser>> watchAllUsers({int limit = 250}) {
     return _usersRef
         .orderBy('created_at', descending: true)
+        .limit(limit)
         .snapshots()
         .map((snap) => snap.docs
             .map((doc) => AppUser.fromMap(doc.data(), id: doc.id))
             .toList());
   }
 
+  /// Watches only staff accounts (`barista`, `manager`, `admin`) via a
+  /// server-side filter so StaffManagementPage avoids downloading customers.
+  Stream<List<AppUser>> watchStaffUsers() {
+    return _usersRef
+        .where(
+          'role',
+          whereIn: [
+            UserRole.barista.value,
+            UserRole.manager.value,
+            UserRole.admin.value,
+          ],
+        )
+        .snapshots()
+        .map((snap) {
+      final list = snap.docs
+          .map((doc) => AppUser.fromMap(doc.data(), id: doc.id))
+          .toList();
+      list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return list;
+    });
+  }
+
+  static const String phoneAuthDomain = '@phone.cafemayra.local';
+
+  static bool isSyntheticPhoneAuthEmail(String raw) =>
+      raw.trim().toLowerCase().endsWith(phoneAuthDomain);
+
+  static String? phoneFromAuthAlias(String raw) {
+    final trimmed = raw.trim().toLowerCase();
+    if (!trimmed.endsWith(phoneAuthDomain)) return null;
+    final local = trimmed.substring(0, trimmed.length - phoneAuthDomain.length);
+    final norm = normalizePhone(local);
+    return norm.isEmpty ? null : norm;
+  }
+
+  static String phoneToAuthAlias(String phone) {
+    final norm = normalizePhone(phone);
+    if (norm.isEmpty) return '';
+    return '$norm$phoneAuthDomain';
+  }
+
+  /// Resolves user-entered login identifier ([identifier], either an email or
+  /// Indonesian phone number) into the underlying Firebase Auth email.
+  static String resolveLoginAuthEmail(String identifier) {
+    final trimmed = identifier.trim();
+    if (trimmed.contains('@')) return trimmed;
+    final alias = phoneToAuthAlias(trimmed);
+    return alias.isNotEmpty ? alias : trimmed;
+  }
+
   Future<AppUser> signInWithEmail({
     required String email,
     required String password,
   }) async {
+    final resolvedEmail = resolveLoginAuthEmail(email);
     final cred = await _auth.signInWithEmailAndPassword(
-      email: email.trim(),
+      email: resolvedEmail,
       password: password,
     );
     final user = cred.user;
@@ -63,10 +115,15 @@ class AuthService {
     }
     final profile = await fetchUserProfile(user.uid);
     if (profile == null) {
+      final rawAuthEmail = user.email ?? resolvedEmail;
+      final isPhoneAlias = isSyntheticPhoneAuthEmail(rawAuthEmail);
+      final fallbackPhone = phoneFromAuthAlias(rawAuthEmail) ?? '';
       final fallback = AppUser(
         uid: user.uid,
-        nama: user.displayName ?? email.split('@').first,
-        email: user.email ?? email.trim(),
+        nama: user.displayName ??
+            (isPhoneAlias ? 'Pelanggan' : rawAuthEmail.split('@').first),
+        email: isPhoneAlias ? '' : rawAuthEmail,
+        whatsapp: fallbackPhone,
         role: UserRole.customer,
         photoUrl: AppUser.pickRandomPhotoUrl(),
         createdAt: DateTime.now(),
@@ -86,11 +143,23 @@ class AuthService {
 
   Future<AppUser> registerCustomer({
     required String nama,
-    required String email,
+    required String whatsapp,
+    String email = '',
     required String password,
   }) async {
+    final cleanPhone = normalizePhone(whatsapp);
+    final cleanEmail = email.trim();
+    final authEmail = cleanEmail.isNotEmpty
+        ? cleanEmail
+        : phoneToAuthAlias(cleanPhone);
+    if (authEmail.isEmpty || !authEmail.contains('@')) {
+      throw FirebaseAuthException(
+        code: 'invalid-phone-number',
+        message: 'Nomor telpon tidak valid.',
+      );
+    }
     final cred = await _auth.createUserWithEmailAndPassword(
-      email: email.trim(),
+      email: authEmail,
       password: password,
     );
     final user = cred.user!;
@@ -98,7 +167,8 @@ class AuthService {
     final profile = AppUser(
       uid: user.uid,
       nama: nama.trim(),
-      email: email.trim(),
+      email: cleanEmail,
+      whatsapp: cleanPhone.isNotEmpty ? cleanPhone : whatsapp.trim(),
       role: UserRole.customer,
       photoUrl: AppUser.pickRandomPhotoUrl(),
       isActive: true,
@@ -202,6 +272,32 @@ class AuthService {
 
   static String normalizeEmail(String raw) => raw.trim().toLowerCase();
 
+  /// Generates common formatted variants of a phone number for indexed
+  /// Firestore `whereIn` lookups (`08...`, `62...`, `+62...`, and raw trimmed).
+  static List<String> buildPhoneLookupVariants(String raw) {
+    final trimmed = raw.trim();
+    final norm = normalizePhone(trimmed);
+    if (norm.isEmpty) return const [];
+    final variants = <String>{
+      if (trimmed.isNotEmpty) trimmed,
+      norm,
+      if (norm.startsWith('0') && norm.length > 1) ...[
+        '62${norm.substring(1)}',
+        '+62${norm.substring(1)}',
+      ],
+    };
+    return variants.toList();
+  }
+
+  /// Generates email case variants for indexed Firestore `whereIn` lookups.
+  static List<String> buildEmailLookupVariants(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return const [];
+    final lower = trimmed.toLowerCase();
+    if (trimmed == lower) return [trimmed];
+    return [trimmed, lower];
+  }
+
   /// Returns an Indonesian validation error when [whatsapp] or [email] matches
   /// another non-guest user in [existingUsers], or `null` if unique.
   /// Duplicate display names (`nama`) are explicitly allowed.
@@ -232,14 +328,33 @@ class AuthService {
     required String email,
     String? excludeUid,
   }) async {
-    final normWa = normalizePhone(whatsapp);
-    final normEmail = normalizeEmail(email);
-    if (normWa.isEmpty && normEmail.isEmpty) return;
-    final snap = await _usersRef.get();
-    final existing =
-        snap.docs.map((d) => AppUser.fromMap(d.data(), id: d.id));
+    final phoneVariants = buildPhoneLookupVariants(whatsapp);
+    final emailVariants = buildEmailLookupVariants(email);
+    if (phoneVariants.isEmpty && emailVariants.isEmpty) return;
+
+    // Use targeted indexed equality queries in parallel instead of scanning the
+    // entire `users` collection on every add/edit.
+    final snaps = await Future.wait([
+      if (phoneVariants.isNotEmpty)
+        _usersRef.where('whatsapp', whereIn: phoneVariants).limit(5).get()
+      else
+        Future<QuerySnapshot<Map<String, dynamic>>?>.value(null),
+      if (emailVariants.isNotEmpty)
+        _usersRef.where('email', whereIn: emailVariants).limit(5).get()
+      else
+        Future<QuerySnapshot<Map<String, dynamic>>?>.value(null),
+    ]);
+
+    final candidatesByUid = <String, AppUser>{};
+    for (final snap in snaps) {
+      if (snap == null) continue;
+      for (final d in snap.docs) {
+        candidatesByUid[d.id] = AppUser.fromMap(d.data(), id: d.id);
+      }
+    }
+
     final err = validateCustomerContactUniqueness(
-      existingUsers: existing,
+      existingUsers: candidatesByUid.values,
       whatsapp: whatsapp,
       email: email,
       excludeUid: excludeUid,
@@ -255,14 +370,17 @@ class AuthService {
     String email = '',
     String customerSegment = 'Individu',
   }) async {
-    await _ensureUniqueContact(whatsapp: whatsapp, email: email);
+    final normWa = normalizePhone(whatsapp);
+    final cleanWa = normWa.isNotEmpty ? normWa : whatsapp.trim();
+    final cleanEmail = normalizeEmail(email);
+    await _ensureUniqueContact(whatsapp: cleanWa, email: cleanEmail);
     final docRef = _usersRef.doc();
     final profile = AppUser(
       uid: docRef.id,
       nama: nama.trim(),
-      email: email.trim(),
+      email: cleanEmail,
       role: UserRole.customer,
-      whatsapp: whatsapp.trim(),
+      whatsapp: cleanWa,
       customerSegment: customerSegment,
       photoUrl: AppUser.pickRandomPhotoUrl(),
       isActive: true,
@@ -287,19 +405,46 @@ class AuthService {
     String? email,
     String customerSegment = 'Individu',
   }) async {
+    final normWa = normalizePhone(whatsapp);
+    final cleanWa = normWa.isNotEmpty ? normWa : whatsapp.trim();
+    final cleanEmail = email != null ? normalizeEmail(email) : null;
     await _ensureUniqueContact(
-      whatsapp: whatsapp,
-      email: email ?? '',
+      whatsapp: cleanWa,
+      email: cleanEmail ?? '',
       excludeUid: uid,
     );
     final updates = <String, dynamic>{
       'nama': nama.trim(),
-      'whatsapp': whatsapp.trim(),
+      'whatsapp': cleanWa,
       'customer_segment': customerSegment,
     };
+    if (cleanEmail != null) {
+      updates['email'] = cleanEmail;
+    }
+    await _usersRef.doc(uid).update(updates);
+  }
+
+  /// Allows an authenticated customer to add/update their own profile contact
+  /// info (such as email after phone registration) within `firestore.rules`.
+  Future<void> updateOwnCustomerProfile({
+    required String uid,
+    String? nama,
+    String? email,
+    String? whatsapp,
+  }) async {
+    final updates = <String, dynamic>{};
+    if (nama != null && nama.trim().isNotEmpty) {
+      updates['nama'] = nama.trim();
+      await _auth.currentUser?.updateDisplayName(nama.trim());
+    }
     if (email != null) {
       updates['email'] = email.trim();
     }
+    if (whatsapp != null) {
+      final norm = normalizePhone(whatsapp);
+      updates['whatsapp'] = norm.isNotEmpty ? norm : whatsapp.trim();
+    }
+    if (updates.isEmpty) return;
     await _usersRef.doc(uid).update(updates);
   }
 

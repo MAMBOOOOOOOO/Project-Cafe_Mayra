@@ -45,11 +45,22 @@ class _StaffAuthGate extends StatefulWidget {
 
 class _StaffAuthGateState extends State<_StaffAuthGate> {
   final _authService = AuthService();
+  late final Stream<User?> _authStream = _authService.authStateChanges();
+  String? _profileUid;
+  Stream<AppUser?>? _profileStream;
+
+  Stream<AppUser?> _profileStreamFor(String uid) {
+    if (_profileUid != uid || _profileStream == null) {
+      _profileUid = uid;
+      _profileStream = _authService.watchUserProfile(uid);
+    }
+    return _profileStream!;
+  }
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<User?>(
-      stream: _authService.authStateChanges(),
+      stream: _authStream,
       builder: (context, authSnap) {
         if (authSnap.connectionState == ConnectionState.waiting) {
           return const Scaffold(
@@ -58,11 +69,13 @@ class _StaffAuthGateState extends State<_StaffAuthGate> {
         }
         final fbUser = authSnap.data;
         if (fbUser == null) {
+          _profileUid = null;
+          _profileStream = null;
           return StaffAuthScreen(authService: _authService);
         }
 
         return StreamBuilder<AppUser?>(
-          stream: _authService.watchUserProfile(fbUser.uid),
+          stream: _profileStreamFor(fbUser.uid),
           builder: (context, profileSnap) {
             if (profileSnap.connectionState == ConnectionState.waiting) {
               return const Scaffold(

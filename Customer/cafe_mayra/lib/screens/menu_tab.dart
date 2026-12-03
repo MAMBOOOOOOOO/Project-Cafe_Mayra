@@ -1,9 +1,27 @@
+import 'dart:math' as math;
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import '../state/cart_controller.dart';
 import '../theme/customer_theme.dart';
-import '../widgets/promo_carousel.dart';
-import 'checkout_sheet.dart';
+import '../widgets/branch_picker_bar.dart';
+import '../widgets/menu_catalog_widgets.dart';
+
+class _MenuSectionData {
+  const _MenuSectionData({
+    required this.id,
+    required this.title,
+    required this.icon,
+    required this.color,
+    required this.items,
+  });
+
+  final String id;
+  final String title;
+  final IconData icon;
+  final Color color;
+  final List<MenuItemModel> items;
+}
 
 class MenuTab extends StatefulWidget {
   const MenuTab({
@@ -13,934 +31,746 @@ class MenuTab extends StatefulWidget {
     required this.menus,
     this.isLoading = false,
     required this.orderRepo,
-    required this.promos,
     required this.settings,
     required this.onOrderPlaced,
+    this.authService,
+    this.selectedCategory,
+    this.onCategoryChanged,
+    this.selectedBranchId,
+    this.onSelectBranch,
+    this.activeOrderCount = 0,
+    this.onOpenOrders,
   });
 
-  final AppUser user;
+  final AppUser? user;
   final CartController cart;
   final List<MenuItemModel> menus;
   final bool isLoading;
   final OrderRepository orderRepo;
-  final List<PromoModel> promos;
   final CafeSettings settings;
   final VoidCallback onOrderPlaced;
+  final AuthService? authService;
+  final String? selectedCategory;
+  final ValueChanged<String>? onCategoryChanged;
+  final String? selectedBranchId;
+  final ValueChanged<String>? onSelectBranch;
+  final int activeOrderCount;
+  final VoidCallback? onOpenOrders;
 
   @override
   State<MenuTab> createState() => _MenuTabState();
 }
 
 class _MenuTabState extends State<MenuTab> {
-  String _search = '';
-  String _selectedCategory = 'Semua';
+  static const int _batchSize = 12;
+  static const double _pinnedHeaderHeight = 103;
+  static const double _sectionHeaderHeight = 48;
+  static const double _tileMainExtent = 220;
+  static const double _gridSpacing = 12;
+
+  late String _selectedCategory;
+  late final ValueNotifier<String> _activeCategoryNotifier;
+  String? _localBranchId;
+  int _visibleCount = _batchSize;
+  int _totalSectionSlots = 0;
+  bool _isProgrammaticScroll = false;
+  int _scrollAnimToken = 0;
+  List<String> _sectionOrder = const [];
+  final Map<String, int> _sectionStartSlot = {};
+  final Map<String, int> _sectionItemCount = {};
+  final Map<String, double> _sectionAnchorOffset = {};
+  final List<({String id, double start, double end})> _sectionRanges = [];
+  final GlobalKey _titleKey = GlobalKey();
+  final GlobalKey _scrollViewKey = GlobalKey();
+  final GlobalKey _chipRowKey = GlobalKey();
+  final Map<String, GlobalKey> _sectionKeys = {};
+  final Map<String, GlobalKey> _chipKeys = {};
   final ScrollController _menuScrollCtrl = SmoothScrollController();
+  final ScrollController _chipScrollCtrl = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.selectedCategory ?? '';
+    _selectedCategory = (initial == 'Semua') ? '' : initial;
+    _activeCategoryNotifier = ValueNotifier<String>(_selectedCategory);
+    _menuScrollCtrl.addListener(_onScroll);
+    if (_selectedCategory.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToCategory(_selectedCategory);
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant MenuTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedCategory != null &&
+        widget.selectedCategory != oldWidget.selectedCategory) {
+      final requested = widget.selectedCategory!;
+      final nextCat = (requested == 'Semua' && _sectionOrder.isNotEmpty)
+          ? _sectionOrder.first
+          : requested;
+      if (nextCat != _selectedCategory && nextCat.isNotEmpty) {
+        _selectedCategory = nextCat;
+        _activeCategoryNotifier.value = nextCat;
+        _ensureCategoryLoaded(nextCat);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scrollToCategory(nextCat);
+        });
+      }
+    } else if (oldWidget.menus.isEmpty &&
+        widget.menus.isNotEmpty &&
+        _selectedCategory.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToCategory(_selectedCategory);
+      });
+    }
+  }
 
   @override
   void dispose() {
+    _menuScrollCtrl.removeListener(_onScroll);
     _menuScrollCtrl.dispose();
+    _chipScrollCtrl.dispose();
+    _activeCategoryNotifier.dispose();
     super.dispose();
+  }
+
+  GlobalKey _sectionKeyFor(String id) =>
+      _sectionKeys.putIfAbsent(id, GlobalKey.new);
+
+  GlobalKey _chipKeyFor(String id) =>
+      _chipKeys.putIfAbsent(id, GlobalKey.new);
+
+  void _ensureCategoryLoaded(String category) {
+    if (category == 'Semua') return;
+    final start = _sectionStartSlot[category];
+    final count = _sectionItemCount[category];
+    if (start == null || count == null) return;
+    final int minNeeded = start + math.min<int>(count, _batchSize);
+    if (_visibleCount < minNeeded) {
+      _visibleCount = minNeeded;
+    }
+  }
+
+  void _ensureChipVisible(String category) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_chipScrollCtrl.hasClients) return;
+      final chipBox =
+          _chipKeys[category]?.currentContext?.findRenderObject() as RenderBox?;
+      final rowBox =
+          _chipRowKey.currentContext?.findRenderObject() as RenderBox?;
+      if (chipBox == null ||
+          !chipBox.attached ||
+          !chipBox.hasSize ||
+          rowBox == null ||
+          !rowBox.attached ||
+          !rowBox.hasSize) {
+        return;
+      }
+      final dx = chipBox.localToGlobal(Offset.zero, ancestor: rowBox).dx;
+      final viewportW = _chipScrollCtrl.position.viewportDimension;
+      final target = (dx + chipBox.size.width / 2 - viewportW / 2).clamp(
+        _chipScrollCtrl.position.minScrollExtent,
+        _chipScrollCtrl.position.maxScrollExtent,
+      );
+      if ((target - _chipScrollCtrl.offset).abs() < 2) return;
+      _chipScrollCtrl.animateTo(
+        target,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  void _onScroll() {
+    if (!_menuScrollCtrl.hasClients) return;
+    if (_menuScrollCtrl.position.extentAfter < 320 &&
+        _visibleCount < _totalSectionSlots) {
+      setState(() {
+        _visibleCount += _batchSize;
+      });
+    }
+    if (_isProgrammaticScroll || _sectionOrder.isEmpty) return;
+    _syncCategoryWithScroll();
+  }
+
+  void _syncCategoryWithScroll() {
+    if (!_menuScrollCtrl.hasClients || _sectionRanges.isEmpty) return;
+    if (_menuScrollCtrl.offset <= 8) {
+      final firstCat = _sectionRanges.first.id;
+      if (_selectedCategory != firstCat) {
+        _selectedCategory = firstCat;
+        _activeCategoryNotifier.value = firstCat;
+        widget.onCategoryChanged?.call(firstCat);
+        _ensureChipVisible(firstCat);
+      }
+      return;
+    }
+
+    final scrollBox =
+        _scrollViewKey.currentContext?.findRenderObject() as RenderBox?;
+    final readingY = _menuScrollCtrl.offset + _pinnedHeaderHeight + 40;
+    String? activeByRange;
+    for (final range in _sectionRanges) {
+      if (readingY >= range.start && readingY <= range.end) {
+        activeByRange = range.id;
+        break;
+      }
+      if (range.start <= readingY) {
+        activeByRange = range.id;
+      }
+    }
+
+    var resolved = activeByRange ?? _sectionRanges.first.id;
+    final pos = _menuScrollCtrl.position;
+    if (pos.maxScrollExtent > 120 &&
+        pos.extentAfter <= 2 &&
+        scrollBox != null &&
+        scrollBox.hasSize) {
+      final lastId = _sectionRanges.last.id;
+      final lastDy = _sectionRanges.last.start - _menuScrollCtrl.offset;
+      if (lastDy <= scrollBox.size.height * 0.65) {
+        resolved = lastId;
+      }
+    }
+
+    if (resolved != _selectedCategory) {
+      _selectedCategory = resolved;
+      _activeCategoryNotifier.value = resolved;
+      widget.onCategoryChanged?.call(resolved);
+      _ensureChipVisible(resolved);
+    }
+  }
+
+  Future<void> _scrollToCategory(String category) async {
+    final targetCat = (category == 'Semua' && _sectionOrder.isNotEmpty)
+        ? _sectionOrder.first
+        : category;
+    if (targetCat.isEmpty) return;
+
+    final prevCount = _visibleCount;
+    _selectedCategory = targetCat;
+    _activeCategoryNotifier.value = targetCat;
+    _ensureCategoryLoaded(targetCat);
+    if (_visibleCount != prevCount) {
+      setState(() {});
+    }
+    widget.onCategoryChanged?.call(targetCat);
+    _ensureChipVisible(targetCat);
+
+    if (_sectionOrder.isNotEmpty && targetCat == _sectionOrder.first) {
+      if (_menuScrollCtrl.hasClients) {
+        final token = ++_scrollAnimToken;
+        _isProgrammaticScroll = true;
+        try {
+          await _menuScrollCtrl.animateTo(
+            0,
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic,
+          );
+        } finally {
+          if (_scrollAnimToken == token) {
+            _isProgrammaticScroll = false;
+          }
+        }
+      }
+      return;
+    }
+
+    if (_visibleCount != prevCount ||
+        !_sectionAnchorOffset.containsKey(targetCat)) {
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (!mounted || !_menuScrollCtrl.hasClients) return;
+
+    final estimatedTarget = _sectionAnchorOffset[targetCat];
+    if (estimatedTarget == null) return;
+
+    final token = ++_scrollAnimToken;
+    _isProgrammaticScroll = true;
+    try {
+      final clampedFirst = estimatedTarget.clamp(
+        0.0,
+        _menuScrollCtrl.position.maxScrollExtent,
+      );
+      await _menuScrollCtrl.animateTo(
+        clampedFirst,
+        duration: const Duration(milliseconds: 360),
+        curve: Curves.easeOutCubic,
+      );
+      if (!mounted || !_menuScrollCtrl.hasClients || _scrollAnimToken != token) {
+        return;
+      }
+
+      // Refine alignment after off-screen slivers have been laid out.
+      final targetCtx = _sectionKeys[targetCat]?.currentContext;
+      if (targetCtx != null && targetCtx.mounted) {
+        final renderObj = targetCtx.findRenderObject();
+        if (renderObj != null && renderObj.attached) {
+          final viewport = RenderAbstractViewport.of(renderObj);
+          final revealed = viewport.getOffsetToReveal(renderObj, 0.0);
+          final pos = _menuScrollCtrl.position;
+          final exact = (revealed.offset - 4)
+              .clamp(pos.minScrollExtent, pos.maxScrollExtent);
+          if ((exact - _menuScrollCtrl.offset).abs() > 4) {
+            await _menuScrollCtrl.animateTo(
+              exact,
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+            );
+          }
+        }
+      }
+    } finally {
+      if (_scrollAnimToken == token) {
+        _isProgrammaticScroll = false;
+      }
+    }
+  }
+
+  void _selectBranch(String branchId) {
+    setState(() => _localBranchId = branchId);
+    widget.onSelectBranch?.call(branchId);
+  }
+
+  List<_MenuSectionData> _buildSections(
+    List<MenuItemModel> allMenus,
+    List<String> customCategories,
+  ) {
+    final sections = <_MenuSectionData>[];
+    final discounted = <MenuItemModel>[];
+    final byCategoryLower = <String, List<MenuItemModel>>{};
+    for (final m in allMenus) {
+      if (m.hasDiscount) discounted.add(m);
+      final seenForItem = <String>{};
+      for (final cat in m.resolvedCategories) {
+        final key = cat.trim().toLowerCase();
+        if (key.isEmpty || !seenForItem.add(key)) continue;
+        (byCategoryLower[key] ??= []).add(m);
+      }
+    }
+    if (discounted.isNotEmpty) {
+      sections.add(
+        _MenuSectionData(
+          id: 'Diskon',
+          title: 'Promo Diskon',
+          icon: Icons.local_offer_rounded,
+          color: CustomerColors.danger,
+          items: discounted,
+        ),
+      );
+    }
+    for (final cat in customCategories) {
+      final items = byCategoryLower[cat.trim().toLowerCase()];
+      if (items == null || items.isEmpty) continue;
+      sections.add(
+        _MenuSectionData(
+          id: cat,
+          title: cat,
+          icon: widget.settings.iconForCategory(cat),
+          color: widget.settings.colorForCategory(cat),
+          items: items,
+        ),
+      );
+    }
+    return sections;
   }
 
   @override
   Widget build(BuildContext context) {
-    final allMenus = widget.menus;
-    final customCategories = widget.settings.resolveCatalogCategories(
-      allMenus.map((m) => m.kategori),
+    final activeBranch = resolveActiveCafeBranch(
+      widget.settings,
+      widget.selectedBranchId ?? _localBranchId,
     );
-    final discountCount = allMenus.where((m) => m.hasDiscount).length;
-    final categories = <String>[
-      'Semua',
-      if (discountCount > 0) 'Diskon',
-      ...customCategories,
-    ];
-    final activeCategory = categories.contains(_selectedCategory)
-        ? _selectedCategory
-        : 'Semua';
+    final allMenus = widget.menus
+        .where((m) => m.isAvailableInBranch(activeBranch.branchId))
+        .toList();
+    final customCategories = widget.settings.resolveCatalogCategories(
+      allMenus.expand((m) => m.resolvedCategories),
+    );
+    final sections = _buildSections(allMenus, customCategories);
 
-    final filtered = allMenus.where((m) {
-      final matchCat = switch (activeCategory) {
-        'Semua' => true,
-        'Diskon' => m.hasDiscount,
-        _ => m.kategori == activeCategory,
-      };
-      final q = _search.trim().toLowerCase();
-      final matchSearch = q.isEmpty ||
-          m.nama.toLowerCase().contains(q) ||
-          m.deskripsi.toLowerCase().contains(q);
-      return matchCat && matchSearch;
-    }).toList();
+    _sectionOrder = sections.map((s) => s.id).toList();
+    _sectionStartSlot.clear();
+    _sectionItemCount.clear();
+    var cursor = 0;
+    for (final section in sections) {
+      _sectionStartSlot[section.id] = cursor;
+      _sectionItemCount[section.id] = section.items.length;
+      cursor += section.items.length;
+    }
+    _totalSectionSlots = cursor;
+
+    final categories = _sectionOrder;
+    final activeCategory = categories.isEmpty
+        ? ''
+        : (categories.contains(_selectedCategory)
+            ? _selectedCategory
+            : categories.first);
+    if (_activeCategoryNotifier.value != activeCategory) {
+      _activeCategoryNotifier.value = activeCategory;
+    }
+
+    var remainingBudget = _visibleCount.clamp(0, _totalSectionSlots);
+    var displayedCount = 0;
+    final visibleSections = <({_MenuSectionData section, List<MenuItemModel> items})>[];
+    for (final section in sections) {
+      if (remainingBudget <= 0) break;
+      final takeCount = math.min(section.items.length, remainingBudget);
+      visibleSections.add((
+        section: section,
+        items: section.items.take(takeCount).toList(),
+      ));
+      remainingBudget -= takeCount;
+      displayedCount += takeCount;
+    }
+    final hasMore = displayedCount < _totalSectionSlots;
 
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1200),
         child: Stack(
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                  child: Row(
-                    children: [
-                      const CircleAvatar(
-                        backgroundColor: CustomerColors.espresso,
-                        child: Icon(Icons.local_cafe, color: Colors.white),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              widget.settings.namaKafe,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                color: CustomerColors.espresso,
-                              ),
-                            ),
-                            Text(
-                              'Halo, ${widget.user.nama}',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                color: CustomerColors.mutedText,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-                  child: LayoutBuilder(
-                    builder: (context, c) => PromoCarousel(
-                      promos: widget.promos,
-                      settings: widget.settings,
-                      height: c.maxWidth >= 720 ? 190 : 158,
-                      onTapPromo: (promo) {
-                        if (widget.cart.isEmpty) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Promo ${promo.kode}: ${promo.benefitSummary}. Tambahkan menu lalu pilih di Checkout!',
-                              ),
-                            ),
-                          );
-                        } else {
-                          _openCheckoutSheet(allMenus);
-                        }
-                      },
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: TextField(
-                    onChanged: (v) => setState(() => _search = v),
-                    decoration: const InputDecoration(
-                      hintText: 'Cari menu kopi, matcha, pastry...',
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  height: 40,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    scrollDirection: Axis.horizontal,
-                    itemCount: categories.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (context, idx) {
-                      final cat = categories[idx];
-                      final selected = cat == activeCategory;
-                      if (cat == 'Diskon') {
-                        return CatalogCategoryChip(
-                          label: 'Diskon',
-                          icon: Icons.local_offer_rounded,
-                          accentColor: CustomerColors.danger,
-                          badgeCount: discountCount,
-                          selected: selected,
-                          onTap: () => setState(() => _selectedCategory = cat),
-                        );
-                      }
-                      if (cat == 'Semua') {
-                        return CatalogCategoryChip(
-                          label: 'Semua',
-                          accentColor: CustomerColors.caramel,
-                          selected: selected,
-                          onTap: () => setState(() => _selectedCategory = cat),
-                        );
-                      }
-                      return CatalogCategoryChip(
-                        label: cat,
-                        icon: widget.settings.iconForCategory(cat),
-                        accentColor: widget.settings.colorForCategory(cat),
-                        selected: selected,
-                        onTap: () => setState(() => _selectedCategory = cat),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Expanded(
-                  child: widget.isLoading && allMenus.isEmpty
-                      ? const Center(child: CircularProgressIndicator())
-                      : filtered.isEmpty
-                          ? const Center(
-                              child: Text(
-                                'Belum ada menu tersedia saat ini.',
-                                style:
-                                    TextStyle(color: CustomerColors.mutedText),
-                              ),
-                            )
-                          : LayoutBuilder(
-                              builder: (context, menuC) {
-                                final w = menuC.maxWidth;
-                                if (w >= 640) {
-                                  final cols = w >= 1024 ? 3 : 2;
-                                  return GridView.builder(
-                                    controller: _menuScrollCtrl,
-                                    padding: const EdgeInsets.fromLTRB(
-                                        16, 4, 16, 96),
-                                    gridDelegate:
-                                        SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: cols,
-                                      mainAxisSpacing: 10,
-                                      crossAxisSpacing: 12,
-                                      mainAxisExtent: 148,
-                                    ),
-                                    itemCount: filtered.length,
-                                    itemBuilder: (context, idx) {
-                                      final menu = filtered[idx];
-                                      return _MenuCard(
-                                        menu: menu,
-                                        settings: widget.settings,
-                                        onTap: menu.isAvailable
-                                            ? () => _openCustomizeSheet(menu)
-                                            : null,
-                                      );
-                                    },
-                                  );
-                                }
-                                return ListView.separated(
-                                  controller: _menuScrollCtrl,
-                                  padding: const EdgeInsets.fromLTRB(
-                                      16, 4, 16, 96),
-                                  itemCount: filtered.length,
-                                  separatorBuilder: (_, _) =>
-                                      const SizedBox(height: 10),
-                                  itemBuilder: (context, idx) {
-                                    final menu = filtered[idx];
-                                    return _MenuCard(
-                                      menu: menu,
-                                      settings: widget.settings,
-                                      onTap: menu.isAvailable
-                                          ? () => _openCustomizeSheet(menu)
-                                          : null,
-                                    );
-                                  },
-                                );
-                              },
-                            ),
-                ),
-              ],
-            ),
-            ListenableBuilder(
-              listenable: widget.cart,
-              builder: (context, _) {
-                if (widget.cart.isEmpty) return const SizedBox.shrink();
-                return Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 12,
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 460),
-                      child: Material(
-                        elevation: 6,
-                        borderRadius: BorderRadius.circular(18),
-                        color: CustomerColors.espresso,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(18),
-                          onTap: () => _openCheckoutSheet(allMenus),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 18,
-                              vertical: 14,
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: CustomerColors.caramel,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Text(
-                                    '${widget.cart.totalCount} item',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Text(
-                                    CurrencyFormatter.formatIdr(
-                                        widget.cart.subtotal),
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                const Text(
-                                  'Checkout',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                const Icon(
-                                  Icons.arrow_forward_rounded,
-                                  color: Colors.white,
-                                  size: 18,
-                                ),
-                              ],
-                            ),
+            LayoutBuilder(
+              builder: (context, menuC) {
+                final w = menuC.maxWidth;
+                final cols = w >= 1024
+                    ? 4
+                    : w >= 640
+                        ? 3
+                        : 2;
+
+                final titleBox =
+                    _titleKey.currentContext?.findRenderObject() as RenderBox?;
+                final titleHeight =
+                    (titleBox != null && titleBox.attached && titleBox.hasSize)
+                        ? titleBox.size.height
+                        : 48.0;
+                _sectionAnchorOffset.clear();
+                _sectionRanges.clear();
+                var yCursor = titleHeight + _pinnedHeaderHeight;
+                for (var i = 0; i < visibleSections.length; i++) {
+                  final entry = visibleSections[i];
+                  final rows = (entry.items.length / cols).ceil();
+                  final bottomPad =
+                      (!hasMore && i == visibleSections.length - 1) ? 96.0 : 6.0;
+                  final gridHeight = rows * _tileMainExtent +
+                      math.max(0, rows - 1) * _gridSpacing +
+                      bottomPad;
+                  final sectionEnd = yCursor + _sectionHeaderHeight + gridHeight;
+                  _sectionAnchorOffset[entry.section.id] =
+                      math.max(0.0, yCursor - _pinnedHeaderHeight);
+                  _sectionRanges.add((
+                    id: entry.section.id,
+                    start: yCursor,
+                    end: sectionEnd,
+                  ));
+                  yCursor = sectionEnd;
+                }
+
+                return CustomScrollView(
+                  key: _scrollViewKey,
+                  controller: _menuScrollCtrl,
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        key: _titleKey,
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                        child: const Text(
+                          'Menu Kafe',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: CustomerColors.espresso,
                           ),
                         ),
                       ),
                     ),
-                  ),
+                    SliverPersistentHeader(
+                      pinned: true,
+                      delegate: PinnedBranchHeaderDelegate(
+                        height: _pinnedHeaderHeight,
+                        child: ColoredBox(
+                          color: CustomerColors.cream,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                height: 58,
+                                child: PinnedBranchSelectorBar(
+                                  branch: activeBranch,
+                                  user: widget.user,
+                                  activeOrderCount: widget.activeOrderCount,
+                                  onTapOrders: widget.onOpenOrders,
+                                  onTapBranch: () => showBranchPickerSheet(
+                                    context: context,
+                                    settings: widget.settings,
+                                    selectedBranchId:
+                                        widget.selectedBranchId ?? _localBranchId,
+                                    onSelectBranch: _selectBranch,
+                                    primaryActionLabel: 'Selesai',
+                                  ),
+                                ),
+                              ),
+                              if (categories.isNotEmpty)
+                                SizedBox(
+                                  height: 44,
+                                  child: SingleChildScrollView(
+                                    controller: _chipScrollCtrl,
+                                    scrollDirection: Axis.horizontal,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                    ),
+                                    child: ValueListenableBuilder<String>(
+                                      valueListenable: _activeCategoryNotifier,
+                                      builder: (_, liveActiveCategory, _) {
+                                        final currentActive =
+                                            categories.contains(
+                                                    liveActiveCategory)
+                                                ? liveActiveCategory
+                                                : activeCategory;
+                                        return Row(
+                                          key: _chipRowKey,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            for (var idx = 0;
+                                                idx < categories.length;
+                                                idx++) ...[
+                                              if (idx > 0)
+                                                const SizedBox(width: 22),
+                                              KeyedSubtree(
+                                                key: _chipKeyFor(
+                                                  categories[idx],
+                                                ),
+                                                child: _CategoryUnderlineTab(
+                                                  label:
+                                                      categories[idx] == 'Diskon'
+                                                          ? 'Promo Diskon'
+                                                          : categories[idx],
+                                                  selected: categories[idx] ==
+                                                      currentActive,
+                                                  onTap: () =>
+                                                      _scrollToCategory(
+                                                    categories[idx],
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              const Divider(height: 1),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (widget.isLoading && allMenus.isEmpty)
+                      const SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else if (sections.isEmpty)
+                      const SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(
+                          child: Text(
+                            'Belum ada menu tersedia saat ini.',
+                            style: TextStyle(color: CustomerColors.mutedText),
+                          ),
+                        ),
+                      )
+                    else ...[
+                      for (var sIdx = 0;
+                          sIdx < visibleSections.length;
+                          sIdx++) ...[
+                        SliverToBoxAdapter(
+                          child: SizedBox(
+                            height: _sectionHeaderHeight,
+                            child: Padding(
+                              key: _sectionKeyFor(
+                                visibleSections[sIdx].section.id,
+                              ),
+                              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      color: visibleSections[sIdx]
+                                          .section
+                                          .color
+                                          .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Icon(
+                                      visibleSections[sIdx].section.icon,
+                                      size: 16,
+                                      color:
+                                          visibleSections[sIdx].section.color,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      visibleSections[sIdx].section.title,
+                                      style: const TextStyle(
+                                        fontSize: 16.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: CustomerColors.espresso,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${visibleSections[sIdx].section.items.length} menu',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: CustomerColors.mutedText,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            16,
+                            0,
+                            16,
+                            (!hasMore && sIdx == visibleSections.length - 1)
+                                ? 96
+                                : 6,
+                          ),
+                          sliver: SliverGrid(
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: cols,
+                              mainAxisSpacing: _gridSpacing,
+                              crossAxisSpacing: _gridSpacing,
+                              mainAxisExtent: _tileMainExtent,
+                            ),
+                            delegate: SliverChildBuilderDelegate(
+                              (context, idx) {
+                                final menu = visibleSections[sIdx].items[idx];
+                                return MenuShowcaseTile(
+                                  menu: menu,
+                                  settings: widget.settings,
+                                  width: null,
+                                  onTap: menu.isAvailable
+                                      ? () => showCustomizeMenuSheet(
+                                            context: context,
+                                            menu: menu,
+                                            settings: widget.settings,
+                                            cart: widget.cart,
+                                          )
+                                      : null,
+                                );
+                              },
+                              childCount: visibleSections[sIdx].items.length,
+                              addAutomaticKeepAlives: false,
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (hasMore)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                            child: Center(
+                              child: OutlinedButton.icon(
+                                onPressed: () => setState(
+                                  () => _visibleCount += _batchSize,
+                                ),
+                                icon: const Icon(Icons.expand_more_rounded),
+                                label: Text(
+                                  'Muat lebih banyak ($displayedCount/$_totalSectionSlots)',
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ],
                 );
               },
+            ),
+            FloatingCartBar(
+              cart: widget.cart,
+              onCheckout: () => openCustomerCheckoutFlow(
+                context: context,
+                user: widget.user,
+                authService: widget.authService,
+                cart: widget.cart,
+                orderRepo: widget.orderRepo,
+                settings: widget.settings,
+                catalog: allMenus,
+                selectedBranchId: activeBranch.branchId,
+                onOrderPlaced: widget.onOrderPlaced,
+              ),
             ),
           ],
         ),
       ),
     );
   }
-
-  Future<void> _openCustomizeSheet(MenuItemModel menu) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: CustomerColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => _CustomizeItemSheet(
-        menu: menu,
-        useDrinkOptions:
-            widget.settings.categoryUsesDrinkOptions(menu.kategori),
-        onAdd: (orderItem) {
-          widget.cart.addItem(orderItem);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('${orderItem.namaMenu} ditambahkan ke keranjang'),
-              duration: const Duration(seconds: 1),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _openCheckoutSheet(List<MenuItemModel> catalog) async {
-    final placed = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: CustomerColors.cream,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => CheckoutSheet(
-        user: widget.user,
-        cart: widget.cart,
-        orderRepo: widget.orderRepo,
-        promos: widget.promos,
-        settings: widget.settings,
-        menuCatalog: catalog,
-      ),
-    );
-    if (placed == true) {
-      widget.onOrderPlaced();
-    }
-  }
 }
 
-class _MenuCard extends StatelessWidget {
-  const _MenuCard({
-    required this.menu,
-    required this.settings,
-    this.onTap,
+class _CategoryUnderlineTab extends StatelessWidget {
+  const _CategoryUnderlineTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
   });
 
-  final MenuItemModel menu;
-  final CafeSettings settings;
-  final VoidCallback? onTap;
-
-  Color _labelColor(String label) {
-    final lower = label.toLowerCase();
-    if (lower.contains('baru')) return CustomerColors.sage;
-    if (lower.contains('best')) return const Color(0xFFC87D20);
-    if (lower.contains('barista')) return CustomerColors.espresso;
-    return CustomerColors.caramel;
-  }
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final available = menu.isAvailable;
-    return Card(
-      color: available ? null : CustomerColors.softLatte,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: IntrinsicWidth(
         child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  width: 76,
-                  height: 76,
-                  color: available
-                      ? CustomerColors.softLatte
-                      : Colors.grey.shade200,
-                  child: menu.gambarUrl.isNotEmpty
-                      ? Image.network(
-                          menu.gambarUrl,
-                          fit: BoxFit.cover,
-                          cacheWidth: 200,
-                          filterQuality: FilterQuality.low,
-                          gaplessPlayback: true,
-                          errorBuilder: (_, _, _) => Icon(
-                            settings.iconForCategory(menu.kategori),
-                            color: available
-                                ? settings.colorForCategory(menu.kategori)
-                                : CustomerColors.mutedText,
-                            size: 32,
-                          ),
-                        )
-                      : Icon(
-                          settings.iconForCategory(menu.kategori),
-                          color: available
-                              ? settings.colorForCategory(menu.kategori)
-                              : CustomerColors.mutedText,
-                          size: 32,
-                        ),
+              const SizedBox(height: 3),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                  color: selected
+                      ? CustomerColors.caramel
+                      : CustomerColors.espresso,
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (menu.labelVisual.isNotEmpty) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _labelColor(menu.labelVisual)
-                              .withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          menu.labelVisual,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: _labelColor(menu.labelVisual),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                    ],
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            menu.nama,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: available
-                                  ? CustomerColors.espresso
-                                  : CustomerColors.mutedText,
-                            ),
-                          ),
-                        ),
-                        if (!available)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color:
-                                  CustomerColors.danger.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Text(
-                              'Habis',
-                              style: TextStyle(
-                                color: CustomerColors.danger,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          )
-                        else if (menu.hasDiscount)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color:
-                                  CustomerColors.danger.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              menu.discountBadgeLabel,
-                              style: const TextStyle(
-                                color: CustomerColors.danger,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    if (menu.deskripsi.isNotEmpty)
-                      Text(
-                        menu.deskripsi,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: CustomerColors.mutedText,
-                        ),
-                      ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        if (menu.hasDiscount)
-                          Expanded(
-                            child: Wrap(
-                              spacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  CurrencyFormatter.formatIdr(
-                                      menu.hargaSetelahDiskon),
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w800,
-                                    color: CustomerColors.danger,
-                                  ),
-                                ),
-                                Text(
-                                  CurrencyFormatter.formatIdr(menu.harga),
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    decoration: TextDecoration.lineThrough,
-                                    color: CustomerColors.mutedText,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        else
-                          Expanded(
-                            child: Text(
-                              CurrencyFormatter.formatIdr(menu.harga),
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: available
-                                    ? CustomerColors.caramel
-                                    : CustomerColors.mutedText,
-                              ),
-                            ),
-                          ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: available
-                                ? CustomerColors.espresso
-                                : Colors.grey.shade400,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            available ? '+ Tambah' : 'Habis',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                height: 3,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? CustomerColors.caramel
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
                 ),
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CustomizeItemSheet extends StatefulWidget {
-  const _CustomizeItemSheet({
-    required this.menu,
-    required this.useDrinkOptions,
-    required this.onAdd,
-  });
-
-  final MenuItemModel menu;
-  final bool useDrinkOptions;
-  final ValueChanged<OrderItem> onAdd;
-
-  @override
-  State<_CustomizeItemSheet> createState() => _CustomizeItemSheetState();
-}
-
-class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
-  int _qty = 1;
-  late String _cupSize;
-  String _sugar = 'Normal';
-  String _ice = 'Normal';
-  final Set<String> _selectedAddonNames = {};
-  final _noteCtrl = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    final variants =
-        widget.menu.effectiveVariants(isDrink: widget.useDrinkOptions);
-    _cupSize = variants.isNotEmpty ? variants.first.nama : '';
-  }
-
-  @override
-  void dispose() {
-    _noteCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final availableVariants =
-        widget.menu.effectiveVariants(isDrink: widget.useDrinkOptions);
-    final availableAddons =
-        widget.menu.effectiveAddons(isDrink: widget.useDrinkOptions);
-    MenuVariantOption? selectedVariant;
-    for (final v in availableVariants) {
-      if (v.nama == _cupSize) {
-        selectedVariant = v;
-        break;
-      }
-    }
-    final basePrice = selectedVariant != null
-        ? widget.menu.discountedPriceFor(selectedVariant.harga)
-        : widget.menu.hargaSetelahDiskon;
-    final addonsExtra = availableAddons
-        .where((a) => _selectedAddonNames.contains(a.nama))
-        .fold<double>(0, (sum, a) => sum + a.harga);
-    final unitPrice = basePrice + addonsExtra;
-    final total = unitPrice * _qty;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        20,
-        20,
-        20 + MediaQuery.of(context).viewInsets.bottom,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (widget.menu.labelVisual.isNotEmpty) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: CustomerColors.caramel
-                                .withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            widget.menu.labelVisual,
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              color: CustomerColors.caramel,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                      ],
-                      Text(
-                        widget.menu.nama,
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          color: CustomerColors.espresso,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      if (widget.menu.hasDiscount)
-                        Wrap(
-                          spacing: 8,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              CurrencyFormatter.formatIdr(widget.menu.harga),
-                              style: const TextStyle(
-                                fontSize: 13,
-                                decoration: TextDecoration.lineThrough,
-                                color: CustomerColors.mutedText,
-                              ),
-                            ),
-                            Text(
-                              CurrencyFormatter.formatIdr(
-                                  widget.menu.hargaSetelahDiskon),
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: CustomerColors.danger,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: CustomerColors.danger
-                                    .withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                widget.menu.discountBadgeLabel,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: CustomerColors.danger,
-                                ),
-                              ),
-                            ),
-                          ],
-                        )
-                      else
-                        Text(
-                          CurrencyFormatter.formatIdr(widget.menu.harga),
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: CustomerColors.caramel,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-            if (availableVariants.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              const Text(
-                'Ukuran / Varian',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: availableVariants.map((variant) {
-                  final discountedVariantPrice =
-                      widget.menu.discountedPriceFor(variant.harga);
-                  return ChoiceChip(
-                    label: Text(
-                      '${variant.nama} (${CurrencyFormatter.formatIdr(discountedVariantPrice)})',
-                    ),
-                    selected: _cupSize == variant.nama,
-                    onSelected: (_) => setState(() => _cupSize = variant.nama),
-                  );
-                }).toList(),
-              ),
-            ],
-            if (widget.useDrinkOptions) ...[
-              const SizedBox(height: 14),
-              const Text(
-                'Level Gula',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: ['Normal', 'Less Sugar', 'No Sugar'].map((opt) {
-                  return ChoiceChip(
-                    label: Text(opt),
-                    selected: _sugar == opt,
-                    onSelected: (_) => setState(() => _sugar = opt),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'Level Es / Suhu',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: ['Normal', 'Less Ice', 'No Ice', 'Hot'].map((opt) {
-                  return ChoiceChip(
-                    label: Text(opt),
-                    selected: _ice == opt,
-                    onSelected: (_) => setState(() => _ice = opt),
-                  );
-                }).toList(),
-              ),
-            ],
-            if (availableAddons.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              const Text(
-                'Add-On / Topping Berbayar',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: availableAddons.map((addon) {
-                  final selected = _selectedAddonNames.contains(addon.nama);
-                  return FilterChip(
-                    label: Text(
-                      '${addon.nama} (+${CurrencyFormatter.formatIdr(addon.harga)})',
-                    ),
-                    selected: selected,
-                    onSelected: (sel) {
-                      setState(() {
-                        if (sel) {
-                          _selectedAddonNames.add(addon.nama);
-                        } else {
-                          _selectedAddonNames.remove(addon.nama);
-                        }
-                      });
-                    },
-                  );
-                }).toList(),
-              ),
-            ],
-            const SizedBox(height: 14),
-            TextField(
-              controller: _noteCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Catatan Tambahan (opsional)',
-                hintText: 'Contoh: Tanpa sedotan, pisah es',
-              ),
-            ),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                Container(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: CustomerColors.border),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        onPressed:
-                            _qty > 1 ? () => setState(() => _qty--) : null,
-                        icon: const Icon(Icons.remove),
-                      ),
-                      Text(
-                        '$_qty',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => setState(() => _qty++),
-                        icon: const Icon(Icons.add),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () {
-                      final selectedList = availableAddons
-                          .where((a) => _selectedAddonNames.contains(a.nama))
-                          .map((a) => a.nama)
-                          .toList();
-                      widget.onAdd(
-                        OrderItem(
-                          menuId: widget.menu.menuId,
-                          namaMenu: widget.menu.nama,
-                          hargaSatuan: unitPrice,
-                          qty: _qty,
-                          cupSize: availableVariants.isNotEmpty ? _cupSize : '',
-                          sugarLevel: widget.useDrinkOptions ? _sugar : '-',
-                          iceLevel: widget.useDrinkOptions ? _ice : '-',
-                          selectedAddons: selectedList,
-                          catatan: _noteCtrl.text.trim(),
-                        ),
-                      );
-                      Navigator.pop(context);
-                    },
-                    child: Text(
-                      'Tambah • ${CurrencyFormatter.formatIdr(total)}',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
         ),
       ),
     );

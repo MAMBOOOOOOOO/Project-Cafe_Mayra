@@ -131,7 +131,8 @@ class OrderModel {
     required this.customerId,
     required this.customerName,
     required this.kasirId,
-    required this.shiftId,
+    this.shiftId = '',
+    this.branchId = '',
     required this.tipeOrder,
     required this.tipeLayanan,
     required this.items,
@@ -162,7 +163,19 @@ class OrderModel {
   final String customerName;
   final String kasirId;
   final String shiftId;
+  final String branchId;
   final OrderType tipeOrder;
+
+  bool belongsToBranch(
+    String targetBranchId, {
+    String defaultBranchId = 'cabang_utama',
+  }) {
+    final target = targetBranchId.trim();
+    if (target.isEmpty) return true;
+    final current = branchId.trim();
+    if (current.isEmpty) return target == defaultBranchId;
+    return current == target;
+  }
   final ServiceType tipeLayanan;
   final List<OrderItem> items;
   final double subtotal;
@@ -217,6 +230,7 @@ class OrderModel {
       customerName: customerName,
       kasirId: kasirId,
       shiftId: shiftId,
+      branchId: branchId,
       tipeOrder: tipeOrder,
       tipeLayanan: tipeLayanan,
       items: items ?? this.items,
@@ -252,6 +266,7 @@ class OrderModel {
       customerName: (map['customer_name'] as String?) ?? 'Pelanggan',
       kasirId: (map['kasir_id'] as String?) ?? '',
       shiftId: (map['shift_id'] as String?) ?? '',
+      branchId: ((map['branch_id'] as String?) ?? '').trim(),
       tipeOrder: OrderType.fromValue(map['tipe_order'] as String?),
       tipeLayanan: ServiceType.fromValue(map['tipe_layanan'] as String?),
       items: rawItems
@@ -290,6 +305,7 @@ class OrderModel {
       'customer_name': customerName,
       'kasir_id': kasirId,
       'shift_id': shiftId,
+      if (branchId.trim().isNotEmpty) 'branch_id': branchId.trim(),
       'tipe_order': tipeOrder.value,
       'tipe_layanan': tipeLayanan.value,
       'items': items.map((e) => e.toMap()).toList(),

@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'thermal_connection_service.dart';
 
 class ThermalPrinterService {
   static PdfPageFormat _formatForPaper(int mm) {
@@ -16,7 +18,7 @@ class ThermalPrinterService {
       customerId: 'walk_in',
       customerName: 'Pelanggan Uji Coba',
       kasirId: 'kasir',
-      shiftId: 'shift_test',
+      branchId: settings.primaryBranchId,
       tipeOrder: OrderType.posWeb,
       tipeLayanan: ServiceType.dineIn,
       items: const [
@@ -43,10 +45,179 @@ class ThermalPrinterService {
     await printCustomerReceipt(sample, settings);
   }
 
+  static int _lineWidthFor(CafeSettings settings) =>
+      settings.paperSizeMm >= 80 ? 48 : 32;
+
+  static String _padColumns(String left, String right, int width) {
+    final l = left.trim();
+    final r = right.trim();
+    if (l.length + r.length + 1 >= width) {
+      final maxL = (width - r.length - 1).clamp(4, width);
+      final clippedL = l.length > maxL ? l.substring(0, maxL) : l;
+      return '$clippedL ${r.padLeft(width - clippedL.length - 1)}';
+    }
+    return '$l${' ' * (width - l.length - r.length)}$r';
+  }
+
+  static void _appendEscPosText(List<int> buffer, String text) {
+    final clean = text
+        .replaceAll('↔', '<->')
+        .replaceAll('→', '->')
+        .replaceAll('•', '-');
+    buffer.addAll(const Latin1Codec(allowInvalid: true).encode('$clean\n'));
+  }
+
+  static Uint8List buildEscPosCustomerReceipt(
+    OrderModel order,
+    CafeSettings settings,
+  ) {
+    final width = _lineWidthFor(settings);
+    final divider = '-' * width;
+    final out = <int>[
+      0x1B, 0x40, // ESC @ initialize
+      0x1B, 0x61, 0x01, // center
+      0x1B, 0x45, 0x01, // bold on
+    ];
+    final branch = settings.resolveBranchById(order.branchId);
+    _appendEscPosText(out, settings.namaKafe.toUpperCase());
+    out.addAll([0x1B, 0x45, 0x00]); // bold off
+    if (branch.nama.isNotEmpty && settings.resolveBranches().length > 1) {
+      _appendEscPosText(out, 'Cabang: ${branch.nama}');
+    }
+    if (branch.alamat.isNotEmpty) _appendEscPosText(out, branch.alamat);
+    if (branch.telepon.isNotEmpty) _appendEscPosText(out, branch.telepon);
+    if (settings.headerStruk.trim().isNotEmpty) {
+      _appendEscPosText(out, settings.headerStruk.trim());
+    }
+    out.addAll([0x1B, 0x61, 0x00]); // left
+    _appendEscPosText(out, divider);
+    _appendEscPosText(out, 'No   : ${order.orderNumber}');
+    _appendEscPosText(out, 'Waktu: ${DateFormatter.dateTime(order.createdAt)}');
+    _appendEscPosText(
+      out,
+      'Cust : ${order.customerName} (${order.tipeLayanan.label})',
+    );
+    _appendEscPosText(out, divider);
+
+    for (final item in order.items) {
+      _appendEscPosText(
+        out,
+        _padColumns(
+          '${item.qty}x ${item.namaMenu}',
+          CurrencyFormatter.formatIdr(item.subtotal),
+          width,
+        ),
+      );
+      _appendEscPosText(out, '  ${item.customizationSummary}');
+    }
+
+    _appendEscPosText(out, divider);
+    _appendEscPosText(
+      out,
+      _padColumns('Subtotal', CurrencyFormatter.formatIdr(order.subtotal), width),
+    );
+    if (order.diskon > 0) {
+      _appendEscPosText(
+        out,
+        _padColumns(
+          'Diskon',
+          '-${CurrencyFormatter.formatIdr(order.diskon)}',
+          width,
+        ),
+      );
+    }
+    if (order.pajak > 0) {
+      _appendEscPosText(
+        out,
+        _padColumns('Pajak', CurrencyFormatter.formatIdr(order.pajak), width),
+      );
+    }
+    if (order.biayaLayanan > 0) {
+      _appendEscPosText(
+        out,
+        _padColumns(
+          'Biaya Layanan',
+          CurrencyFormatter.formatIdr(order.biayaLayanan),
+          width,
+        ),
+      );
+    }
+    out.addAll([0x1B, 0x45, 0x01]);
+    _appendEscPosText(
+      out,
+      _padColumns('TOTAL', CurrencyFormatter.formatIdr(order.totalHarga), width),
+    );
+    out.addAll([0x1B, 0x45, 0x00]);
+    _appendEscPosText(out, _padColumns('Metode', order.metodeBayar.label, width));
+    if (order.metodeBayar == PaymentMethod.tunai) {
+      _appendEscPosText(
+        out,
+        _padColumns('Tunai', CurrencyFormatter.formatIdr(order.uangDiterima), width),
+      );
+      _appendEscPosText(
+        out,
+        _padColumns('Kembali', CurrencyFormatter.formatIdr(order.kembalian), width),
+      );
+    }
+    if (settings.footerStruk.trim().isNotEmpty) {
+      _appendEscPosText(out, divider);
+      out.addAll([0x1B, 0x61, 0x01]);
+      _appendEscPosText(out, settings.footerStruk.trim());
+    }
+    out.addAll([0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x00]); // feed & partial cut
+    return Uint8List.fromList(out);
+  }
+
+  static Uint8List buildEscPosKitchenTicket(
+    OrderModel order,
+    CafeSettings settings, {
+    List<MenuItemModel> menus = const [],
+    List<InventoryItem> inventory = const [],
+  }) {
+    final width = _lineWidthFor(settings);
+    final divider = '=' * width;
+    final out = <int>[0x1B, 0x40, 0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01];
+    _appendEscPosText(out, 'TIKET BARISTA - ${order.tipeLayanan.label.toUpperCase()}');
+    out.addAll([0x1B, 0x45, 0x00, 0x1B, 0x61, 0x00]);
+    _appendEscPosText(out, '#${order.orderNumber} | ${order.customerName}');
+    _appendEscPosText(out, divider);
+    for (final item in order.items) {
+      out.addAll([0x1B, 0x45, 0x01]);
+      _appendEscPosText(out, '${item.qty}x ${item.namaMenu}');
+      out.addAll([0x1B, 0x45, 0x00]);
+      _appendEscPosText(out, '  ${item.customizationSummary}');
+      for (final line in recipeLinesForItem(item, menus: menus, inventory: inventory)) {
+        _appendEscPosText(out, '  * $line');
+      }
+    }
+    if (order.catatan.trim().isNotEmpty) {
+      _appendEscPosText(out, divider);
+      _appendEscPosText(out, 'CATATAN: ${order.catatan.trim()}');
+    }
+    out.addAll([0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x00]);
+    return Uint8List.fromList(out);
+  }
+
+  static Future<bool> _tryHardwarePrint(
+    CafeSettings settings,
+    Uint8List escPosBytes,
+  ) async {
+    if (settings.printMode == 'window') return false;
+    final conn = ThermalConnectionService.instance;
+    if (!conn.isConnected) return false;
+    return conn.sendBytes(escPosBytes);
+  }
+
   static Future<void> printCustomerReceipt(
     OrderModel order,
     CafeSettings settings,
   ) async {
+    final sentToHardware = await _tryHardwarePrint(
+      settings,
+      buildEscPosCustomerReceipt(order, settings),
+    );
+    if (sentToHardware) return;
+
     final doc = pw.Document();
     _addCustomerReceiptPage(doc, order, settings);
     final bytes = await doc.save();
@@ -75,6 +246,17 @@ class ThermalPrinterService {
     List<MenuItemModel> menus = const [],
     List<InventoryItem> inventory = const [],
   }) async {
+    final sentToHardware = await _tryHardwarePrint(
+      settings,
+      buildEscPosKitchenTicket(
+        order,
+        settings,
+        menus: menus,
+        inventory: inventory,
+      ),
+    );
+    if (sentToHardware) return;
+
     final bytes = await buildKitchenTicketBytes(
       order,
       settings,
@@ -94,6 +276,21 @@ class ThermalPrinterService {
     List<MenuItemModel> menus = const [],
     List<InventoryItem> inventory = const [],
   }) async {
+    if (settings.printMode != 'window' &&
+        ThermalConnectionService.instance.isConnected) {
+      final combined = Uint8List.fromList([
+        ...buildEscPosCustomerReceipt(order, settings),
+        ...buildEscPosKitchenTicket(
+          order,
+          settings,
+          menus: menus,
+          inventory: inventory,
+        ),
+      ]);
+      final sent = await _tryHardwarePrint(settings, combined);
+      if (sent) return;
+    }
+
     final doc = pw.Document();
     _addCustomerReceiptPage(doc, order, settings);
     _addKitchenTicketPage(

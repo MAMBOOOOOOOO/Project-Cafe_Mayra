@@ -1,17 +1,19 @@
 import 'package:flutter/material.dart';
 
 class CustomerColors {
-  static const cream = Color(0xFFFAF6F1);
+  static const cream = Color(0xFFF8F4EC);
   static const surface = Color(0xFFFFFFFF);
-  static const softLatte = Color(0xFFF1E8DD);
-  static const espresso = Color(0xFF3E2723);
-  static const espressoDark = Color(0xFF261714);
-  static const caramel = Color(0xFFC67C4E);
-  static const sage = Color(0xFF2E7D32);
+  static const softLatte = Color(0xFFF3EBE1);
+  static const activePill = Color(0xFFFDF0E4);
+  static const espresso = Color(0xFF2D1E16);
+  static const espressoDark = Color(0xFF1E130D);
+  static const caramel = Color(0xFFBA6E38);
+  static const sage = Color(0xFF397A4B);
   static const amber = Color(0xFFD97706);
   static const danger = Color(0xFFB91C1C);
-  static const mutedText = Color(0xFF6D5E57);
-  static const border = Color(0xFFE6DDD3);
+  static const mutedText = Color(0xFF72645B);
+  static const border = Color(0xFFE7DDD0);
+  static const dot = Color(0xFFE2D6C7);
 }
 
 ThemeData buildCustomerTheme() {
@@ -27,53 +29,109 @@ ThemeData buildCustomerTheme() {
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: CustomerColors.cream,
+    dividerTheme: const DividerThemeData(
+      color: CustomerColors.border,
+      thickness: 1,
+    ),
     appBarTheme: const AppBarTheme(
-      backgroundColor: CustomerColors.cream,
+      backgroundColor: CustomerColors.surface,
       foregroundColor: CustomerColors.espresso,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
       titleTextStyle: TextStyle(
         color: CustomerColors.espresso,
-        fontSize: 20,
-        fontWeight: FontWeight.w700,
+        fontSize: 19,
+        fontWeight: FontWeight.w800,
       ),
     ),
     cardTheme: CardThemeData(
       color: CustomerColors.surface,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         side: const BorderSide(color: CustomerColors.border),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: CustomerColors.surface,
+      selectedColor: CustomerColors.espresso,
+      secondarySelectedColor: CustomerColors.espresso,
+      showCheckmark: false,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: CustomerColors.border),
+      ),
+      side: const BorderSide(color: CustomerColors.border),
+      labelStyle: const TextStyle(
+        color: CustomerColors.espresso,
+        fontWeight: FontWeight.w600,
+        fontSize: 12.5,
+      ),
+      secondaryLabelStyle: const TextStyle(
+        color: Colors.white,
+        fontWeight: FontWeight.w700,
+        fontSize: 12.5,
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: CustomerColors.surface,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: CustomerColors.border),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: CustomerColors.border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: const BorderSide(color: CustomerColors.caramel, width: 1.6),
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: CustomerColors.caramel, width: 1.5),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        backgroundColor: CustomerColors.surface,
+        foregroundColor: CustomerColors.espresso,
+        side: const BorderSide(color: CustomerColors.border),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: CustomerColors.espresso,
+        backgroundColor: CustomerColors.caramel,
         foregroundColor: Colors.white,
-        minimumSize: const Size(0, 48),
+        minimumSize: const Size(0, 46),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
         ),
-        textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
       ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: SegmentedButton.styleFrom(
+        backgroundColor: CustomerColors.surface,
+        foregroundColor: CustomerColors.espresso,
+        selectedBackgroundColor: CustomerColors.espresso,
+        selectedForegroundColor: Colors.white,
+        side: const BorderSide(color: CustomerColors.border),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: CustomerColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+      ),
+    ),
+    snackBarTheme: const SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
     ),
   );
 }

@@ -4,6 +4,7 @@ import '../models/inventory_item.dart';
 import '../models/menu_item.dart';
 import '../models/order_model.dart';
 import '../utils/order_calculator.dart';
+import '../utils/relation_guards.dart';
 
 class OrderRepository {
   OrderRepository({FirebaseFirestore? firestore})
@@ -38,9 +39,6 @@ class OrderRepository {
     return OrderCalculator.generateOrderNumber(dt, nextSeq);
   }
 
-  CollectionReference<Map<String, dynamic>> get _shiftsRef =>
-      _firestore.collection('shifts');
-
   CollectionReference<Map<String, dynamic>> get _inventoryRef =>
       _firestore.collection('inventory');
 
@@ -54,51 +52,48 @@ class OrderRepository {
             .toList());
   }
 
-  Stream<List<OrderModel>> watchCustomerOrders(String customerId) {
+  Stream<List<OrderModel>> watchCustomerOrders(
+    String customerId, {
+    int limit = 80,
+  }) {
     return _ordersRef
         .where('customer_id', isEqualTo: customerId)
         .orderBy('created_at', descending: true)
+        .limit(limit)
         .snapshots()
         .map((snap) => snap.docs
             .map((d) => OrderModel.fromMap(d.data(), id: d.id))
             .toList());
   }
 
-  Stream<List<OrderModel>> watchWaitingPaymentOrders() {
+  Stream<List<OrderModel>> watchWaitingPaymentOrders({int limit = 100}) {
     return _ordersRef
         .where('status_bayar', isEqualTo: PaymentStatus.belumBayar.value)
         .orderBy('created_at', descending: false)
+        .limit(limit)
         .snapshots()
         .map((snap) => snap.docs
             .map((d) => OrderModel.fromMap(d.data(), id: d.id))
             .toList());
   }
 
-  Stream<List<OrderModel>> watchBaristaQueueOrders() {
+  Stream<List<OrderModel>> watchBaristaQueueOrders({int limit = 150}) {
     return _ordersRef
         .where('status_bayar', isEqualTo: PaymentStatus.lunas.value)
         .orderBy('created_at', descending: false)
+        .limit(limit)
         .snapshots()
         .map((snap) => snap.docs
             .map((d) => OrderModel.fromMap(d.data(), id: d.id))
             .toList());
   }
 
-  Stream<List<OrderModel>> watchOrdersByShift(String shiftId) {
-    return _ordersRef
-        .where('shift_id', isEqualTo: shiftId)
-        .orderBy('created_at', descending: true)
-        .snapshots()
-        .map((snap) => snap.docs
-            .map((d) => OrderModel.fromMap(d.data(), id: d.id))
-            .toList());
-  }
-
-  /// Creates an order, deducts linked inventory stock if available, and
-  /// updates shift totals when paid at POS.
+  /// Creates an order and deducts linked inventory stock if available and
+  /// [deductInventory] is true.
   Future<OrderModel> createOrder(
     OrderModel order, {
     List<MenuItemModel> menuCatalog = const [],
+    bool deductInventory = true,
   }) async {
     final docRef =
         order.orderId.isEmpty ? _ordersRef.doc() : _ordersRef.doc(order.orderId);
@@ -110,8 +105,10 @@ class OrderRepository {
       customerName: order.customerName,
       kasirId: order.kasirId,
       shiftId: order.shiftId,
+      branchId: order.branchId,
       tipeOrder: order.tipeOrder,
       tipeLayanan: order.tipeLayanan,
+      orderChannel: order.orderChannel,
       items: order.items,
       subtotal: order.subtotal,
       diskon: order.diskon,
@@ -126,29 +123,18 @@ class OrderRepository {
       statusPesanan: order.statusPesanan,
       promoId: order.promoId,
       promoName: order.promoName,
+      voidReason: order.voidReason,
+      voidAuthorizedBy: order.voidAuthorizedBy,
       catatan: order.catatan,
       createdAt: now,
       updatedAt: now,
     );
 
-    final batch = _firestore.batch();
-    batch.set(docRef, savedOrder.toMap());
-
-    // Update shift running totals if order is already paid during POS shift
-    if (savedOrder.statusBayar == PaymentStatus.lunas &&
-        savedOrder.shiftId.isNotEmpty) {
-      final field = savedOrder.metodeBayar == PaymentMethod.tunai
-          ? 'total_tunai'
-          : 'total_non_tunai';
-      batch.update(_shiftsRef.doc(savedOrder.shiftId), {
-        field: FieldValue.increment(savedOrder.totalHarga),
-      });
-    }
-
-    await batch.commit();
+    await docRef.set(savedOrder.toMap());
 
     // Deduct linked raw material inventory when order is already paid (best-effort)
-    if (savedOrder.statusBayar == PaymentStatus.lunas &&
+    if (deductInventory &&
+        savedOrder.statusBayar == PaymentStatus.lunas &&
         menuCatalog.isNotEmpty) {
       try {
         await _deductInventoryForOrder(savedOrder, menuCatalog);
@@ -161,7 +147,7 @@ class OrderRepository {
   Future<void> confirmCashierPayment({
     required OrderModel order,
     required String kasirId,
-    required String shiftId,
+    String shiftId = '',
     required PaymentMethod metodeBayar,
     required double uangDiterima,
     required double kembalian,
@@ -174,35 +160,37 @@ class OrderRepository {
   }) async {
     final now = DateTime.now();
     final effectiveTotal = finalTotalHarga ?? order.totalHarga;
-    final batch = _firestore.batch();
-    batch.update(_ordersRef.doc(order.orderId), {
-      'kasir_id': kasirId,
-      'shift_id': shiftId,
-      if (customerId != null) 'customer_id': customerId,
-      if (customerName != null) 'customer_name': customerName,
-      if (catatan != null) 'catatan': catatan,
-      'metode_bayar': metodeBayar.value,
-      'uang_diterima': uangDiterima,
-      'kembalian': kembalian,
-      'pembulatan': pembulatan,
-      'total_harga': effectiveTotal,
-      'status_bayar': PaymentStatus.lunas.value,
-      'status_pesanan': OrderStatus.menunggu.value,
-      'updated_at': Timestamp.fromDate(now),
+    final orderRef = _ordersRef.doc(order.orderId);
+
+    final confirmed = await _firestore.runTransaction<bool>((tx) async {
+      final snap = await tx.get(orderRef);
+      if (!snap.exists) return false;
+      final data = snap.data();
+      if (data == null ||
+          data['status_bayar'] == PaymentStatus.lunas.value ||
+          data['status_bayar'] == PaymentStatus.voided.value) {
+        return false;
+      }
+
+      tx.update(orderRef, {
+        'kasir_id': kasirId,
+        if (shiftId.isNotEmpty) 'shift_id': shiftId,
+        if (customerId != null) 'customer_id': customerId,
+        if (customerName != null) 'customer_name': customerName,
+        if (catatan != null) 'catatan': catatan,
+        'metode_bayar': metodeBayar.value,
+        'uang_diterima': uangDiterima,
+        'kembalian': kembalian,
+        'pembulatan': pembulatan,
+        'total_harga': effectiveTotal,
+        'status_bayar': PaymentStatus.lunas.value,
+        'status_pesanan': OrderStatus.menunggu.value,
+        'updated_at': Timestamp.fromDate(now),
+      });
+      return true;
     });
 
-    if (shiftId.isNotEmpty) {
-      final field = metodeBayar == PaymentMethod.tunai
-          ? 'total_tunai'
-          : 'total_non_tunai';
-      batch.update(_shiftsRef.doc(shiftId), {
-        field: FieldValue.increment(effectiveTotal),
-      });
-    }
-
-    await batch.commit();
-
-    if (menuCatalog.isNotEmpty) {
+    if (confirmed && menuCatalog.isNotEmpty) {
       try {
         await _deductInventoryForOrder(order, menuCatalog);
       } catch (_) {}
@@ -238,6 +226,15 @@ class OrderRepository {
   }
 
   Future<void> deleteOrder(String orderId) async {
+    final snap = await _ordersRef.doc(orderId).get();
+    final data = snap.data();
+    if (snap.exists && data != null) {
+      final order = OrderModel.fromMap(data, id: snap.id);
+      final check = RelationGuards.checkOrderDelete(order: order);
+      if (check.hasRelations) {
+        throw StateError(check.message);
+      }
+    }
     await _ordersRef.doc(orderId).delete();
   }
 
@@ -259,10 +256,13 @@ class OrderRepository {
     if (usage.isEmpty) return;
 
     await _firestore.runTransaction((tx) async {
-      final snapshots = <String, DocumentSnapshot<Map<String, dynamic>>>{};
-      for (final id in usage.keys) {
-        snapshots[id] = await tx.get(_inventoryRef.doc(id));
-      }
+      final ids = usage.keys.toList();
+      final fetchedSnaps = await Future.wait(
+        ids.map((id) => tx.get(_inventoryRef.doc(id))),
+      );
+      final snapshots = <String, DocumentSnapshot<Map<String, dynamic>>>{
+        for (int i = 0; i < ids.length; i++) ids[i]: fetchedSnaps[i],
+      };
       final nowDt = DateTime.now();
       final now = Timestamp.fromDate(nowDt);
       final logsRef = _firestore.collection('stock_logs');
@@ -289,6 +289,7 @@ class OrderRepository {
           stokSesudah: next,
           tipe: 'penjualan',
           catatan: 'Order ${order.orderNumber}',
+          branchId: ((data['branch_id'] as String?) ?? order.branchId).trim(),
           createdAt: nowDt,
         );
         tx.set(logDoc, log.toMap());

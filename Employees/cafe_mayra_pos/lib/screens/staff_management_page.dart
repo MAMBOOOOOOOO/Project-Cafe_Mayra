@@ -30,128 +30,23 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
   @override
   void initState() {
     super.initState();
-    _usersStream = widget.authService.watchAllUsers();
+    _usersStream = widget.authService.watchStaffUsers();
   }
 
   Future<void> _createStaffDialog() async {
-    final nameCtrl = TextEditingController();
-    final emailCtrl = TextEditingController();
-    final passCtrl = TextEditingController();
-    UserRole role = UserRole.barista;
-    String? err;
-    bool saving = false;
+    final canChooseAnyRole = widget.currentUser.role.canManageStaffAndSettings;
+    final allowedRoles = canChooseAnyRole
+        ? _staffRoles
+        : const [UserRole.barista];
 
     await showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Tambah Akun Staf Baru'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 410),
-            child: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: nameCtrl,
-                      decoration:
-                          const InputDecoration(labelText: 'Nama Lengkap'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: emailCtrl,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration:
-                          const InputDecoration(labelText: 'Email Staf'),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: passCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Password Awal (min. 6 karakter)',
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    DropdownButtonFormField<UserRole>(
-                      initialValue: role,
-                      isExpanded: true,
-                      decoration:
-                          const InputDecoration(labelText: 'Peran (RBAC)'),
-                      items: const [
-                        DropdownMenuItem(
-                          value: UserRole.barista,
-                          child: Text('Barista (Kasir, Antrean & Customer)'),
-                        ),
-                        DropdownMenuItem(
-                          value: UserRole.manager,
-                          child: Text('Manager (Stok, Menu & Laporan)'),
-                        ),
-                        DropdownMenuItem(
-                          value: UserRole.admin,
-                          child: Text('Admin (Akses Penuh & Hak Akses)'),
-                        ),
-                      ],
-                      onChanged: (v) =>
-                          setDialogState(() => role = v ?? UserRole.barista),
-                    ),
-                    if (err != null) ...[
-                      const SizedBox(height: 10),
-                      Text(err!,
-                          style: const TextStyle(color: PosColors.danger)),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: saving ? null : () => Navigator.pop(ctx),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: saving
-                  ? null
-                  : () async {
-                      if (nameCtrl.text.trim().isEmpty ||
-                          !emailCtrl.text.contains('@') ||
-                          passCtrl.text.length < 6) {
-                        setDialogState(
-                          () => err = 'Lengkapi nama, email, dan password.',
-                        );
-                        return;
-                      }
-                      setDialogState(() {
-                        saving = true;
-                        err = null;
-                      });
-                      try {
-                        await widget.authService.createStaffAccount(
-                          nama: nameCtrl.text,
-                          email: emailCtrl.text,
-                          password: passCtrl.text,
-                          role: role,
-                        );
-                        if (ctx.mounted) Navigator.pop(ctx);
-                      } catch (e) {
-                        setDialogState(() {
-                          saving = false;
-                          err = 'Gagal membuat akun: $e';
-                        });
-                      }
-                    },
-              child: Text(saving ? 'Menyimpan...' : 'Buat Akun'),
-            ),
-          ],
-        ),
+      builder: (_) => _CreateStaffDialog(
+        authService: widget.authService,
+        canChooseAnyRole: canChooseAnyRole,
+        allowedRoles: allowedRoles,
       ),
     );
-    nameCtrl.dispose();
-    emailCtrl.dispose();
-    passCtrl.dispose();
   }
 
   String _permissionsSummary(UserRole role) {
@@ -159,7 +54,7 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
       case UserRole.barista:
         return 'Kasir POS • Antrean Customer • Transaksi • Customer';
       case UserRole.manager:
-        return 'Semua akses Barista + Laporan & HPP • Katalog • Promo • Stok • Layar Pelanggan';
+        return 'Semua akses operasional, Pengaturan Kafe, lihat staf, daftar & kelola aktif Barista';
       case UserRole.admin:
         return 'Akses Penuh + Kelola Staff & Hak Akses • Pengaturan Kafe';
       case UserRole.customer:
@@ -169,6 +64,9 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
 
   @override
   Widget build(BuildContext context) {
+    final canEditStaffRoles = widget.currentUser.role.canManageStaffAndSettings;
+    final canRegisterStaff = widget.currentUser.role.canViewAndRegisterStaff;
+
     return StreamBuilder<List<AppUser>>(
       stream: _usersStream,
       builder: (context, snapshot) {
@@ -201,7 +99,7 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                       ),
                       SizedBox(height: 4),
                       Text(
-                        'Pengaturan hak akses (RBAC) karyawan. Akun staff baru hanya bisa dibuat di menu ini oleh Admin.',
+                        'Daftar staf & hak akses (RBAC). Admin mengelola seluruh peran; Manager dapat mengatur Pengaturan Kafe, melihat staf, serta mendaftarkan & mengaktifkan/nonaktifkan Barista.',
                         style: TextStyle(
                           fontSize: 12.5,
                           color: PosColors.mutedText,
@@ -214,9 +112,7 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     FilledButton.icon(
-                      onPressed: widget.currentUser.role.canManageStaffAndSettings
-                          ? _createStaffDialog
-                          : null,
+                      onPressed: canRegisterStaff ? _createStaffDialog : null,
                       style: FilledButton.styleFrom(
                         backgroundColor: PosColors.espresso,
                         foregroundColor: Colors.white,
@@ -339,40 +235,69 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                         return LayoutBuilder(
                           builder: (context, rowC) {
                             final compact = rowC.maxWidth < 580;
-                            final roleDropdown = DropdownButton<UserRole>(
-                              value: u.role,
-                              underline: const SizedBox.shrink(),
-                              onChanged: isSelf
-                                  ? null
-                                  : (newRole) {
-                                      if (newRole == null) return;
-                                      widget.authService.updateUserRoleAndStatus(
-                                        uid: u.uid,
-                                        role: newRole,
-                                        isActive: u.isActive,
-                                      );
-                                    },
-                              items: _staffRoles
-                                  .map(
-                                    (r) => DropdownMenuItem(
-                                      value: r,
-                                      child: Text(r.label),
-                                    ),
+                            final roleWidget = canEditStaffRoles
+                                ? DropdownButton<UserRole>(
+                                    value: u.role,
+                                    underline: const SizedBox.shrink(),
+                                    onChanged: isSelf
+                                        ? null
+                                        : (newRole) {
+                                            if (newRole == null) return;
+                                            widget.authService
+                                                .updateUserRoleAndStatus(
+                                              uid: u.uid,
+                                              role: newRole,
+                                              isActive: u.isActive,
+                                            );
+                                          },
+                                    items: _staffRoles
+                                        .map(
+                                          (r) => DropdownMenuItem(
+                                            value: r,
+                                            child: Text(r.label),
+                                          ),
+                                        )
+                                        .toList(),
                                   )
-                                  .toList(),
-                            );
-                            final statusSwitch = Switch(
-                              value: u.isActive,
-                              activeTrackColor: PosColors.caramel,
-                              onChanged: isSelf
-                                  ? null
-                                  : (active) =>
-                                      widget.authService.updateUserRoleAndStatus(
-                                        uid: u.uid,
-                                        role: u.role,
-                                        isActive: active,
+                                : Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: PosColors.softCream,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border:
+                                          Border.all(color: PosColors.border),
+                                    ),
+                                    child: Text(
+                                      u.role.label,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: PosColors.espresso,
                                       ),
-                            );
+                                    ),
+                                  );
+                            final canToggleStatus = !isSelf &&
+                                (canEditStaffRoles ||
+                                    (canRegisterStaff &&
+                                        u.role == UserRole.barista));
+                            final statusWidget =
+                                canEditStaffRoles || canToggleStatus
+                                    ? Switch(
+                                        value: u.isActive,
+                                        activeTrackColor: PosColors.caramel,
+                                        onChanged: !canToggleStatus
+                                            ? null
+                                            : (active) => widget.authService
+                                                .updateUserRoleAndStatus(
+                                                  uid: u.uid,
+                                                  role: u.role,
+                                                  isActive: active,
+                                                ),
+                                      )
+                                    : const SizedBox.shrink();
                             final infoColumn = Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -456,9 +381,12 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                                       Expanded(child: infoColumn),
                                       if (!compact) ...[
                                         const SizedBox(width: 12),
-                                        roleDropdown,
-                                        const SizedBox(width: 8),
-                                        statusSwitch,
+                                        roleWidget,
+                                        if (canEditStaffRoles ||
+                                            canToggleStatus) ...[
+                                          const SizedBox(width: 8),
+                                          statusWidget,
+                                        ],
                                       ],
                                     ],
                                   ),
@@ -467,9 +395,12 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                                     Row(
                                       mainAxisAlignment: MainAxisAlignment.end,
                                       children: [
-                                        roleDropdown,
-                                        const SizedBox(width: 8),
-                                        statusSwitch,
+                                        roleWidget,
+                                        if (canEditStaffRoles ||
+                                            canToggleStatus) ...[
+                                          const SizedBox(width: 8),
+                                          statusWidget,
+                                        ],
                                       ],
                                     ),
                                   ],
@@ -484,6 +415,163 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
           ],
         );
       },
+    );
+  }
+}
+
+class _CreateStaffDialog extends StatefulWidget {
+  const _CreateStaffDialog({
+    required this.authService,
+    required this.canChooseAnyRole,
+    required this.allowedRoles,
+  });
+
+  final AuthService authService;
+  final bool canChooseAnyRole;
+  final List<UserRole> allowedRoles;
+
+  @override
+  State<_CreateStaffDialog> createState() => _CreateStaffDialogState();
+}
+
+class _CreateStaffDialogState extends State<_CreateStaffDialog> {
+  final _nameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _passCtrl = TextEditingController();
+  late UserRole _role = widget.allowedRoles.first;
+  String? _err;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  String _roleOptionLabel(UserRole r) {
+    switch (r) {
+      case UserRole.barista:
+        return 'Barista (Kasir, Antrean & Customer)';
+      case UserRole.manager:
+        return 'Manager (Stok, Menu & Laporan)';
+      case UserRole.admin:
+        return 'Admin (Akses Penuh & Hak Akses)';
+      case UserRole.customer:
+        return 'Customer';
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_saving) return;
+    if (_nameCtrl.text.trim().isEmpty ||
+        !_emailCtrl.text.contains('@') ||
+        _passCtrl.text.length < 6) {
+      setState(() => _err = 'Lengkapi nama, email, dan password.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _err = null;
+    });
+    try {
+      await widget.authService.createStaffAccount(
+        nama: _nameCtrl.text,
+        email: _emailCtrl.text,
+        password: _passCtrl.text,
+        role: _role,
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _err = 'Gagal membuat akun: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Tambah Akun Staf Baru'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 410),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Nama Lengkap'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(labelText: 'Email Staf'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _passCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Password Awal (min. 6 karakter)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<UserRole>(
+                  initialValue: _role,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Peran (RBAC)'),
+                  items: widget.allowedRoles
+                      .map(
+                        (r) => DropdownMenuItem(
+                          value: r,
+                          child: Text(_roleOptionLabel(r)),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: widget.canChooseAnyRole
+                      ? (v) => setState(() => _role = v ?? UserRole.barista)
+                      : null,
+                ),
+                if (!widget.canChooseAnyRole) ...[
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Sebagai Manager, Anda dapat mendaftarkan akun Barista baru.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: PosColors.mutedText,
+                    ),
+                  ),
+                ],
+                if (_err != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _err!,
+                    style: const TextStyle(color: PosColors.danger),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _submit,
+          child: Text(_saving ? 'Menyimpan...' : 'Buat Akun'),
+        ),
+      ],
     );
   }
 }

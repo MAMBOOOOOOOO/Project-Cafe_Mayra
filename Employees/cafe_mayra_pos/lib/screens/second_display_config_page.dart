@@ -10,15 +10,15 @@ class SecondDisplayConfigPage extends StatefulWidget {
   const SecondDisplayConfigPage({
     super.key,
     required this.settings,
-    required this.promos,
     required this.menus,
+    this.activeBranchId = '',
     this.settingsRepo,
     this.onSaveSettings,
   });
 
   final CafeSettings settings;
-  final List<PromoModel> promos;
   final List<MenuItemModel> menus;
+  final String activeBranchId;
   final SettingsRepository? settingsRepo;
   final Future<void> Function(CafeSettings updated)? onSaveSettings;
 
@@ -33,7 +33,6 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
 
   late CafeSettings _baseline;
   late bool _showShowcase;
-  late bool _showPromos;
   late bool _showMenus;
   late bool _showQrisConfirm;
   late String _transition;
@@ -92,7 +91,6 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
     _titleCtrl.text = s.displayTitle;
     _welcomeCtrl.text = s.displayWelcomeMessage;
     _showShowcase = s.displayShowShowcase;
-    _showPromos = s.displayShowPromos;
     _showMenus = s.displayShowMenus;
     _showQrisConfirm = s.displayShowQrisConfirmButton;
     _transition = const ['slide', 'fade', 'scale', 'flip']
@@ -119,13 +117,12 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
 
   CafeSettings get _draftSettings => _baseline.copyWith(
         displayTitle: _titleCtrl.text.trim().isEmpty
-            ? 'Produk Unggulan & Promo Hari Ini'
+            ? 'Produk Unggulan Hari Ini'
             : _titleCtrl.text.trim(),
         displayWelcomeMessage: _welcomeCtrl.text.trim().isEmpty
             ? 'Rincian pesanan & QRIS pembayaran akan muncul otomatis di layar ini saat kasir menginput pesanan.'
             : _welcomeCtrl.text.trim(),
         displayShowShowcase: _showShowcase,
-        displayShowPromos: _showPromos,
         displayShowMenus: _showMenus,
         displayShowQrisConfirmButton: _showQrisConfirm,
         carouselTransition: _transition,
@@ -158,7 +155,6 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
     return d.displayTitle != b.displayTitle ||
         d.displayWelcomeMessage != b.displayWelcomeMessage ||
         d.displayShowShowcase != b.displayShowShowcase ||
-        d.displayShowPromos != b.displayShowPromos ||
         d.displayShowMenus != b.displayShowMenus ||
         d.displayShowQrisConfirmButton != b.displayShowQrisConfirmButton ||
         d.carouselTransition != b.carouselTransition ||
@@ -208,12 +204,13 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
   }
 
   void _openSecondMonitor() {
-    final opened = WindowLauncher.openCustomerDisplayWindow();
+    final branchId = widget.activeBranchId.trim();
+    final opened = WindowLauncher.openCustomerDisplayWindow(branchId: branchId);
     if (!opened) {
       Navigator.push(
         context,
         MaterialPageRoute<void>(
-          builder: (_) => const CustomerDisplayWindowPage(),
+          builder: (_) => CustomerDisplayWindowPage(initialBranchId: branchId),
         ),
       );
     }
@@ -222,7 +219,8 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
   @override
   Widget build(BuildContext context) {
     final previewSettings = _draftSettings;
-    final displayUrl = WindowLauncher.customerDisplayUrl();
+    final displayUrl =
+        WindowLauncher.customerDisplayUrl(branchId: widget.activeBranchId.trim());
     final dirty = _hasChanges;
 
     return Stack(
@@ -397,7 +395,6 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                                   height: 720,
                                   child: CustomerDisplayContent(
                                     settings: previewSettings,
-                                    promos: widget.promos,
                                     menus: widget.menus,
                                     isPreview: true,
                                     state: _previewSplitQris
@@ -545,17 +542,6 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                   ),
                   value: _showShowcase,
                   onChanged: (v) => setState(() => _showShowcase = v),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Tampilkan Slide Promo di Showcase'),
-                  subtitle: const Text(
-                    'Menampilkan banner promo aktif di layar pelanggan kasir.',
-                  ),
-                  value: _showPromos,
-                  onChanged: _showShowcase
-                      ? (v) => setState(() => _showPromos = v)
-                      : null,
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

@@ -1,6 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../models/cafe_settings.dart';
+import '../models/enums.dart';
 import '../models/menu_item.dart';
-import '../models/promo_model.dart';
+import '../models/order_model.dart';
+import '../utils/relation_guards.dart';
 
 class MenuRepository {
   MenuRepository({FirebaseFirestore? firestore})
@@ -36,6 +39,26 @@ class MenuRepository {
   }
 
   Future<void> deleteMenu(String menuId) async {
+    final settingsSnap =
+        await _firestore.collection('settings').doc('cafe_profile').get();
+    final settingsData = settingsSnap.data();
+    final settings = settingsSnap.exists && settingsData != null
+        ? CafeSettings.fromMap(settingsData)
+        : const CafeSettings();
+
+    final orderSnap = await _firestore.collection('orders').get();
+    final orders = orderSnap.docs
+        .map((d) => OrderModel.fromMap(d.data(), id: d.id))
+        .toList();
+
+    final check = RelationGuards.checkMenuDelete(
+      menuId: menuId,
+      settings: settings,
+      orders: orders,
+    );
+    if (check.hasRelations) {
+      throw StateError(check.message);
+    }
     await _ref.doc(menuId).delete();
   }
 
