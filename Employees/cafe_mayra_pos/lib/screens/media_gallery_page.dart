@@ -121,6 +121,14 @@ class _MediaGalleryPageState extends State<MediaGalleryPage> {
           content: Text('Foto "$label" tersimpan di database.'),
         ),
       );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PosColors.danger,
+          content: Text('Gagal mengunggah foto: $e'),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
@@ -162,26 +170,37 @@ class _MediaGalleryPageState extends State<MediaGalleryPage> {
     );
     if (confirm != true) return;
 
-    final uploadEndpoint = widget.settings.mediaUploadUrl.trim().isNotEmpty
-        ? widget.settings.mediaUploadUrl.trim()
-        : CafeSettings.defaultMediaUploadUrl;
-    if (item.url.startsWith('http://') || item.url.startsWith('https://')) {
-      await MediaUploadService.deleteImage(
-        uploadUrl: uploadEndpoint,
-        imageUrl: item.url,
-      );
-    }
+    try {
+      final uploadEndpoint = widget.settings.mediaUploadUrl.trim().isNotEmpty
+          ? widget.settings.mediaUploadUrl.trim()
+          : CafeSettings.defaultMediaUploadUrl;
+      if (item.url.startsWith('http://') || item.url.startsWith('https://')) {
+        await MediaUploadService.deleteImage(
+          uploadUrl: uploadEndpoint,
+          imageUrl: item.url,
+        );
+      }
 
-    final repo = _repo;
-    if (repo != null) {
-      await repo.deleteMediaImage(item.imageId);
-    } else if (mounted) {
-      setState(() {
-        _localItems.removeWhere((m) => m.imageId == item.imageId);
-        if (_selectedPreview?.imageId == item.imageId) {
-          _selectedPreview = _localItems.isNotEmpty ? _localItems.first : null;
-        }
-      });
+      final repo = _repo;
+      if (repo != null) {
+        await repo.deleteMediaImage(item.imageId);
+      } else if (mounted) {
+        setState(() {
+          _localItems.removeWhere((m) => m.imageId == item.imageId);
+          if (_selectedPreview?.imageId == item.imageId) {
+            _selectedPreview =
+                _localItems.isNotEmpty ? _localItems.first : null;
+          }
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PosColors.danger,
+          content: Text('Gagal menghapus foto: $e'),
+        ),
+      );
     }
   }
 

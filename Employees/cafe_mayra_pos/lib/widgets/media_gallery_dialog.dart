@@ -268,23 +268,29 @@ class _MediaGalleryDialogState extends State<MediaGalleryDialog> {
     );
     if (confirm != true) return;
 
-    final uploadEndpoint = widget.settings.mediaUploadUrl.trim().isNotEmpty
-        ? widget.settings.mediaUploadUrl.trim()
-        : CafeSettings.defaultMediaUploadUrl;
-    if (item.url.startsWith('http://') || item.url.startsWith('https://')) {
-      await MediaUploadService.deleteImage(
-        uploadUrl: uploadEndpoint,
-        imageUrl: item.url,
-      );
-    }
+    try {
+      final uploadEndpoint = widget.settings.mediaUploadUrl.trim().isNotEmpty
+          ? widget.settings.mediaUploadUrl.trim()
+          : CafeSettings.defaultMediaUploadUrl;
+      if (item.url.startsWith('http://') || item.url.startsWith('https://')) {
+        await MediaUploadService.deleteImage(
+          uploadUrl: uploadEndpoint,
+          imageUrl: item.url,
+        );
+      }
 
-    final repo = _repo;
-    if (repo != null) {
-      await repo.deleteMediaImage(item.imageId);
-    } else if (mounted) {
-      setState(() {
-        _localItems.removeWhere((m) => m.imageId == item.imageId);
-      });
+      final repo = _repo;
+      if (repo != null) {
+        await repo.deleteMediaImage(item.imageId);
+      } else if (mounted) {
+        setState(() {
+          _localItems.removeWhere((m) => m.imageId == item.imageId);
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _errorMsg = 'Gagal menghapus foto: $e');
+      }
     }
   }
 
