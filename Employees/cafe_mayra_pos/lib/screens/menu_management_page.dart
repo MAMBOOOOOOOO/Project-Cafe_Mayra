@@ -1,6 +1,7 @@
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import '../theme/pos_theme.dart';
+import '../widgets/media_gallery_dialog.dart';
 import '../widgets/relation_blocked_dialog.dart';
 
 class MenuManagementPage extends StatefulWidget {
@@ -14,6 +15,9 @@ class MenuManagementPage extends StatefulWidget {
     this.inventoryRepo,
     this.settingsRepo,
     this.activeBranchId = '',
+    this.mediaRepo,
+    this.initialMedia,
+    this.onPickImage,
     this.onSaveMenu,
     this.onDeleteMenu,
     this.onToggleAvailability,
@@ -26,6 +30,9 @@ class MenuManagementPage extends StatefulWidget {
   final List<OrderModel> orders;
   final CafeSettings settings;
   final String activeBranchId;
+  final MediaRepository? mediaRepo;
+  final List<MediaImageItem>? initialMedia;
+  final ImageBase64Picker? onPickImage;
   final MenuRepository? menuRepo;
   final InventoryRepository? inventoryRepo;
   final SettingsRepository? settingsRepo;
@@ -210,6 +217,19 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
         .toList();
   }
 
+  Future<void> _openMediaGallery() async {
+    await showMediaGalleryDialog(
+      context,
+      settings: widget.settings,
+      menus: widget.menus,
+      mediaRepo: widget.mediaRepo,
+      initialMedia: widget.initialMedia,
+      activeBranchId: _activeBranch.branchId,
+      pickerMode: false,
+      onPickImage: widget.onPickImage,
+    );
+  }
+
   Future<void> _openEditor([MenuItemModel? existing]) async {
     final configs = _resolvedCategoryConfigs();
     final result = await showDialog<_MenuEditorResult>(
@@ -219,6 +239,10 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
         inventory: _branchInventory,
         initialCategories: configs,
         settings: widget.settings,
+        menus: widget.menus,
+        mediaRepo: widget.mediaRepo,
+        initialMedia: widget.initialMedia,
+        onPickImage: widget.onPickImage,
         activeBranchId: widget.activeBranchId.trim().isNotEmpty
             ? _activeBranch.branchId
             : '',
@@ -362,6 +386,11 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
                     onPressed: _openCustomizationManager,
                     icon: const Icon(Icons.tune_rounded),
                     label: const Text('Kustomisasi Menu'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _openMediaGallery,
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: const Text('Lihat Foto'),
                   ),
                   FilledButton.icon(
                     onPressed: () => _openEditor(),
@@ -522,12 +551,11 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
                                   ? catColor.withValues(alpha: 0.14)
                                   : Colors.grey.shade200,
                               child: m.gambarUrl.isNotEmpty
-                                  ? Image.network(
-                                      m.gambarUrl,
+                                  ? CafeImageView(
+                                      source: m.gambarUrl,
                                       fit: BoxFit.cover,
                                       cacheWidth: 140,
-                                      gaplessPlayback: true,
-                                      errorBuilder: (_, _, _) => Icon(
+                                      fallback: Icon(
                                         catIcon,
                                         color: m.isAvailable
                                             ? catColor
@@ -1392,6 +1420,10 @@ class _MenuEditorDialog extends StatefulWidget {
     required this.inventory,
     required this.initialCategories,
     required this.settings,
+    this.menus = const [],
+    this.mediaRepo,
+    this.initialMedia,
+    this.onPickImage,
     this.activeBranchId = '',
   });
 
@@ -1399,6 +1431,10 @@ class _MenuEditorDialog extends StatefulWidget {
   final List<InventoryItem> inventory;
   final List<CatalogCategoryConfig> initialCategories;
   final CafeSettings settings;
+  final List<MenuItemModel> menus;
+  final MediaRepository? mediaRepo;
+  final List<MediaImageItem>? initialMedia;
+  final ImageBase64Picker? onPickImage;
   final String activeBranchId;
 
   @override
@@ -1429,7 +1465,6 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   late final TextEditingController _descCtrl;
   late final TextEditingController _imgCtrl;
   late final TextEditingController _qtyCtrl;
-  bool _showImageUrlInput = false;
 
   late List<CatalogCategoryConfig> _categories;
   final List<CatalogCategoryConfig> _addedCategories = [];
@@ -1486,7 +1521,6 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     _addonPriceCtrl = TextEditingController(text: '5000');
     _descCtrl = TextEditingController(text: e?.deskripsi ?? '');
     _imgCtrl = TextEditingController(text: e?.gambarUrl ?? '');
-    _showImageUrlInput = (e?.gambarUrl.trim() ?? '').isEmpty;
     _qtyCtrl = TextEditingController(text: '1');
 
     if (e != null && e.diskonNilai > 0) {
@@ -1620,7 +1654,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       variants: hasMultiVariants ? variants : const [],
       customAddons: _addons,
       deskripsi: _descCtrl.text.trim(),
-      gambarUrl: _imgCtrl.text.trim(),
+      gambarUrl: widget.settings.resolveMediaImageUrl(_imgCtrl.text),
       isAvailable: _isAvailable,
       branchId: _branchId,
       resep: _recipes,
@@ -2084,67 +2118,96 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                     const SizedBox(height: 10),
 
                     _sectionLabel('Foto Produk'),
-                    Row(
-                      children: [
-                        Container(
-                          width: 94,
-                          height: 68,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: PosColors.border),
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(13),
-                            child: _imgCtrl.text.trim().isNotEmpty
-                                ? Image.network(
-                                    _imgCtrl.text.trim(),
-                                    fit: BoxFit.cover,
-                                    cacheWidth: 220,
-                                    filterQuality: FilterQuality.low,
-                                    gaplessPlayback: true,
-                                    errorBuilder: (_, _, _) => const Icon(
-                                      Icons.image_not_supported_outlined,
-                                      color: PosColors.mutedText,
-                                    ),
-                                  )
-                                : const Icon(
-                                    Icons.local_cafe_outlined,
-                                    color: PosColors.caramel,
-                                  ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: PosColors.espresso,
-                            side: const BorderSide(color: PosColors.border),
-                            shape: RoundedRectangleBorder(
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: PosColors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 112,
+                            height: 84,
+                            decoration: BoxDecoration(
+                              color: PosColors.softCream,
                               borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: PosColors.border),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(11),
+                              child: _imgCtrl.text.trim().isNotEmpty
+                                  ? CafeImageView(
+                                      source: _imgCtrl.text.trim(),
+                                      fit: BoxFit.cover,
+                                      cacheWidth: 240,
+                                      fallback: const Icon(
+                                        Icons.image_not_supported_outlined,
+                                        color: PosColors.mutedText,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.local_cafe_outlined,
+                                      color: PosColors.caramel,
+                                      size: 32,
+                                    ),
                             ),
                           ),
-                          onPressed: () => setState(
-                            () => _showImageUrlInput = !_showImageUrlInput,
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Gunakan PNG atau JPG yang jelas. Pilih foto dari Galeri Database atau upload langsung tanpa memasukkan URL.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: PosColors.mutedText,
+                                    height: 1.35,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    FilledButton.tonal(
+                                      onPressed: () async {
+                                        final picked =
+                                            await showMediaGalleryDialog(
+                                          context,
+                                          settings: widget.settings,
+                                          menus: widget.menus,
+                                          mediaRepo: widget.mediaRepo,
+                                          initialMedia: widget.initialMedia,
+                                          activeBranchId: widget.activeBranchId,
+                                          pickerMode: true,
+                                          onPickImage: widget.onPickImage,
+                                        );
+                                        if (picked != null && mounted) {
+                                          setState(() => _imgCtrl.text = picked);
+                                        }
+                                      },
+                                      child: const Text('Ubah'),
+                                    ),
+                                    if (_imgCtrl.text.trim().isNotEmpty)
+                                      OutlinedButton(
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: PosColors.danger,
+                                        ),
+                                        onPressed: () =>
+                                            setState(() => _imgCtrl.clear()),
+                                        child: const Text('Hapus'),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
-                          child: Text(
-                            _showImageUrlInput ? 'Tutup URL' : 'Ganti foto',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (_showImageUrlInput) ...[
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: _imgCtrl,
-                        onChanged: (_) => setState(() {}),
-                        decoration: _cleanInputDecoration(
-                          labelText: 'URL Gambar Produk',
-                          hintText: 'https://...',
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                     const SizedBox(height: 14),
 
                     _sectionLabel('Deskripsi Menu'),
@@ -2563,7 +2626,9 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               variants: hasMultiVariants ? variants : const [],
                               customAddons: _addons,
                               deskripsi: _descCtrl.text.trim(),
-                              gambarUrl: _imgCtrl.text.trim(),
+                              gambarUrl: widget.settings.resolveMediaImageUrl(
+                                _imgCtrl.text,
+                              ),
                               isAvailable: _isAvailable,
                               branchId: _branchId,
                               resep: _recipes,

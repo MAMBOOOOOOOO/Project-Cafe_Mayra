@@ -216,13 +216,11 @@ class _PosShowcaseCarouselState extends State<PosShowcaseCarousel> {
                 key: ValueKey('${current.keyId}_$safeIndex'),
                 fit: StackFit.expand,
                 children: [
-                  Image.network(
-                    current.imageUrl,
+                  CafeImageView(
+                    source: current.imageUrl,
                     fit: BoxFit.cover,
                     cacheWidth: 960,
-                    filterQuality: FilterQuality.low,
-                    gaplessPlayback: true,
-                    errorBuilder: (_, _, _) => Container(
+                    fallback: Container(
                       color: PosColors.espresso,
                       child: const Icon(
                         Icons.local_cafe_rounded,

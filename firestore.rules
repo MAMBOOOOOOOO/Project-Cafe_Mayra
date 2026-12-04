@@ -148,5 +148,21 @@ service cloud.firestore {
       allow read, create, update: if isSignedIn();
       allow delete: if isStaff();
     }
+
+    function isValidMediaImage(data) {
+      return data.keys().hasAll(['nama', 'url']) &&
+        data.nama is string &&
+        data.nama.size() <= 120 &&
+        data.url is string &&
+        data.url.size() > 0 &&
+        data.url.size() <= 500000;
+    }
+
+    // Media gallery images: public read for menu/display assets, Manager/Admin write
+    match /media_images/{imageId} {
+      allow read: if true;
+      allow create, update: if isManager() && isValidMediaImage(request.resource.data);
+      allow delete: if isManager();
+    }
   }
 }

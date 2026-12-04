@@ -772,19 +772,17 @@ class _PosCashierPageState extends State<PosCashierPage>
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(12),
                               child: menu.gambarUrl.isNotEmpty
-                                  ? Image.network(
-                                      menu.gambarUrl,
+                                  ? CafeImageView(
+                                      source: menu.gambarUrl,
                                       fit: BoxFit.contain,
                                       cacheWidth: 260,
-                                      filterQuality: FilterQuality.low,
-                                      gaplessPlayback: true,
-                                    errorBuilder: (_, _, _) => Icon(
-                                      _iconForCategory(menu.kategori),
-                                      color: widget.settings
-                                          .colorForCategory(menu.kategori),
-                                      size: 40,
-                                    ),
-                                  )
+                                      fallback: Icon(
+                                        _iconForCategory(menu.kategori),
+                                        color: widget.settings
+                                            .colorForCategory(menu.kategori),
+                                        size: 40,
+                                      ),
+                                    )
                                 : Icon(
                                     _iconForCategory(menu.kategori),
                                     color: widget.settings
@@ -2762,15 +2760,11 @@ class _PosCashierPageState extends State<PosCashierPage>
                                                   .withValues(alpha: 0.14)
                                               : Colors.grey.shade200,
                                           child: menu.gambarUrl.isNotEmpty
-                                              ? Image.network(
-                                                  menu.gambarUrl,
+                                              ? CafeImageView(
+                                                  source: menu.gambarUrl,
                                                   fit: BoxFit.cover,
                                                   cacheWidth: 360,
-                                                  filterQuality:
-                                                      FilterQuality.low,
-                                                  gaplessPlayback: true,
-                                                  errorBuilder: (_, _, _) =>
-                                                      Icon(
+                                                  fallback: Icon(
                                                     _iconForCategory(
                                                       menu.kategori,
                                                     ),

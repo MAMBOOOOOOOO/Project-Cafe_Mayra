@@ -6,6 +6,7 @@ import 'package:cafe_mayra_pos/screens/customer_accounts_page.dart';
 import 'package:cafe_mayra_pos/screens/customer_app_config_page.dart';
 import 'package:cafe_mayra_pos/screens/customer_display_window_page.dart';
 import 'package:cafe_mayra_pos/screens/inventory_page.dart';
+import 'package:cafe_mayra_pos/screens/media_gallery_page.dart';
 import 'package:cafe_mayra_pos/screens/menu_management_page.dart';
 import 'package:cafe_mayra_pos/screens/pos_cashier_page.dart';
 import 'package:cafe_mayra_pos/screens/pos_shell.dart';
@@ -17,6 +18,7 @@ import 'package:cafe_mayra_pos/screens/transactions_page.dart';
 import 'package:cafe_mayra_pos/services/thermal_printer_service.dart';
 import 'package:cafe_mayra_pos/widgets/debug_reset_dialog.dart';
 import 'package:cafe_mayra_pos/widgets/hover_data_row.dart';
+import 'package:cafe_mayra_pos/widgets/media_gallery_dialog.dart';
 import 'package:cafe_mayra_pos/widgets/pos_showcase_carousel.dart';
 import 'package:cafe_mayra_pos/widgets/unsaved_settings_bar.dart';
 import 'package:flutter/gestures.dart';
@@ -3923,6 +3925,133 @@ void main() {
     expect(escPos.take(2).toList(), [0x1B, 0x40]);
     expect(String.fromCharCodes(escPos), contains('CAFE MAYRA'));
     expect(String.fromCharCodes(escPos), contains('Iced Americano'));
+  });
+
+  testWidgets(
+      'MenuManagementPage picks image from database gallery and blocks deleting linked image',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    const serverImgUrl =
+        'https://rajaantawijaya.my.id/project/cafe_mayra/images/kopi-susu.jpg';
+    final initialMedia = [
+      MediaImageItem(
+        imageId: 'img_1',
+        nama: 'Kopi Susu Gula Aren',
+        url: serverImgUrl,
+        createdAt: DateTime(2026, 12, 4),
+      ),
+    ];
+    MenuItemModel? savedMenu;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuManagementPage(
+            menus: const [
+              MenuItemModel(
+                menuId: 'm_used',
+                nama: 'Es Kopi Susu',
+                kategori: 'Kopi',
+                harga: 22000,
+                deskripsi: '',
+                gambarUrl: serverImgUrl,
+                isAvailable: true,
+              ),
+            ],
+            inventory: const [],
+            initialMedia: initialMedia,
+            onSaveMenu: (item) async => savedMenu = item,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. Buka Lihat Foto dan cek guard hapus foto yang masih dipakai menu
+    await tester.tap(find.text('Lihat Foto'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kopi Susu Gula Aren'), findsOneWidget);
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(MediaGalleryDialog),
+            matching: find.byIcon(Icons.delete_outline),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Foto Tidak Dapat Dihapus'), findsOneWidget);
+    await tester.tap(find.text('Mengerti'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+
+    // 2. Tambah Menu dan pilih foto lewat tombol Ubah (tanpa URL manual)
+    await tester.tap(find.text('Tambah Menu'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Menu'),
+      'Latte Spesial',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga Normal (Rp)'),
+      '25000',
+    );
+    await tester.ensureVisible(find.text('Ubah'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ubah'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kopi Susu Gula Aren'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(savedMenu, isNotNull);
+    expect(savedMenu!.gambarUrl, serverImgUrl);
+  });
+
+  testWidgets(
+      'MediaGalleryPage renders Upload Foto card, saves uploaded photo to database, and lists all photos',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    const tinyPngBase64 =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MediaGalleryPage(
+            settings: const CafeSettings(),
+            menus: const [],
+            initialMedia: const [],
+            onPickImage: () async => tinyPngBase64,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lihat Foto & Galeri Database'), findsOneWidget);
+    await tester.tap(find.text('Upload Foto'));
+    await tester.pumpAndSettle();
+    expect(find.text('Simpan Foto Baru'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Foto'),
+      'Foto Matcha Baru',
+    );
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Foto Matcha Baru'), findsOneWidget);
+    expect(find.text('1 Foto'), findsOneWidget);
+    expect(find.byType(CafeImageView), findsWidgets);
   });
 }
 

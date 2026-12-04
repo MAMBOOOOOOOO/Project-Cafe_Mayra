@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/window_launcher.dart';
 import '../theme/pos_theme.dart';
+import '../widgets/media_gallery_dialog.dart';
 import '../widgets/unsaved_settings_bar.dart';
 import 'customer_display_window_page.dart';
 
@@ -13,6 +14,8 @@ class SecondDisplayConfigPage extends StatefulWidget {
     required this.menus,
     this.activeBranchId = '',
     this.settingsRepo,
+    this.mediaRepo,
+    this.initialMedia,
     this.onSaveSettings,
   });
 
@@ -20,6 +23,8 @@ class SecondDisplayConfigPage extends StatefulWidget {
   final List<MenuItemModel> menus;
   final String activeBranchId;
   final SettingsRepository? settingsRepo;
+  final MediaRepository? mediaRepo;
+  final List<MediaImageItem>? initialMedia;
   final Future<void> Function(CafeSettings updated)? onSaveSettings;
 
   @override
@@ -167,7 +172,14 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
     final existing = editIndex != null ? _customSlides[editIndex] : null;
     final result = await showDialog<DisplayCustomSlide>(
       context: context,
-      builder: (_) => _SlideEditorDialog(existing: existing),
+      builder: (_) => _SlideEditorDialog(
+        existing: existing,
+        settings: _draftSettings,
+        menus: widget.menus,
+        mediaRepo: widget.mediaRepo,
+        initialMedia: widget.initialMedia,
+        activeBranchId: widget.activeBranchId,
+      ),
     );
 
     if (result != null && mounted) {
@@ -642,13 +654,11 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                             height: 56,
                             color: PosColors.softCream,
                             child: slide.imageUrl.isNotEmpty
-                                ? Image.network(
-                                    slide.imageUrl,
+                                ? CafeImageView(
+                                    source: slide.imageUrl,
                                     fit: BoxFit.cover,
                                     cacheWidth: 160,
-                                    filterQuality: FilterQuality.low,
-                                    gaplessPlayback: true,
-                                    errorBuilder: (_, _, _) => const Icon(
+                                    fallback: const Icon(
                                       Icons.image_outlined,
                                       color: PosColors.caramel,
                                     ),
@@ -817,9 +827,21 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
 }
 
 class _SlideEditorDialog extends StatefulWidget {
-  const _SlideEditorDialog({this.existing});
+  const _SlideEditorDialog({
+    this.existing,
+    this.settings = const CafeSettings(),
+    this.menus = const [],
+    this.mediaRepo,
+    this.initialMedia,
+    this.activeBranchId = '',
+  });
 
   final DisplayCustomSlide? existing;
+  final CafeSettings settings;
+  final List<MenuItemModel> menus;
+  final MediaRepository? mediaRepo;
+  final List<MediaImageItem>? initialMedia;
+  final String activeBranchId;
 
   @override
   State<_SlideEditorDialog> createState() => _SlideEditorDialogState();
@@ -893,40 +915,98 @@ class _SlideEditorDialogState extends State<_SlideEditorDialog> {
                     hintText: 'Contoh: Pesan sekarang lewat Aplikasi Customer!',
                   ),
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _imageCtrl,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'URL Gambar Slide',
-                    hintText: 'https://...',
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: PosColors.softCream,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: PosColors.border),
                   ),
-                ),
-                if (_imageCtrl.text.trim().isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: SizedBox(
-                      height: 110,
-                      width: double.infinity,
-                      child: Image.network(
-                        _imageCtrl.text.trim(),
-                        fit: BoxFit.cover,
-                        cacheWidth: 480,
-                        filterQuality: FilterQuality.low,
-                        gaplessPlayback: true,
-                        errorBuilder: (_, _, _) => Container(
-                          color: PosColors.softCream,
-                          alignment: Alignment.center,
-                          child: const Text(
-                            'Preview gambar tidak dapat dimuat',
-                            style: TextStyle(fontSize: 12),
-                          ),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          width: 96,
+                          height: 72,
+                          color: Colors.white,
+                          child: _imageCtrl.text.trim().isNotEmpty
+                              ? CafeImageView(
+                                  source: _imageCtrl.text.trim(),
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 320,
+                                  fallback: const Icon(
+                                    Icons.image_not_supported_outlined,
+                                    color: PosColors.mutedText,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.photo_camera_outlined,
+                                  color: PosColors.caramel,
+                                ),
                         ),
                       ),
-                    ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Foto Slide Layar ke-2',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Pilih atau upload foto dari Galeri Database tanpa URL.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: PosColors.mutedText,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                FilledButton.tonal(
+                                  onPressed: () async {
+                                    final picked =
+                                        await showMediaGalleryDialog(
+                                      context,
+                                      settings: widget.settings,
+                                      menus: widget.menus,
+                                      mediaRepo: widget.mediaRepo,
+                                      initialMedia: widget.initialMedia,
+                                      activeBranchId: widget.activeBranchId,
+                                      pickerMode: true,
+                                    );
+                                    if (picked != null && mounted) {
+                                      setState(() => _imageCtrl.text = picked);
+                                    }
+                                  },
+                                  child: const Text('Ubah'),
+                                ),
+                                if (_imageCtrl.text.trim().isNotEmpty)
+                                  OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: PosColors.danger,
+                                    ),
+                                    onPressed: () =>
+                                        setState(() => _imageCtrl.clear()),
+                                    child: const Text('Hapus'),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
                 const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -957,7 +1037,7 @@ class _SlideEditorDialogState extends State<_SlideEditorDialog> {
                     : _badgeCtrl.text.trim(),
                 title: _titleCtrl.text.trim(),
                 subtitle: _subtitleCtrl.text.trim(),
-                imageUrl: _imageCtrl.text.trim(),
+                imageUrl: widget.settings.resolveMediaImageUrl(_imageCtrl.text),
                 isActive: _active,
               ),
             );

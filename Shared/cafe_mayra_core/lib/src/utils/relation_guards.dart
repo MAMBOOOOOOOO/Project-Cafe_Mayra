@@ -212,4 +212,42 @@ class RelationGuards {
       ],
     );
   }
+
+  /// Mengecek apakah gambar galeri masih dipakai oleh menu atau slide Layar ke-2.
+  static RelationCheckResult checkMediaDelete({
+    required String imageUrl,
+    String imageName = '',
+    List<MenuItemModel> menus = const [],
+    CafeSettings settings = const CafeSettings(),
+  }) {
+    final cleanUrl = imageUrl.trim();
+    if (cleanUrl.isEmpty) return const RelationCheckResult();
+
+    final reasons = <String>[];
+    final linkedMenus =
+        menus.where((m) => m.gambarUrl.trim() == cleanUrl).toList();
+    if (linkedMenus.isNotEmpty) {
+      reasons.add(
+        '• Masih dipakai oleh ${linkedMenus.length} menu (${_formatPreview(linkedMenus.map((m) => m.nama).toList())}).',
+      );
+    }
+
+    final linkedSlides = settings.displayCustomSlides
+        .where((s) => s.imageUrl.trim() == cleanUrl)
+        .toList();
+    if (linkedSlides.isNotEmpty) {
+      reasons.add(
+        '• Masih dipakai di ${linkedSlides.length} slide Layar ke-2 (${_formatPreview(linkedSlides.map((s) => s.title).toList())}).',
+      );
+    }
+
+    if (reasons.isEmpty) return const RelationCheckResult();
+    final label = imageName.trim().isNotEmpty ? '"$imageName"' : 'ini';
+    return RelationCheckResult(
+      reasons: [
+        'Gambar $label tidak dapat dihapus dari database karena masih digunakan:',
+        ...reasons,
+      ],
+    );
+  }
 }

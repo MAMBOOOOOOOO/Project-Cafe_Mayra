@@ -69,6 +69,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
   late final TextEditingController _taxCtrl;
   late final TextEditingController _serviceCtrl;
   late final TextEditingController _qrisIdCtrl;
+  late final TextEditingController _mediaBaseUrlCtrl;
 
   final List<_BankAccountControllers> _bankCtrls = [];
 
@@ -110,6 +111,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     _taxCtrl = TextEditingController()..addListener(_onChanged);
     _serviceCtrl = TextEditingController()..addListener(_onChanged);
     _qrisIdCtrl = TextEditingController()..addListener(_onChanged);
+    _mediaBaseUrlCtrl = TextEditingController()..addListener(_onChanged);
     _syncFromWidget(widget.settings, fallbackBankIfEmpty: true);
   }
 
@@ -164,6 +166,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
       _taxCtrl.text = s.pajakPersen.toString();
       _serviceCtrl.text = s.servicePersen.toString();
       _qrisIdCtrl.text = s.qrisMerchantId;
+      _mediaBaseUrlCtrl.text = s.mediaBaseUrl;
       _printMode = s.printMode;
       _serialBaudRate = const [9600, 19200, 38400, 57600, 115200]
               .contains(s.serialBaudRate)
@@ -199,6 +202,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     _taxCtrl.dispose();
     _serviceCtrl.dispose();
     _qrisIdCtrl.dispose();
+    _mediaBaseUrlCtrl.dispose();
     _clearBankControllers();
     super.dispose();
   }
@@ -238,6 +242,9 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         qrisMerchantId: _qrisIdCtrl.text.trim(),
         qrisImageBase64: _qrisImageBase64,
         transferAccounts: _currentAccounts,
+        mediaBaseUrl: _mediaBaseUrlCtrl.text.trim().isNotEmpty
+            ? _mediaBaseUrlCtrl.text.trim()
+            : CafeSettings.defaultMediaBaseUrl,
       );
 
   bool _listEquals<T>(List<T> a, List<T> b) {
@@ -272,6 +279,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         d.kreditEnabled != b.kreditEnabled ||
         d.qrisMerchantId != b.qrisMerchantId.trim() ||
         d.qrisImageBase64 != b.qrisImageBase64 ||
+        d.mediaBaseUrl != b.mediaBaseUrl ||
         !_listEquals(d.transferAccounts, b.transferAccounts);
   }
 
@@ -1070,6 +1078,16 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
             ),
             value: _enableSecondDisplay,
             onChanged: (v) => setState(() => _enableSecondDisplay = v),
+          ),
+          const Divider(height: 20),
+          TextField(
+            controller: _mediaBaseUrlCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Folder Gambar Server (URL Base)',
+              hintText: 'https://rajaantawijaya.my.id/project/cafe_mayra/images/',
+              helperText:
+                  'Saat menambah gambar di Galeri hanya dengan nama file, URL folder ini otomatis digabungkan.',
+            ),
           ),
         ],
       ),

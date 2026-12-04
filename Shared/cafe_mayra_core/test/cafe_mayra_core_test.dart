@@ -1456,6 +1456,49 @@ void main() {
         inventory: [branchInventory],
       );
       expect(branchAllowed.hasRelations, isFalse);
+
+      const mediaSettings = CafeSettings(
+        mediaBaseUrl: 'https://rajaantawijaya.my.id/project/cafe_mayra/images/',
+      );
+      expect(
+        mediaSettings.resolveMediaImageUrl('kopi-susu.jpg'),
+        'https://rajaantawijaya.my.id/project/cafe_mayra/images/kopi-susu.jpg',
+      );
+      expect(
+        mediaSettings.resolveMediaImageUrl('https://cdn.example.com/a.jpg'),
+        'https://cdn.example.com/a.jpg',
+      );
+
+      final mediaItem = MediaImageItem(
+        imageId: 'img_1',
+        nama: 'Kopi Susu',
+        url: 'https://rajaantawijaya.my.id/project/cafe_mayra/images/kopi-susu.jpg',
+        createdAt: DateTime(2026, 12, 4),
+      );
+      final roundTripMedia = MediaImageItem.fromMap(
+        mediaItem.toMap(),
+        id: mediaItem.imageId,
+      );
+      expect(roundTripMedia.nama, 'Kopi Susu');
+      expect(roundTripMedia.url, mediaItem.url);
+
+      final mediaBlocked = RelationGuards.checkMediaDelete(
+        imageUrl: mediaItem.url,
+        imageName: mediaItem.nama,
+        menus: [
+          MenuItemModel(
+            menuId: 'm_media',
+            nama: 'Es Kopi Susu',
+            kategori: 'Kopi',
+            harga: 22000,
+            deskripsi: '',
+            gambarUrl: mediaItem.url,
+            isAvailable: true,
+          ),
+        ],
+      );
+      expect(mediaBlocked.hasRelations, isTrue);
+      expect(mediaBlocked.message, contains('Es Kopi Susu'));
     });
   });
 }

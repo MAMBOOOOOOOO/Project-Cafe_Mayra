@@ -13,6 +13,7 @@ import 'customer_accounts_page.dart';
 import 'customer_app_config_page.dart';
 import 'customer_display_window_page.dart';
 import 'inventory_page.dart';
+import 'media_gallery_page.dart';
 import 'menu_management_page.dart';
 import 'pos_cashier_page.dart';
 import 'reports_page.dart';
@@ -29,6 +30,7 @@ enum _NavId {
   customers,
   menuCatalog,
   inventory,
+  mediaGallery,
   customerAppConfig,
   secondDisplayConfig,
   settings,
@@ -824,6 +826,8 @@ class _PosShellState extends State<PosShell> {
         return 'Katalog Menu';
       case _NavId.inventory:
         return 'Stok Bahan Baku';
+      case _NavId.mediaGallery:
+        return 'Lihat Foto';
       case _NavId.customerAppConfig:
         return 'Aplikasi Customer';
       case _NavId.secondDisplayConfig:
@@ -906,6 +910,12 @@ class _PosShellState extends State<PosShell> {
           activeBranchId: _activeBranchId,
           inventoryRepo: _inventoryRepo,
           settingsRepo: _settingsRepo,
+        );
+      case _NavId.mediaGallery:
+        return MediaGalleryPage(
+          settings: _settings,
+          menus: _menus,
+          activeBranchId: _activeBranchId,
         );
       case _NavId.customerAppConfig:
         return CustomerAppConfigPage(
@@ -1437,6 +1447,8 @@ class _CompactNavRail extends StatelessWidget {
         return 'Menu';
       case _NavId.inventory:
         return 'Stok';
+      case _NavId.mediaGallery:
+        return 'Foto';
       case _NavId.customerAppConfig:
         return 'App Cust';
       case _NavId.secondDisplayConfig:
@@ -1800,6 +1812,11 @@ List<_NavGroup> _buildNavGroupsForRole(
             id: _NavId.inventory,
             label: 'Stok Bahan Baku',
             icon: Icons.inventory_2_outlined,
+          ),
+          _NavItem(
+            id: _NavId.mediaGallery,
+            label: 'Lihat Foto',
+            icon: Icons.photo_library_outlined,
           ),
         ],
       ),

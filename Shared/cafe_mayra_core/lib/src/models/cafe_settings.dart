@@ -504,7 +504,12 @@ class CafeSettings {
     this.iceLevelOptions = defaultIceLevels,
     this.quickNotePresets = defaultQuickNotes,
     this.inventoryUnits = defaultInventoryUnits,
+    this.mediaBaseUrl = defaultMediaBaseUrl,
+    this.mediaUploadUrl = '',
   });
+
+  static const String defaultMediaBaseUrl =
+      'https://rajaantawijaya.my.id/project/cafe_mayra/images/';
 
   final String namaKafe;
   final String slogan;
@@ -554,6 +559,25 @@ class CafeSettings {
   final List<String> iceLevelOptions;
   final List<String> quickNotePresets;
   final List<String> inventoryUnits;
+  final String mediaBaseUrl;
+  final String mediaUploadUrl;
+
+  String resolveMediaImageUrl(String rawInput) {
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) return '';
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('http://') ||
+        lower.startsWith('https://') ||
+        lower.startsWith('data:image/')) {
+      return trimmed;
+    }
+    final rawBase = mediaBaseUrl.trim().isNotEmpty
+        ? mediaBaseUrl.trim()
+        : defaultMediaBaseUrl;
+    final normalizedBase = rawBase.endsWith('/') ? rawBase : '$rawBase/';
+    final cleanFile = trimmed.replaceFirst(RegExp(r'^/+'), '');
+    return '$normalizedBase$cleanFile';
+  }
 
   List<MenuAddonOption> get allPresetAddons {
     final result = <MenuAddonOption>[];
@@ -962,6 +986,11 @@ class CafeSettings {
         );
         return parsed.isEmpty ? defaultInventoryUnits : parsed;
       }(),
+      mediaBaseUrl: (map['media_base_url'] as String?)?.trim().isNotEmpty ==
+              true
+          ? (map['media_base_url'] as String).trim()
+          : defaultMediaBaseUrl,
+      mediaUploadUrl: ((map['media_upload_url'] as String?) ?? '').trim(),
     );
   }
 
@@ -1018,6 +1047,8 @@ class CafeSettings {
       'ice_level_options': iceLevelOptions,
       'quick_note_presets': quickNotePresets,
       'inventory_units': inventoryUnits,
+      'media_base_url': mediaBaseUrl,
+      'media_upload_url': mediaUploadUrl,
     };
   }
 
@@ -1070,6 +1101,8 @@ class CafeSettings {
     List<String>? iceLevelOptions,
     List<String>? quickNotePresets,
     List<String>? inventoryUnits,
+    String? mediaBaseUrl,
+    String? mediaUploadUrl,
   }) {
     return CafeSettings(
       namaKafe: namaKafe ?? this.namaKafe,
@@ -1126,6 +1159,8 @@ class CafeSettings {
       iceLevelOptions: iceLevelOptions ?? this.iceLevelOptions,
       quickNotePresets: quickNotePresets ?? this.quickNotePresets,
       inventoryUnits: inventoryUnits ?? this.inventoryUnits,
+      mediaBaseUrl: mediaBaseUrl ?? this.mediaBaseUrl,
+      mediaUploadUrl: mediaUploadUrl ?? this.mediaUploadUrl,
     );
   }
 }

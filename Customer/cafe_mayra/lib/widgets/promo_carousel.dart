@@ -224,13 +224,11 @@ class _ShowcaseSlideCard extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Image.network(
-            imageUrl,
+          CafeImageView(
+            source: imageUrl,
             fit: BoxFit.cover,
             cacheWidth: 960,
-            filterQuality: FilterQuality.low,
-            gaplessPlayback: true,
-            errorBuilder: (_, _, _) => Container(
+            fallback: Container(
               color: CustomerColors.espresso,
               child: const Icon(
                 Icons.local_cafe_rounded,

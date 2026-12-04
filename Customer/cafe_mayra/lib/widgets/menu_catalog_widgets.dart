@@ -59,13 +59,11 @@ class MenuShowcaseTile extends StatelessWidget {
                           ? CustomerColors.softLatte
                           : Colors.grey.shade200,
                       child: menu.gambarUrl.isNotEmpty
-                          ? Image.network(
-                              menu.gambarUrl,
+                          ? CafeImageView(
+                              source: menu.gambarUrl,
                               fit: BoxFit.cover,
                               cacheWidth: 240,
-                              filterQuality: FilterQuality.low,
-                              gaplessPlayback: true,
-                              errorBuilder: (_, _, _) => Icon(
+                              fallback: Icon(
                                 settings.iconForCategory(menu.kategori),
                                 color: available
                                     ? settings.colorForCategory(menu.kategori)
@@ -502,15 +500,14 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
         fit: StackFit.expand,
         children: [
           if (hasImage)
-            Image.network(
-              menu.gambarUrl.trim(),
+            CafeImageView(
+              source: menu.gambarUrl.trim(),
               width: double.infinity,
               height: heroHeight,
               fit: BoxFit.cover,
               cacheWidth: 960,
               filterQuality: FilterQuality.medium,
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) => buildFallback(),
+              fallback: buildFallback(),
             )
           else
             buildFallback(),
