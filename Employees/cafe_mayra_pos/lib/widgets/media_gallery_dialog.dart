@@ -1,6 +1,7 @@
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import '../services/image_picker_helper.dart';
+import '../services/media_upload_service.dart';
 import '../theme/pos_theme.dart';
 import 'relation_blocked_dialog.dart';
 
@@ -188,10 +189,20 @@ class _MediaGalleryDialogState extends State<MediaGalleryDialog> {
       );
       if (label == null || !mounted) return;
 
+      final uploadEndpoint = widget.settings.mediaUploadUrl.trim().isNotEmpty
+          ? widget.settings.mediaUploadUrl.trim()
+          : CafeSettings.defaultMediaUploadUrl;
+      final uploadedServerUrl = await MediaUploadService.uploadImage(
+        uploadUrl: uploadEndpoint,
+        fileName: label,
+        base64Data: dataUri,
+      );
+      final storedUrl = uploadedServerUrl ?? dataUri;
+
       final item = MediaImageItem(
         imageId: '',
         nama: label,
-        url: dataUri,
+        url: storedUrl,
         branchId: widget.activeBranchId.trim(),
         createdAt: DateTime.now(),
       );
@@ -210,7 +221,7 @@ class _MediaGalleryDialogState extends State<MediaGalleryDialog> {
       }
       if (!mounted) return;
       if (widget.pickerMode) {
-        Navigator.pop(context, dataUri);
+        Navigator.pop(context, storedUrl);
       }
     } catch (e) {
       if (mounted) {
@@ -256,6 +267,16 @@ class _MediaGalleryDialogState extends State<MediaGalleryDialog> {
       ),
     );
     if (confirm != true) return;
+
+    final uploadEndpoint = widget.settings.mediaUploadUrl.trim().isNotEmpty
+        ? widget.settings.mediaUploadUrl.trim()
+        : CafeSettings.defaultMediaUploadUrl;
+    if (item.url.startsWith('http://') || item.url.startsWith('https://')) {
+      await MediaUploadService.deleteImage(
+        uploadUrl: uploadEndpoint,
+        imageUrl: item.url,
+      );
+    }
 
     final repo = _repo;
     if (repo != null) {

@@ -70,6 +70,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
   late final TextEditingController _serviceCtrl;
   late final TextEditingController _qrisIdCtrl;
   late final TextEditingController _mediaBaseUrlCtrl;
+  late final TextEditingController _mediaUploadUrlCtrl;
 
   final List<_BankAccountControllers> _bankCtrls = [];
 
@@ -112,6 +113,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     _serviceCtrl = TextEditingController()..addListener(_onChanged);
     _qrisIdCtrl = TextEditingController()..addListener(_onChanged);
     _mediaBaseUrlCtrl = TextEditingController()..addListener(_onChanged);
+    _mediaUploadUrlCtrl = TextEditingController()..addListener(_onChanged);
     _syncFromWidget(widget.settings, fallbackBankIfEmpty: true);
   }
 
@@ -167,6 +169,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
       _serviceCtrl.text = s.servicePersen.toString();
       _qrisIdCtrl.text = s.qrisMerchantId;
       _mediaBaseUrlCtrl.text = s.mediaBaseUrl;
+      _mediaUploadUrlCtrl.text = s.mediaUploadUrl;
       _printMode = s.printMode;
       _serialBaudRate = const [9600, 19200, 38400, 57600, 115200]
               .contains(s.serialBaudRate)
@@ -203,6 +206,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     _serviceCtrl.dispose();
     _qrisIdCtrl.dispose();
     _mediaBaseUrlCtrl.dispose();
+    _mediaUploadUrlCtrl.dispose();
     _clearBankControllers();
     super.dispose();
   }
@@ -245,6 +249,9 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         mediaBaseUrl: _mediaBaseUrlCtrl.text.trim().isNotEmpty
             ? _mediaBaseUrlCtrl.text.trim()
             : CafeSettings.defaultMediaBaseUrl,
+        mediaUploadUrl: _mediaUploadUrlCtrl.text.trim().isNotEmpty
+            ? _mediaUploadUrlCtrl.text.trim()
+            : CafeSettings.defaultMediaUploadUrl,
       );
 
   bool _listEquals<T>(List<T> a, List<T> b) {
@@ -280,6 +287,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         d.qrisMerchantId != b.qrisMerchantId.trim() ||
         d.qrisImageBase64 != b.qrisImageBase64 ||
         d.mediaBaseUrl != b.mediaBaseUrl ||
+        d.mediaUploadUrl != b.mediaUploadUrl ||
         !_listEquals(d.transferAccounts, b.transferAccounts);
   }
 
@@ -1084,9 +1092,21 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
             controller: _mediaBaseUrlCtrl,
             decoration: const InputDecoration(
               labelText: 'Folder Gambar Server (URL Base)',
-              hintText: 'https://rajaantawijaya.my.id/project/cafe_mayra/images/',
+              hintText:
+                  'https://rajaantawijaya.my.id/project/cafe_mayra/demo/images/',
               helperText:
-                  'Saat menambah gambar di Galeri hanya dengan nama file, URL folder ini otomatis digabungkan.',
+                  'Folder publik tempat file gambar disimpan di server Anda.',
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _mediaUploadUrlCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Endpoint Upload Foto Server (Python API)',
+              hintText:
+                  'https://rajaantawijaya.my.id/project/cafe_mayra/demo/api/upload',
+              helperText:
+                  'Endpoint penerima upload dari POS ke folder images di VPS Anda.',
             ),
           ),
         ],

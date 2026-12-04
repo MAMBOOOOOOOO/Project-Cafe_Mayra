@@ -505,11 +505,13 @@ class CafeSettings {
     this.quickNotePresets = defaultQuickNotes,
     this.inventoryUnits = defaultInventoryUnits,
     this.mediaBaseUrl = defaultMediaBaseUrl,
-    this.mediaUploadUrl = '',
+    this.mediaUploadUrl = defaultMediaUploadUrl,
   });
 
   static const String defaultMediaBaseUrl =
-      'https://rajaantawijaya.my.id/project/cafe_mayra/images/';
+      'https://rajaantawijaya.my.id/project/cafe_mayra/demo/images/';
+  static const String defaultMediaUploadUrl =
+      'https://rajaantawijaya.my.id/project/cafe_mayra/demo/api/upload';
 
   final String namaKafe;
   final String slogan;
@@ -990,7 +992,10 @@ class CafeSettings {
               true
           ? (map['media_base_url'] as String).trim()
           : defaultMediaBaseUrl,
-      mediaUploadUrl: ((map['media_upload_url'] as String?) ?? '').trim(),
+      mediaUploadUrl: (map['media_upload_url'] as String?)?.trim().isNotEmpty ==
+              true
+          ? (map['media_upload_url'] as String).trim()
+          : defaultMediaUploadUrl,
     );
   }
 
