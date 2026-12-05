@@ -564,7 +564,12 @@ class _PosCashierPageState extends State<PosCashierPage>
     double? unitPriceOverride,
     String note = '',
   }) {
-    if (!menu.isOrderableWithInventory(_branchInventory) || qty <= 0) {
+    if (!menu.isOrderableWithInventory(
+          _branchInventory,
+          serviceType: _serviceType,
+          variantName: cupSize,
+        ) ||
+        qty <= 0) {
       return;
     }
     final newItem = OrderItem(
@@ -590,7 +595,12 @@ class _PosCashierPageState extends State<PosCashierPage>
   }
 
   Future<void> _openCustomizeDialog(MenuItemModel menu) async {
-    if (!menu.isOrderableWithInventory(_branchInventory)) return;
+    if (!menu.isOrderableWithInventory(
+      _branchInventory,
+      serviceType: _serviceType,
+    )) {
+      return;
+    }
     int qty = 1;
     final sugarOptions = widget.settings.sugarLevelOptions;
     final iceOptions = widget.settings.iceLevelOptions;
@@ -606,10 +616,16 @@ class _PosCashierPageState extends State<PosCashierPage>
     final isFood = !isDrink;
     final availableVariants = menu.effectiveVariants(isDrink: isDrink);
     final availableAddons = widget.settings.resolveAddonsForMenu(menu);
-    String selectedVariantName =
-        availableVariants.isNotEmpty ? availableVariants.first.nama : '';
+    final invById = {for (final i in _branchInventory) i.itemId: i};
+    final orderableVariant = availableVariants.cast<MenuVariantOption?>().firstWhere(
+          (v) => v!.isAvailableWithInventory(
+            _branchInventory,
+            inventoryById: invById,
+          ),
+          orElse: () => availableVariants.isNotEmpty ? availableVariants.first : null,
+        );
+    String selectedVariantName = orderableVariant?.nama ?? '';
     final Set<String> chosenAddonNames = {};
-    final maxServings = menu.maxServingsFromInventory(_branchInventory);
 
     final quickNotes = widget.settings.quickNotePresets;
 
@@ -633,6 +649,12 @@ class _PosCashierPageState extends State<PosCashierPage>
               .where((a) => chosenAddonNames.contains(a.nama))
               .fold<double>(0, (sum, a) => sum + a.harga);
           final unitPrice = basePrice + addonsExtra;
+          final maxServings = menu.maxServingsFromInventory(
+            _branchInventory,
+            inventoryById: invById,
+            serviceType: _serviceType,
+            variantName: selectedVariantName,
+          );
           Widget optionPill({
             required String label,
             required bool selected,
@@ -979,13 +1001,36 @@ class _PosCashierPageState extends State<PosCashierPage>
                                   children: availableVariants.map((variant) {
                                     final discountedVariantPrice =
                                         menu.discountedPriceFor(variant.harga);
+                                    final variantAvailable =
+                                        variant.isAvailableWithInventory(
+                                      _branchInventory,
+                                      inventoryById: invById,
+                                    );
+                                    final label = variantAvailable
+                                        ? '${variant.nama} (${CurrencyFormatter.formatIdr(discountedVariantPrice)})'
+                                        : '${variant.nama} (Habis)';
                                     return optionPill(
-                                      label:
-                                          '${variant.nama} (${CurrencyFormatter.formatIdr(discountedVariantPrice)})',
-                                      selected:
+                                      label: label,
+                                      selected: variantAvailable &&
                                           selectedVariantName == variant.nama,
-                                      onTap: () => setDialogState(() =>
-                                          selectedVariantName = variant.nama),
+                                      onTap: variantAvailable
+                                          ? () => setDialogState(() {
+                                                selectedVariantName =
+                                                    variant.nama;
+                                                final nextMax =
+                                                    menu.maxServingsFromInventory(
+                                                  _branchInventory,
+                                                  inventoryById: invById,
+                                                  serviceType: _serviceType,
+                                                  variantName: variant.nama,
+                                                );
+                                                if (nextMax != null &&
+                                                    nextMax > 0 &&
+                                                    qty > nextMax) {
+                                                  qty = nextMax;
+                                                }
+                                              })
+                                          : () {},
                                     );
                                   }).toList(),
                                 ),
@@ -1086,19 +1131,28 @@ class _PosCashierPageState extends State<PosCashierPage>
                                   spacing: 6,
                                   runSpacing: 6,
                                   children: availableAddons.map((addon) {
-                                    final selected =
+                                    final addonAvailable =
+                                        addon.isAvailableWithInventory(
+                                      _branchInventory,
+                                      inventoryById: invById,
+                                    );
+                                    final selected = addonAvailable &&
                                         chosenAddonNames.contains(addon.nama);
                                     return InkWell(
                                       borderRadius: BorderRadius.circular(12),
-                                      onTap: () {
-                                        setDialogState(() {
-                                          if (selected) {
-                                            chosenAddonNames.remove(addon.nama);
-                                          } else {
-                                            chosenAddonNames.add(addon.nama);
-                                          }
-                                        });
-                                      },
+                                      onTap: addonAvailable
+                                          ? () {
+                                              setDialogState(() {
+                                                if (selected) {
+                                                  chosenAddonNames
+                                                      .remove(addon.nama);
+                                                } else {
+                                                  chosenAddonNames
+                                                      .add(addon.nama);
+                                                }
+                                              });
+                                            }
+                                          : null,
                                       child: AnimatedContainer(
                                         duration:
                                             const Duration(milliseconds: 150),
@@ -1107,38 +1161,50 @@ class _PosCashierPageState extends State<PosCashierPage>
                                           vertical: 7,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: selected
-                                              ? PosColors.espresso
-                                              : PosColors.canvas,
+                                          color: !addonAvailable
+                                              ? Colors.grey.shade200
+                                              : (selected
+                                                  ? PosColors.espresso
+                                                  : PosColors.canvas),
                                           borderRadius:
                                               BorderRadius.circular(12),
                                           border: Border.all(
-                                            color: selected
-                                                ? PosColors.espresso
-                                                : PosColors.border,
+                                            color: !addonAvailable
+                                                ? Colors.grey.shade300
+                                                : (selected
+                                                    ? PosColors.espresso
+                                                    : PosColors.border),
                                           ),
                                         ),
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Icon(
-                                              selected
-                                                  ? Icons.check_circle_rounded
-                                                  : Icons.add_rounded,
+                                              !addonAvailable
+                                                  ? Icons.block_rounded
+                                                  : (selected
+                                                      ? Icons.check_circle_rounded
+                                                      : Icons.add_rounded),
                                               size: 15,
-                                              color: selected
-                                                  ? PosColors.caramel
-                                                  : PosColors.mutedText,
+                                              color: !addonAvailable
+                                                  ? Colors.grey.shade500
+                                                  : (selected
+                                                      ? PosColors.caramel
+                                                      : PosColors.mutedText),
                                             ),
                                             const SizedBox(width: 5),
                                             Text(
-                                              '${addon.nama} (+${CurrencyFormatter.formatIdr(addon.harga)})',
+                                              addonAvailable
+                                                  ? '${addon.nama} (+${CurrencyFormatter.formatIdr(addon.harga)})'
+                                                  : '${addon.nama} (Habis)',
                                               style: TextStyle(
                                                 fontSize: 12,
                                                 fontWeight: FontWeight.w700,
-                                                color: selected
-                                                    ? Colors.white
-                                                    : PosColors.espresso,
+                                                color: !addonAvailable
+                                                    ? Colors.grey.shade600
+                                                    : (selected
+                                                        ? Colors.white
+                                                        : PosColors.espresso),
                                               ),
                                             ),
                                           ],
@@ -1356,6 +1422,7 @@ class _PosCashierPageState extends State<PosCashierPage>
       final saved = await widget.orderRepo.createOrder(
         order,
         menuCatalog: _branchMenus,
+        settings: widget.settings,
       );
 
       // Always clear the cart once the order has been committed.
@@ -1404,6 +1471,7 @@ class _PosCashierPageState extends State<PosCashierPage>
         finalTotalHarga: payment.finalTotalHarga,
         pembulatan: payment.pembulatan,
         menuCatalog: _branchMenus,
+        settings: widget.settings,
       );
 
       final updated = OrderModel(
@@ -2722,6 +2790,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                       final unavailableLabel = menu.unavailableBadgeLabel(
                         branchInventory,
                         inventoryById: invById,
+                        serviceType: _serviceType,
                         uppercase: true,
                       );
                       final canOrder = unavailableLabel == null;
@@ -2730,6 +2799,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                       final servings = menu.maxServingsFromInventory(
                         branchInventory,
                         inventoryById: invById,
+                        serviceType: _serviceType,
                       );
                       return Card(
                         color: canOrder ? null : const Color(0xFFEEEEEE),

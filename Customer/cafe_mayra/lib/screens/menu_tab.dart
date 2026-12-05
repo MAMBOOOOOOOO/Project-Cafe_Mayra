@@ -673,27 +673,40 @@ class _MenuTabState extends State<MenuTab> {
                             delegate: SliverChildBuilderDelegate(
                               (context, idx) {
                                 final menu = visibleSections[sIdx].items[idx];
-                                final canOrder = menu.isOrderableWithInventory(
-                                  branchInventory,
-                                  inventoryById: invById,
-                                );
-                                final servings = menu.maxServingsFromInventory(
-                                  branchInventory,
-                                  inventoryById: invById,
-                                );
-                                return MenuShowcaseTile(
-                                  menu: menu,
-                                  settings: widget.settings,
-                                  width: null,
-                                  unavailableLabel: canOrder ? null : 'Habis',
-                                  onTap: () => showCustomizeMenuSheet(
-                                    context: context,
-                                    menu: menu,
-                                    settings: widget.settings,
-                                    cart: widget.cart,
-                                    isOrderable: canOrder,
-                                    maxServings: canOrder ? servings : 0,
-                                  ),
+                                return ListenableBuilder(
+                                  listenable: widget.cart,
+                                  builder: (context, _) {
+                                    final serviceType = widget.cart.serviceType;
+                                    final canOrder =
+                                        menu.isOrderableWithInventory(
+                                      branchInventory,
+                                      inventoryById: invById,
+                                      serviceType: serviceType,
+                                    );
+                                    final servings =
+                                        menu.maxServingsFromInventory(
+                                      branchInventory,
+                                      inventoryById: invById,
+                                      serviceType: serviceType,
+                                    );
+                                    return MenuShowcaseTile(
+                                      menu: menu,
+                                      settings: widget.settings,
+                                      width: null,
+                                      unavailableLabel:
+                                          canOrder ? null : 'Habis',
+                                      onTap: () => showCustomizeMenuSheet(
+                                        context: context,
+                                        menu: menu,
+                                        settings: widget.settings,
+                                        cart: widget.cart,
+                                        inventory: branchInventory,
+                                        serviceType: serviceType,
+                                        isOrderable: canOrder,
+                                        maxServings: canOrder ? servings : 0,
+                                      ),
+                                    );
+                                  },
                                 );
                               },
                               childCount: visibleSections[sIdx].items.length,

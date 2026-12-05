@@ -1662,6 +1662,163 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Tambah •'), findsOneWidget);
   });
+
+  testWidgets(
+      'Customer MenuTab handles cup variants, add-on stock-out, and takeaway-only bowl packaging',
+      (tester) async {
+    const tinyPngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    final now = DateTime(2026, 12, 5);
+    final cart = CartController(); // defaults to ServiceType.takeaway
+    addTearDown(cart.dispose);
+    final inventory = [
+      InventoryItem(
+        itemId: 'inv_kopi',
+        namaBahan: 'Biji Kopi',
+        stokSaatIni: 500,
+        satuan: 'gram',
+        batasMinimum: 50,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_cup_16',
+        namaBahan: 'Cup Iced PET 16oz + Lid',
+        stokSaatIni: 10,
+        satuan: 'pcs',
+        batasMinimum: 5,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_cup_hot',
+        namaBahan: 'Cup Hot Paper 12oz + Sleeve',
+        stokSaatIni: 0,
+        satuan: 'pcs',
+        batasMinimum: 5,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_oat',
+        namaBahan: 'Oat Milk',
+        stokSaatIni: 0,
+        satuan: 'ml',
+        batasMinimum: 100,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_beras',
+        namaBahan: 'Beras Jepang',
+        stokSaatIni: 500,
+        satuan: 'gram',
+        batasMinimum: 100,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_bowl',
+        namaBahan: 'Paper Bowl 650ml + Lid',
+        stokSaatIni: 0,
+        satuan: 'pcs',
+        batasMinimum: 5,
+        updatedAt: now,
+      ),
+    ];
+
+    const menus = [
+      MenuItemModel(
+        menuId: 'm_latte',
+        nama: 'Cafe Latte Varian',
+        kategori: 'Kopi',
+        harga: 25000,
+        deskripsi: '',
+        gambarUrl: tinyPngDataUri,
+        isAvailable: true,
+        variants: [
+          MenuVariantOption(
+            nama: 'Regular',
+            harga: 25000,
+            packagingInventoryItemId: 'inv_cup_16',
+            packagingNamaBahan: 'Cup Iced PET 16oz + Lid',
+            packagingQty: 1,
+          ),
+          MenuVariantOption(
+            nama: 'Hot 12oz',
+            harga: 24000,
+            packagingInventoryItemId: 'inv_cup_hot',
+            packagingNamaBahan: 'Cup Hot Paper 12oz + Sleeve',
+            packagingQty: 1,
+          ),
+        ],
+        customAddons: [
+          MenuAddonOption(
+            nama: 'Oat Milk',
+            harga: 7000,
+            inventoryItemId: 'inv_oat',
+            namaBahan: 'Oat Milk',
+            jumlahPakai: 60,
+          ),
+        ],
+        resep: [
+          RecipeIngredient(
+            inventoryItemId: 'inv_kopi',
+            namaBahan: 'Biji Kopi',
+            jumlahPakai: 18,
+          ),
+        ],
+      ),
+      MenuItemModel(
+        menuId: 'm_bowl',
+        nama: 'Katsu Rice Bowl',
+        kategori: 'Makanan Berat',
+        harga: 35000,
+        deskripsi: '',
+        gambarUrl: tinyPngDataUri,
+        isAvailable: true,
+        takeawayPackagingInventoryItemId: 'inv_bowl',
+        takeawayPackagingNamaBahan: 'Paper Bowl 650ml + Lid',
+        takeawayPackagingQty: 1,
+        resep: [
+          RecipeIngredient(
+            inventoryItemId: 'inv_beras',
+            namaBahan: 'Beras Jepang',
+            jumlahPakai: 180,
+          ),
+        ],
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: MenuTab(
+            user: null,
+            cart: cart,
+            menus: menus,
+            inventory: inventory,
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: const CafeSettings(),
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // On Takeaway (default), Katsu Rice Bowl is Habis because Paper Bowl = 0.
+    expect(find.text('Habis'), findsOneWidget);
+
+    // Switching to Dine-In makes Katsu Rice Bowl orderable.
+    cart.setServiceType(ServiceType.dineIn);
+    await tester.pumpAndSettle();
+    expect(find.text('Habis'), findsNothing);
+
+    // Open Cafe Latte Varian: Hot 12oz cup and Oat Milk add-on show Habis.
+    await tester.tap(find.text('Cafe Latte Varian'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hot 12oz'), findsOneWidget);
+    expect(find.text('Habis'), findsOneWidget);
+    expect(find.text('Oat Milk (Habis)'), findsOneWidget);
+    expect(find.textContaining('Tambah •'), findsOneWidget);
+  });
 }
 
 class _FakeCustomerInventoryRepository implements InventoryRepository {

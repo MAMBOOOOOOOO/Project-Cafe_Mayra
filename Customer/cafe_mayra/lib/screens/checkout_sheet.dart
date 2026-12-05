@@ -105,6 +105,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
       await widget.orderRepo.createOrder(
         order,
         menuCatalog: widget.menuCatalog,
+        settings: widget.settings,
         deductInventory: false,
       );
       widget.cart.clear();

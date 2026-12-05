@@ -201,6 +201,8 @@ Future<void> showCustomizeMenuSheet({
   required MenuItemModel menu,
   required CafeSettings settings,
   required CartController cart,
+  List<InventoryItem> inventory = const [],
+  ServiceType? serviceType,
   bool isOrderable = true,
   int? maxServings,
 }) async {
@@ -209,6 +211,8 @@ Future<void> showCustomizeMenuSheet({
       builder: (_) => _CustomizeItemSheet(
         menu: menu,
         settings: settings,
+        inventory: inventory,
+        serviceType: serviceType ?? cart.serviceType,
         useDrinkOptions:
             menu.resolvedCategories.any(settings.categoryUsesDrinkOptions),
         isOrderable: isOrderable,
@@ -436,6 +440,8 @@ class _CustomizeItemSheet extends StatefulWidget {
   const _CustomizeItemSheet({
     required this.menu,
     required this.settings,
+    this.inventory = const [],
+    this.serviceType,
     required this.useDrinkOptions,
     this.isOrderable = true,
     this.maxServings,
@@ -444,6 +450,8 @@ class _CustomizeItemSheet extends StatefulWidget {
 
   final MenuItemModel menu;
   final CafeSettings settings;
+  final List<InventoryItem> inventory;
+  final ServiceType? serviceType;
   final bool useDrinkOptions;
   final bool isOrderable;
   final int? maxServings;
@@ -466,7 +474,15 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
     super.initState();
     final variants =
         widget.menu.effectiveVariants(isDrink: widget.useDrinkOptions);
-    _cupSize = variants.isNotEmpty ? variants.first.nama : '';
+    final invById = {for (final i in widget.inventory) i.itemId: i};
+    final orderableVariant = variants.cast<MenuVariantOption?>().firstWhere(
+          (v) => v!.isAvailableWithInventory(
+            widget.inventory,
+            inventoryById: invById,
+          ),
+          orElse: () => variants.isNotEmpty ? variants.first : null,
+        );
+    _cupSize = orderableVariant?.nama ?? '';
     final sugarOptions = widget.settings.sugarLevelOptions;
     final iceOptions = widget.settings.iceLevelOptions;
     _sugar = sugarOptions.contains('Normal')
@@ -644,6 +660,18 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
     final availableVariants =
         widget.menu.effectiveVariants(isDrink: widget.useDrinkOptions);
     final availableAddons = widget.settings.resolveAddonsForMenu(widget.menu);
+    final invById = {for (final i in widget.inventory) i.itemId: i};
+    final effectiveMaxServings = widget.isOrderable
+        ? (widget.inventory.isNotEmpty
+            ? (widget.menu.maxServingsFromInventory(
+                  widget.inventory,
+                  inventoryById: invById,
+                  serviceType: widget.serviceType,
+                  variantName: _cupSize,
+                ) ??
+                widget.maxServings)
+            : widget.maxServings)
+        : 0;
     final sugarOptions = widget.settings.sugarLevelOptions;
     final iceOptions = widget.settings.iceLevelOptions;
     MenuVariantOption? selectedVariant;
@@ -848,10 +876,32 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                   final variant = availableVariants[idx];
                                   final discountedVariantPrice = widget.menu
                                       .discountedPriceFor(variant.harga);
+                                  final variantAvailable =
+                                      variant.isAvailableWithInventory(
+                                    widget.inventory,
+                                    inventoryById: invById,
+                                  );
+                                  final isSelected =
+                                      variantAvailable && _cupSize == variant.nama;
                                   return _OptionSelectCard(
-                                    selected: _cupSize == variant.nama,
-                                    onTap: () =>
-                                        setState(() => _cupSize = variant.nama),
+                                    selected: isSelected,
+                                    disabled: !variantAvailable,
+                                    onTap: () => setState(() {
+                                      _cupSize = variant.nama;
+                                      final nextMax = widget.inventory.isNotEmpty
+                                          ? widget.menu.maxServingsFromInventory(
+                                              widget.inventory,
+                                              inventoryById: invById,
+                                              serviceType: widget.serviceType,
+                                              variantName: variant.nama,
+                                            )
+                                          : widget.maxServings;
+                                      if (nextMax != null &&
+                                          nextMax > 0 &&
+                                          _qty > nextMax) {
+                                        _qty = nextMax;
+                                      }
+                                    }),
                                     child: Column(
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
@@ -861,28 +911,34 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                           textAlign: TextAlign.center,
                                           style: TextStyle(
                                             fontSize: 13.5,
-                                            fontWeight: _cupSize == variant.nama
+                                            fontWeight: isSelected
                                                 ? FontWeight.w800
                                                 : FontWeight.w600,
-                                            color: _cupSize == variant.nama
-                                                ? CustomerColors.espresso
-                                                : CustomerColors.mutedText,
+                                            color: !variantAvailable
+                                                ? Colors.grey.shade500
+                                                : (isSelected
+                                                    ? CustomerColors.espresso
+                                                    : CustomerColors.mutedText),
                                           ),
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          CurrencyFormatter.formatIdr(
-                                            discountedVariantPrice,
-                                          ),
+                                          variantAvailable
+                                              ? CurrencyFormatter.formatIdr(
+                                                  discountedVariantPrice,
+                                                )
+                                              : 'Habis',
                                           textAlign: TextAlign.center,
                                           style: TextStyle(
                                             fontSize: 11.5,
-                                            fontWeight: _cupSize == variant.nama
+                                            fontWeight: isSelected || !variantAvailable
                                                 ? FontWeight.w700
                                                 : FontWeight.w500,
-                                            color: _cupSize == variant.nama
-                                                ? CustomerColors.caramel
-                                                : CustomerColors.mutedText,
+                                            color: !variantAvailable
+                                                ? CustomerColors.danger
+                                                : (isSelected
+                                                    ? CustomerColors.caramel
+                                                    : CustomerColors.mutedText),
                                           ),
                                         ),
                                       ],
@@ -966,10 +1022,16 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                 itemCount: availableAddons.length,
                                 itemBuilder: (idx) {
                                   final addon = availableAddons[idx];
-                                  final selected =
+                                  final addonAvailable =
+                                      addon.isAvailableWithInventory(
+                                    widget.inventory,
+                                    inventoryById: invById,
+                                  );
+                                  final selected = addonAvailable &&
                                       _selectedAddonNames.contains(addon.nama);
                                   return _OptionSelectCard(
                                     selected: selected,
+                                    disabled: !addonAvailable,
                                     onTap: () {
                                       setState(() {
                                         if (selected) {
@@ -981,16 +1043,20 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                       });
                                     },
                                     child: Text(
-                                      '${addon.nama} (+${CurrencyFormatter.formatIdr(addon.harga)})',
+                                      addonAvailable
+                                          ? '${addon.nama} (+${CurrencyFormatter.formatIdr(addon.harga)})'
+                                          : '${addon.nama} (Habis)',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: selected
                                             ? FontWeight.w700
                                             : FontWeight.w600,
-                                        color: selected
-                                            ? CustomerColors.espresso
-                                            : CustomerColors.mutedText,
+                                        color: !addonAvailable
+                                            ? Colors.grey.shade500
+                                            : (selected
+                                                ? CustomerColors.espresso
+                                                : CustomerColors.mutedText),
                                       ),
                                     ),
                                   );
@@ -1080,8 +1146,8 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                 right: Radius.circular(9),
                               ),
                               onTap: !widget.isOrderable ||
-                                      (widget.maxServings != null &&
-                                          _qty >= widget.maxServings!)
+                                      (effectiveMaxServings != null &&
+                                          _qty >= effectiveMaxServings)
                                   ? null
                                   : () => setState(() => _qty++),
                               child: SizedBox(
@@ -1091,8 +1157,8 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                   Icons.add_rounded,
                                   size: 20,
                                   color: !widget.isOrderable ||
-                                          (widget.maxServings != null &&
-                                              _qty >= widget.maxServings!)
+                                          (effectiveMaxServings != null &&
+                                              _qty >= effectiveMaxServings)
                                       ? CustomerColors.mutedText
                                       : CustomerColors.caramel,
                                 ),
@@ -1166,20 +1232,24 @@ class _OptionSelectCard extends StatelessWidget {
     required this.selected,
     required this.onTap,
     required this.child,
+    this.disabled = false,
   });
 
   final bool selected;
   final VoidCallback onTap;
   final Widget child;
+  final bool disabled;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? CustomerColors.surface : const Color(0xFFF6F4F1),
+      color: disabled
+          ? const Color(0xFFEEEEEE)
+          : (selected ? CustomerColors.surface : const Color(0xFFF6F4F1)),
       borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
+        onTap: disabled ? null : onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 54),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
@@ -1187,7 +1257,9 @@ class _OptionSelectCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: selected ? CustomerColors.caramel : Colors.transparent,
+              color: disabled
+                  ? Colors.grey.shade300
+                  : (selected ? CustomerColors.caramel : Colors.transparent),
               width: 1.6,
             ),
           ),

@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../models/cafe_settings.dart';
 import '../models/enums.dart';
 import '../models/inventory_item.dart';
 import '../models/menu_item.dart';
@@ -93,6 +94,7 @@ class OrderRepository {
   Future<OrderModel> createOrder(
     OrderModel order, {
     List<MenuItemModel> menuCatalog = const [],
+    CafeSettings? settings,
     bool deductInventory = true,
   }) async {
     final docRef =
@@ -137,7 +139,11 @@ class OrderRepository {
         savedOrder.statusBayar == PaymentStatus.lunas &&
         menuCatalog.isNotEmpty) {
       try {
-        await _deductInventoryForOrder(savedOrder, menuCatalog);
+        await _deductInventoryForOrder(
+          savedOrder,
+          menuCatalog,
+          settings: settings,
+        );
       } catch (_) {}
     }
 
@@ -157,6 +163,7 @@ class OrderRepository {
     String? customerName,
     String? catatan,
     List<MenuItemModel> menuCatalog = const [],
+    CafeSettings? settings,
   }) async {
     final now = DateTime.now();
     final effectiveTotal = finalTotalHarga ?? order.totalHarga;
@@ -192,7 +199,11 @@ class OrderRepository {
 
     if (confirmed && menuCatalog.isNotEmpty) {
       try {
-        await _deductInventoryForOrder(order, menuCatalog);
+        await _deductInventoryForOrder(
+          order,
+          menuCatalog,
+          settings: settings,
+        );
       } catch (_) {}
     }
   }
@@ -238,21 +249,91 @@ class OrderRepository {
     await _ordersRef.doc(orderId).delete();
   }
 
-  Future<void> _deductInventoryForOrder(
+  /// Computes total raw material usage per `inventoryItemId` for [order]:
+  /// 1) base menu `resep`,
+  /// 2) selected variant cup packaging (both Dine-In & Takeaway),
+  /// 3) menu takeaway packaging such as Bowl/Bento (Takeaway only), and
+  /// 4) selected add-on ingredients linked on [MenuAddonOption].
+  static Map<String, double> computeInventoryUsage(
     OrderModel order,
-    List<MenuItemModel> menuCatalog,
-  ) async {
+    List<MenuItemModel> menuCatalog, {
+    CafeSettings? settings,
+  }) {
     final menuById = {for (final m in menuCatalog) m.menuId: m};
+    final effectiveSettings = settings ?? const CafeSettings();
     final usage = <String, double>{};
+
+    void addUsage(String invId, double amount) {
+      final cleanId = invId.trim();
+      if (cleanId.isEmpty || amount <= 0) return;
+      usage[cleanId] = (usage[cleanId] ?? 0) + amount;
+    }
+
     for (final item in order.items) {
       final menu = menuById[item.menuId];
-      if (menu == null) continue;
+      if (menu == null || item.qty <= 0) continue;
+
+      // 1) Base recipe ingredients
       for (final ing in menu.resep) {
-        if (ing.inventoryItemId.isEmpty || ing.jumlahPakai <= 0) continue;
-        usage[ing.inventoryItemId] =
-            (usage[ing.inventoryItemId] ?? 0) + (ing.jumlahPakai * item.qty);
+        addUsage(ing.inventoryItemId, ing.jumlahPakai * item.qty);
+      }
+
+      // 2) Cup / variant packaging (applies to both Dine-In and Takeaway)
+      final configuredVariants = menu.variants ?? const <MenuVariantOption>[];
+      if (configuredVariants.isNotEmpty) {
+        final chosenName = item.cupSize.trim().toLowerCase();
+        MenuVariantOption? matchedVariant;
+        if (chosenName.isNotEmpty) {
+          for (final v in configuredVariants) {
+            if (v.nama.trim().toLowerCase() == chosenName) {
+              matchedVariant = v;
+              break;
+            }
+          }
+        }
+        matchedVariant ??= configuredVariants.first;
+        if (matchedVariant.hasPackaging) {
+          addUsage(
+            matchedVariant.packagingInventoryItemId,
+            matchedVariant.packagingQty * item.qty,
+          );
+        }
+      }
+
+      // 3) Takeaway-only packaging (e.g. Paper Bowl for food)
+      if (order.tipeLayanan == ServiceType.takeaway &&
+          menu.hasTakeawayPackaging) {
+        addUsage(
+          menu.takeawayPackagingInventoryItemId,
+          menu.takeawayPackagingQty * item.qty,
+        );
+      }
+
+      // 4) Selected add-on ingredients
+      if (item.selectedAddons.isNotEmpty) {
+        final availableAddons = effectiveSettings.resolveAddonsForMenu(menu);
+        for (final chosenAddon in item.selectedAddons) {
+          final lower = chosenAddon.trim().toLowerCase();
+          if (lower.isEmpty) continue;
+          for (final addon in availableAddons) {
+            if (addon.nama.trim().toLowerCase() == lower &&
+                addon.hasInventoryLink) {
+              addUsage(addon.inventoryItemId, addon.jumlahPakai * item.qty);
+              break;
+            }
+          }
+        }
       }
     }
+    return usage;
+  }
+
+  Future<void> _deductInventoryForOrder(
+    OrderModel order,
+    List<MenuItemModel> menuCatalog, {
+    CafeSettings? settings,
+  }) async {
+    final usage = computeInventoryUsage(order, menuCatalog, settings: settings);
     if (usage.isEmpty) return;
 
     await _firestore.runTransaction((tx) async {

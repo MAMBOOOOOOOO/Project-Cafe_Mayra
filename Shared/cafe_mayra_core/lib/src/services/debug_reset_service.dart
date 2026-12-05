@@ -733,8 +733,12 @@ class DebugResetService {
       ('Es Batu Kristal Food Grade', 'Kristal Ice', 20000, 'gram', 4000, 10000, 30000),
       ('Air Mineral Galon (Panas/Dingin)', 'Aqua', 38000, 'ml', 5000, 19000, 19000),
       ('Cup Iced PET 16oz + Lid', 'Starindo Pack', 350, 'pcs', 75, 50, 57500),
+      ('Cup Iced PET 22oz Large + Lid', 'Starindo Pack', 250, 'pcs', 50, 50, 72500),
       ('Cup Hot Paper 12oz + Sleeve', 'Starindo Pack', 250, 'pcs', 50, 50, 65000),
+      ('Paper Bowl 650ml + Lid', 'EcoPack', 180, 'pcs', 40, 50, 85000),
       ('Kotak Bento & Kantong Takeaway', 'EcoPack', 200, 'pcs', 40, 50, 80000),
+      ('Telur Ayam (Telur Mata Sapi)', 'Farm Fresh', 60, 'pcs', 12, 15, 33000),
+      ('Keju Cheddar & Saus Tambahan', 'Kraft & Heinz', 1000, 'gram', 200, 1000, 95000),
     ];
 
     return [
@@ -787,18 +791,22 @@ class DebugResetService {
   }) {
     final now = nowOverride ?? DateTime.now();
 
-    RecipeIngredient? findIng(List<String> keywords, double qty) {
+    InventoryItem? findInv(List<String> keywords) {
       for (final item in inventory) {
         final lower = item.namaBahan.toLowerCase();
-        if (keywords.any(lower.contains)) {
-          return RecipeIngredient(
-            inventoryItemId: item.itemId,
-            namaBahan: item.namaBahan,
-            jumlahPakai: qty,
-          );
-        }
+        if (keywords.any(lower.contains)) return item;
       }
       return null;
+    }
+
+    RecipeIngredient? findIng(List<String> keywords, double qty) {
+      final found = findInv(keywords);
+      if (found == null) return null;
+      return RecipeIngredient(
+        inventoryItemId: found.itemId,
+        namaBahan: found.namaBahan,
+        jumlahPakai: qty,
+      );
     }
 
     List<RecipeIngredient> buildRecipe(List<(List<String>, double)> specs) {
@@ -809,6 +817,68 @@ class DebugResetService {
       }
       return list;
     }
+
+    final cupIced16 = findInv(const ['16oz', 'iced pet 16']);
+    final cupIced22 = findInv(const ['22oz', 'large']);
+    final cupHot12 = findInv(const ['12oz', 'hot paper']);
+    final paperBowl = findInv(const ['paper bowl', 'bowl']);
+
+    List<MenuVariantOption>? buildCupVariants({
+      required String name,
+      required bool hasSize,
+      required double price,
+      required double upcharge,
+    }) {
+      if (!hasSize) return null;
+      final lower = name.toLowerCase();
+      if (lower.contains('hot')) {
+        return [
+          MenuVariantOption(
+            nama: 'Hot 12oz',
+            harga: price,
+            packagingInventoryItemId: cupHot12?.itemId ?? '',
+            packagingNamaBahan: cupHot12?.namaBahan ?? '',
+            packagingQty: 1,
+          ),
+          MenuVariantOption(
+            nama: 'Large Hot',
+            harga: price + upcharge,
+            packagingInventoryItemId: cupHot12?.itemId ?? '',
+            packagingNamaBahan: cupHot12?.namaBahan ?? '',
+            packagingQty: 1,
+          ),
+        ];
+      }
+      return [
+        MenuVariantOption(
+          nama: 'Regular',
+          harga: price,
+          packagingInventoryItemId: cupIced16?.itemId ?? '',
+          packagingNamaBahan: cupIced16?.namaBahan ?? '',
+          packagingQty: 1,
+        ),
+        MenuVariantOption(
+          nama: 'Hot 12oz',
+          harga: price,
+          packagingInventoryItemId: cupHot12?.itemId ?? '',
+          packagingNamaBahan: cupHot12?.namaBahan ?? '',
+          packagingQty: 1,
+        ),
+        MenuVariantOption(
+          nama: 'Large',
+          harga: price + upcharge,
+          packagingInventoryItemId: cupIced22?.itemId ?? cupIced16?.itemId ?? '',
+          packagingNamaBahan:
+              cupIced22?.namaBahan ?? cupIced16?.namaBahan ?? '',
+          packagingQty: 1,
+        ),
+      ];
+    }
+
+    final linkedDrinkAddons =
+        buildLinkedDrinkAddons(inventory);
+    final linkedFoodAddons =
+        buildLinkedFoodAddons(inventory);
 
     final defs = <(
       String name,
@@ -832,7 +902,7 @@ class DebugResetService {
         0,
         'Espresso arabica blend, susu creamy, dan gula aren organik.',
         'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['kopi'], 18), (['susu'], 150), (['aren'], 25), (['16oz', 'iced'], 1)],
+        [(['kopi'], 18), (['susu'], 150), (['aren'], 25)],
       ),
       (
         'Butterscotch Cheese Cream Latte',
@@ -880,7 +950,7 @@ class DebugResetService {
         0,
         'Double shot espresso arabica segar dengan air mineral panas atau dingin.',
         'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['kopi'], 16), (['air mineral', 'air'], 150), (['es batu'], 100), (['16oz', 'iced'], 1)],
+        [(['kopi'], 16), (['air mineral', 'air'], 150), (['es batu'], 100)],
       ),
       (
         'Hot Caffe Latte',
@@ -892,7 +962,7 @@ class DebugResetService {
         0,
         'Single espresso dengan microfoam susu hangat yang halus.',
         'https://images.unsplash.com/photo-1534778101976-62847782c213?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['kopi'], 18), (['susu'], 180), (['12oz', 'hot'], 1)],
+        [(['kopi'], 18), (['susu'], 180)],
       ),
       (
         'Vanilla Cappuccino Iced',
@@ -1024,7 +1094,7 @@ class DebugResetService {
         0,
         'Nasi hangat dengan ayam katsu krispi dan saus mentai panggang.',
         'https://images.unsplash.com/photo-1569058242253-92a9c755a0ec?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['beras'], 180), (['katsu'], 1), (['mentai'], 30), (['bento'], 1)],
+        [(['beras'], 180), (['katsu'], 1), (['mentai'], 30)],
       ),
       (
         'Beef Teriyaki Donburi',
@@ -1036,7 +1106,7 @@ class DebugResetService {
         0,
         'Irisan daging sapi tumis saus teriyaki gurih di atas nasi pulen.',
         'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['beras'], 180), (['beef'], 110), (['mentai', 'teriyaki'], 25), (['bento'], 1)],
+        [(['beras'], 180), (['beef'], 110), (['mentai', 'teriyaki'], 25)],
       ),
       (
         'Honey Soy Chicken Bowl',
@@ -1060,31 +1130,129 @@ class DebugResetService {
         0,
         'Ayam renyah dengan sambal matah segar khas Bali dan nasi pulen.',
         'https://images.unsplash.com/photo-1604908176997-125f25cc6f3d?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['beras'], 180), (['katsu'], 1), (['bento'], 1)],
+        [(['beras'], 180), (['katsu'], 1)],
       ),
     ];
 
     return [
       for (int i = 0; i < defs.length; i++)
-        MenuItemModel(
-          menuId: 'sample_menu_${seedOffset + i + 1}',
-          nama: defs[i].$1,
-          kategori: defs[i].$2.first,
-          kategoriList: defs[i].$2,
-          harga: defs[i].$3,
-          labelVisual: defs[i].$4,
-          hasSizeOption: defs[i].$5,
-          largeUpcharge: defs[i].$6,
-          diskonTipe: PromoType.persen,
-          diskonNilai: defs[i].$7,
-          customAddons:
-              defs[i].$5 ? MenuAddonOption.defaultDrinkAddons : const [],
-          deskripsi: defs[i].$8,
-          gambarUrl: defs[i].$9,
-          isAvailable: true,
-          resep: buildRecipe(defs[i].$10),
-          updatedAt: now,
-        ),
+        () {
+          final isFoodBowl =
+              defs[i].$2.any((c) => c.toLowerCase().contains('makanan'));
+          return MenuItemModel(
+            menuId: 'sample_menu_${seedOffset + i + 1}',
+            nama: defs[i].$1,
+            kategori: defs[i].$2.first,
+            kategoriList: defs[i].$2,
+            harga: defs[i].$3,
+            labelVisual: defs[i].$4,
+            hasSizeOption: defs[i].$5,
+            largeUpcharge: defs[i].$6,
+            variants: buildCupVariants(
+              name: defs[i].$1,
+              hasSize: defs[i].$5,
+              price: defs[i].$3,
+              upcharge: defs[i].$6,
+            ),
+            diskonTipe: PromoType.persen,
+            diskonNilai: defs[i].$7,
+            customAddons: defs[i].$5
+                ? linkedDrinkAddons
+                : (isFoodBowl ? linkedFoodAddons : const []),
+            deskripsi: defs[i].$8,
+            gambarUrl: defs[i].$9,
+            isAvailable: true,
+            resep: buildRecipe(defs[i].$10),
+            takeawayPackagingInventoryItemId:
+                isFoodBowl ? (paperBowl?.itemId ?? '') : '',
+            takeawayPackagingNamaBahan:
+                isFoodBowl ? (paperBowl?.namaBahan ?? '') : '',
+            takeawayPackagingQty: 1,
+            updatedAt: now,
+          );
+        }(),
+    ];
+  }
+
+  /// Links default drink add-on presets to matching [inventory] items.
+  static List<MenuAddonOption> buildLinkedDrinkAddons(
+    List<InventoryItem> inventory,
+  ) {
+    InventoryItem? findInv(List<String> keys) {
+      for (final item in inventory) {
+        final lower = item.namaBahan.toLowerCase();
+        if (keys.any(lower.contains)) return item;
+      }
+      return null;
+    }
+
+    final kopi = findInv(const ['espresso', 'kopi']);
+    final oat = findInv(const ['oat']);
+    final cream = findInv(const ['cheese', 'cream']);
+    final caramel = findInv(const ['caramel']);
+
+    return [
+      MenuAddonOption(
+        nama: 'Extra Espresso Shot',
+        harga: 5000,
+        inventoryItemId: kopi?.itemId ?? '',
+        namaBahan: kopi?.namaBahan ?? '',
+        jumlahPakai: kopi != null ? 18 : 0,
+      ),
+      MenuAddonOption(
+        nama: 'Oat Milk',
+        harga: 7000,
+        inventoryItemId: oat?.itemId ?? '',
+        namaBahan: oat?.namaBahan ?? '',
+        jumlahPakai: oat != null ? 60 : 0,
+      ),
+      MenuAddonOption(
+        nama: 'Cheese Foam',
+        harga: 4000,
+        inventoryItemId: cream?.itemId ?? '',
+        namaBahan: cream?.namaBahan ?? '',
+        jumlahPakai: cream != null ? 30 : 0,
+      ),
+      MenuAddonOption(
+        nama: 'Caramel Drizzle',
+        harga: 4000,
+        inventoryItemId: caramel?.itemId ?? '',
+        namaBahan: caramel?.namaBahan ?? '',
+        jumlahPakai: caramel != null ? 20 : 0,
+      ),
+    ];
+  }
+
+  /// Links default food add-on presets to matching [inventory] items.
+  static List<MenuAddonOption> buildLinkedFoodAddons(
+    List<InventoryItem> inventory,
+  ) {
+    InventoryItem? findInv(List<String> keys) {
+      for (final item in inventory) {
+        final lower = item.namaBahan.toLowerCase();
+        if (keys.any(lower.contains)) return item;
+      }
+      return null;
+    }
+
+    final telur = findInv(const ['telur']);
+    final keju = findInv(const ['keju']);
+
+    return [
+      MenuAddonOption(
+        nama: 'Telur Mata Sapi',
+        harga: 5000,
+        inventoryItemId: telur?.itemId ?? '',
+        namaBahan: telur?.namaBahan ?? '',
+        jumlahPakai: telur != null ? 1 : 0,
+      ),
+      MenuAddonOption(
+        nama: 'Extra Keju / Saus',
+        harga: 4000,
+        inventoryItemId: keju?.itemId ?? '',
+        namaBahan: keju?.namaBahan ?? '',
+        jumlahPakai: keju != null ? 25 : 0,
+      ),
     ];
   }
 
@@ -1237,25 +1405,25 @@ class DebugResetService {
     final idMap = <String, String>{};
     final invPayloads = <(DocumentReference<Map<String, dynamic>>, Map<String, dynamic>)>[];
 
+    final invMap = <String, InventoryItem>{};
     for (final item in bundle.inventory) {
       final docRef = invCol.doc();
       idMap[item.itemId] = docRef.id;
-      invPayloads.add((
-        docRef,
-        InventoryItem(
-          itemId: docRef.id,
-          namaBahan: item.namaBahan,
-          namaBrand: item.namaBrand,
-          stokSaatIni: item.stokSaatIni,
-          satuan: item.satuan,
-          batasMinimum: item.batasMinimum,
-          hargaBeliPerBrand: item.hargaBeliPerBrand,
-          isiPerBrand: item.isiPerBrand,
-          hargaPerSatuan: item.hargaPerSatuan,
-          branchId: item.branchId,
-          updatedAt: item.updatedAt,
-        ).toMap(),
-      ));
+      final savedInv = InventoryItem(
+        itemId: docRef.id,
+        namaBahan: item.namaBahan,
+        namaBrand: item.namaBrand,
+        stokSaatIni: item.stokSaatIni,
+        satuan: item.satuan,
+        batasMinimum: item.batasMinimum,
+        hargaBeliPerBrand: item.hargaBeliPerBrand,
+        isiPerBrand: item.isiPerBrand,
+        hargaPerSatuan: item.hargaPerSatuan,
+        branchId: item.branchId,
+        updatedAt: item.updatedAt,
+      );
+      invMap[docRef.id] = savedInv;
+      invPayloads.add((docRef, savedInv.toMap()));
     }
 
     final menuPayloads = <(DocumentReference<Map<String, dynamic>>, Map<String, dynamic>)>[];
@@ -1270,11 +1438,50 @@ class DebugResetService {
             ),
           )
           .toList();
+      final remappedVariants = menu.variants
+          ?.map(
+            (v) => v.copyWith(
+              packagingInventoryItemId: idMap[v.packagingInventoryItemId] ??
+                  v.packagingInventoryItemId,
+            ),
+          )
+          .toList();
+      final remappedAddons = menu.customAddons
+          ?.map(
+            (a) => a.copyWith(
+              inventoryItemId: idMap[a.inventoryItemId] ?? a.inventoryItemId,
+            ),
+          )
+          .toList();
+      final remappedTakeawayInv =
+          idMap[menu.takeawayPackagingInventoryItemId] ??
+              menu.takeawayPackagingInventoryItemId;
       menuPayloads.add((
         docRef,
-        menu.copyWith(menuId: docRef.id, resep: remappedRecipe).toMap(),
+        menu
+            .copyWith(
+              menuId: docRef.id,
+              resep: remappedRecipe,
+              variants: remappedVariants,
+              customAddons: remappedAddons,
+              takeawayPackagingInventoryItemId: remappedTakeawayInv,
+            )
+            .toMap(),
       ));
     }
+
+    final savedInventoryList = invMap.values.toList();
+    await _firestore.collection('settings').doc('cafe').set(
+      {
+        'preset_drink_addons': buildLinkedDrinkAddons(savedInventoryList)
+            .map((a) => a.toMap())
+            .toList(),
+        'preset_food_addons': buildLinkedFoodAddons(savedInventoryList)
+            .map((a) => a.toMap())
+            .toList(),
+      },
+      SetOptions(merge: true),
+    );
 
     const chunkSize = 400;
     final allWrites = [

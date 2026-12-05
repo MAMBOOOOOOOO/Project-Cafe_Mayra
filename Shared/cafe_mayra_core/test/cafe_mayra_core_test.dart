@@ -1619,4 +1619,482 @@ void main() {
       expect(disabledMenu.unavailableBadgeLabel(stock), 'Habis');
     });
   });
+
+  group('Packaging, Cup Variants & Add-On Raw Materials', () {
+    test('checks add-on stock availability and respects unlinked add-ons', () {
+      final inv = [
+        InventoryItem(
+          itemId: 'inv_oat',
+          namaBahan: 'Oat Milk',
+          stokSaatIni: 0,
+          satuan: 'ml',
+          batasMinimum: 200,
+          updatedAt: DateTime(2026, 12, 5),
+        ),
+        InventoryItem(
+          itemId: 'inv_kopi',
+          namaBahan: 'Biji Kopi',
+          stokSaatIni: 100,
+          satuan: 'gram',
+          batasMinimum: 50,
+          updatedAt: DateTime(2026, 12, 5),
+        ),
+      ];
+
+      const linkedReady = MenuAddonOption(
+        nama: 'Extra Shot',
+        harga: 5000,
+        inventoryItemId: 'inv_kopi',
+        namaBahan: 'Biji Kopi',
+        jumlahPakai: 18,
+      );
+      const linkedEmpty = MenuAddonOption(
+        nama: 'Oat Milk',
+        harga: 7000,
+        inventoryItemId: 'inv_oat',
+        namaBahan: 'Oat Milk',
+        jumlahPakai: 60,
+      );
+      const unlinked = MenuAddonOption(nama: 'Catatan Khusus', harga: 0);
+
+      expect(linkedReady.hasInventoryLink, isTrue);
+      expect(linkedReady.isAvailableWithInventory(inv), isTrue);
+      expect(linkedEmpty.isAvailableWithInventory(inv), isFalse);
+      expect(unlinked.hasInventoryLink, isFalse);
+      expect(unlinked.isAvailableWithInventory(inv), isTrue);
+    });
+
+    test('enforces cup variants on all services and bowl packaging on takeaway only', () {
+      final stock = [
+        InventoryItem(
+          itemId: 'inv_kopi',
+          namaBahan: 'Biji Kopi',
+          stokSaatIni: 500,
+          satuan: 'gram',
+          batasMinimum: 50,
+          updatedAt: DateTime(2026, 12, 5),
+        ),
+        InventoryItem(
+          itemId: 'inv_cup_16',
+          namaBahan: 'Cup Iced PET 16oz + Lid',
+          stokSaatIni: 2,
+          satuan: 'pcs',
+          batasMinimum: 10,
+          updatedAt: DateTime(2026, 12, 5),
+        ),
+        InventoryItem(
+          itemId: 'inv_cup_hot',
+          namaBahan: 'Cup Hot Paper 12oz + Sleeve',
+          stokSaatIni: 0,
+          satuan: 'pcs',
+          batasMinimum: 10,
+          updatedAt: DateTime(2026, 12, 5),
+        ),
+        InventoryItem(
+          itemId: 'inv_beras',
+          namaBahan: 'Beras Jepang',
+          stokSaatIni: 1000,
+          satuan: 'gram',
+          batasMinimum: 200,
+          updatedAt: DateTime(2026, 12, 5),
+        ),
+        InventoryItem(
+          itemId: 'inv_bowl',
+          namaBahan: 'Paper Bowl 650ml + Lid',
+          stokSaatIni: 0,
+          satuan: 'pcs',
+          batasMinimum: 10,
+          updatedAt: DateTime(2026, 12, 5),
+        ),
+      ];
+
+      final drink = MenuItemModel(
+        menuId: 'm_latte',
+        nama: 'Cafe Latte',
+        kategori: 'Kopi',
+        harga: 25000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+        variants: const [
+          MenuVariantOption(
+            nama: 'Regular',
+            harga: 25000,
+            packagingInventoryItemId: 'inv_cup_16',
+            packagingNamaBahan: 'Cup Iced PET 16oz + Lid',
+            packagingQty: 1,
+          ),
+          MenuVariantOption(
+            nama: 'Hot 12oz',
+            harga: 24000,
+            packagingInventoryItemId: 'inv_cup_hot',
+            packagingNamaBahan: 'Cup Hot Paper 12oz + Sleeve',
+            packagingQty: 1,
+          ),
+        ],
+        resep: const [
+          RecipeIngredient(
+            inventoryItemId: 'inv_kopi',
+            namaBahan: 'Biji Kopi',
+            jumlahPakai: 18,
+          ),
+        ],
+      );
+
+      expect(
+        drink.variants![0].isAvailableWithInventory(stock),
+        isTrue,
+      );
+      expect(
+        drink.variants![1].isAvailableWithInventory(stock),
+        isFalse,
+      );
+      expect(
+        drink.isOrderableWithInventory(stock, serviceType: ServiceType.dineIn),
+        isTrue,
+      );
+      expect(
+        drink.isOrderableWithInventory(
+          stock,
+          serviceType: ServiceType.dineIn,
+          variantName: 'Hot 12oz',
+        ),
+        isFalse,
+      );
+      expect(
+        drink.maxServingsFromInventory(
+          stock,
+          serviceType: ServiceType.takeaway,
+          variantName: 'Regular',
+        ),
+        2,
+      );
+
+      final foodBowl = MenuItemModel(
+        menuId: 'm_bowl',
+        nama: 'Teriyaki Bowl',
+        kategori: 'Makanan Berat',
+        harga: 38000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+        takeawayPackagingInventoryItemId: 'inv_bowl',
+        takeawayPackagingNamaBahan: 'Paper Bowl 650ml + Lid',
+        takeawayPackagingQty: 1,
+        resep: const [
+          RecipeIngredient(
+            inventoryItemId: 'inv_beras',
+            namaBahan: 'Beras Jepang',
+            jumlahPakai: 200,
+          ),
+        ],
+      );
+
+      // Dine-in ignores takeaway-only bowl stock; takeaway requires it.
+      expect(
+        foodBowl.isOrderableWithInventory(stock, serviceType: ServiceType.dineIn),
+        isTrue,
+      );
+      expect(
+        foodBowl.maxServingsFromInventory(
+          stock,
+          serviceType: ServiceType.dineIn,
+        ),
+        5,
+      );
+      expect(
+        foodBowl.isOrderableWithInventory(
+          stock,
+          serviceType: ServiceType.takeaway,
+        ),
+        isFalse,
+      );
+      expect(
+        foodBowl.unavailableBadgeLabel(
+          stock,
+          serviceType: ServiceType.takeaway,
+        ),
+        'Bahan Habis',
+      );
+    });
+
+    test('OrderRepository.computeInventoryUsage deducts cup, takeaway-only bowl, and add-ons', () {
+      const settings = CafeSettings(
+        presetDrinkAddons: [
+          MenuAddonOption(
+            nama: 'Extra Espresso Shot',
+            harga: 5000,
+            inventoryItemId: 'inv_kopi',
+            namaBahan: 'Biji Kopi',
+            jumlahPakai: 18,
+          ),
+        ],
+      );
+
+      const drink = MenuItemModel(
+        menuId: 'm_latte',
+        nama: 'Cafe Latte',
+        kategori: 'Kopi',
+        harga: 25000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+        variants: [
+          MenuVariantOption(
+            nama: 'Hot 12oz',
+            harga: 24000,
+            packagingInventoryItemId: 'inv_cup_hot',
+            packagingNamaBahan: 'Cup Hot Paper 12oz + Sleeve',
+            packagingQty: 1,
+          ),
+        ],
+        resep: [
+          RecipeIngredient(
+            inventoryItemId: 'inv_kopi',
+            namaBahan: 'Biji Kopi',
+            jumlahPakai: 18,
+          ),
+        ],
+      );
+
+      const bowlMenu = MenuItemModel(
+        menuId: 'm_bowl',
+        nama: 'Teriyaki Bowl',
+        kategori: 'Makanan Berat',
+        harga: 38000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+        takeawayPackagingInventoryItemId: 'inv_bowl',
+        takeawayPackagingNamaBahan: 'Paper Bowl 650ml + Lid',
+        takeawayPackagingQty: 1,
+        customAddons: [
+          MenuAddonOption(
+            nama: 'Telur Mata Sapi',
+            harga: 5000,
+            inventoryItemId: 'inv_telur',
+            namaBahan: 'Telur Ayam',
+            jumlahPakai: 1,
+          ),
+        ],
+        resep: [
+          RecipeIngredient(
+            inventoryItemId: 'inv_beras',
+            namaBahan: 'Beras',
+            jumlahPakai: 200,
+          ),
+        ],
+      );
+
+      final items = [
+        const OrderItem(
+          menuId: 'm_latte',
+          namaMenu: 'Cafe Latte',
+          cupSize: 'Hot 12oz',
+          selectedAddons: ['Extra Espresso Shot'],
+          hargaSatuan: 29000,
+          qty: 2,
+        ),
+        const OrderItem(
+          menuId: 'm_bowl',
+          namaMenu: 'Teriyaki Bowl',
+          selectedAddons: ['Telur Mata Sapi'],
+          hargaSatuan: 43000,
+          qty: 3,
+        ),
+      ];
+
+      final dineInOrder = OrderModel(
+        orderId: 'o_dine',
+        orderNumber: 'TRX-0512-2026-001',
+        customerId: 'c1',
+        customerName: 'Tamu',
+        kasirId: 'k1',
+        tipeOrder: OrderType.posWeb,
+        tipeLayanan: ServiceType.dineIn,
+        items: items,
+        subtotal: 187000,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: 187000,
+        metodeBayar: PaymentMethod.qris,
+        uangDiterima: 187000,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.selesai,
+        createdAt: DateTime(2026, 12, 5),
+      );
+      final dineInUsage = OrderRepository.computeInventoryUsage(
+        dineInOrder,
+        const [drink, bowlMenu],
+        settings: settings,
+      );
+      // Coffee: 2 * 18 (base) + 2 * 18 (extra shot) = 72
+      expect(dineInUsage['inv_kopi'], 72);
+      // Hot cup deducted even on Dine-In
+      expect(dineInUsage['inv_cup_hot'], 2);
+      // Bowl NOT deducted on Dine-In
+      expect(dineInUsage.containsKey('inv_bowl'), isFalse);
+      expect(dineInUsage['inv_telur'], 3);
+      expect(dineInUsage['inv_beras'], 600);
+
+      final takeawayOrder = OrderModel(
+        orderId: 'o_take',
+        orderNumber: 'TRX-0512-2026-002',
+        customerId: 'c2',
+        customerName: 'Tamu 2',
+        kasirId: 'k1',
+        tipeOrder: OrderType.appAndroid,
+        tipeLayanan: ServiceType.takeaway,
+        items: items,
+        subtotal: 187000,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: 187000,
+        metodeBayar: PaymentMethod.qris,
+        uangDiterima: 187000,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.selesai,
+        createdAt: DateTime(2026, 12, 5),
+      );
+      final takeawayUsage = OrderRepository.computeInventoryUsage(
+        takeawayOrder,
+        const [drink, bowlMenu],
+        settings: settings,
+      );
+      expect(takeawayUsage['inv_cup_hot'], 2);
+      expect(takeawayUsage['inv_bowl'], 3);
+    });
+
+    test('RelationGuards blocks deleting cup, bowl, and add-on inventory items', () {
+      const menus = [
+        MenuItemModel(
+          menuId: 'm1',
+          nama: 'Latte',
+          kategori: 'Kopi',
+          harga: 25000,
+          deskripsi: '',
+          gambarUrl: '',
+          isAvailable: true,
+          variants: [
+            MenuVariantOption(
+              nama: 'Hot 12oz',
+              harga: 24000,
+              packagingInventoryItemId: 'inv_cup_hot',
+              packagingNamaBahan: 'Cup Hot 12oz',
+              packagingQty: 1,
+            ),
+          ],
+          takeawayPackagingInventoryItemId: 'inv_bowl',
+          takeawayPackagingNamaBahan: 'Paper Bowl',
+          customAddons: [
+            MenuAddonOption(
+              nama: 'Caramel',
+              harga: 4000,
+              inventoryItemId: 'inv_caramel',
+              namaBahan: 'Sirup Caramel',
+              jumlahPakai: 15,
+            ),
+          ],
+        ),
+      ];
+      const settings = CafeSettings(
+        presetDrinkAddons: [
+          MenuAddonOption(
+            nama: 'Oat Milk',
+            harga: 7000,
+            inventoryItemId: 'inv_oat',
+            namaBahan: 'Oat Milk',
+            jumlahPakai: 60,
+          ),
+        ],
+      );
+
+      expect(
+        RelationGuards.checkInventoryDelete(
+          itemId: 'inv_cup_hot',
+          menus: menus,
+          settings: settings,
+        ).hasRelations,
+        isTrue,
+      );
+      expect(
+        RelationGuards.checkInventoryDelete(
+          itemId: 'inv_bowl',
+          menus: menus,
+          settings: settings,
+        ).hasRelations,
+        isTrue,
+      );
+      expect(
+        RelationGuards.checkInventoryDelete(
+          itemId: 'inv_caramel',
+          menus: menus,
+          settings: settings,
+        ).hasRelations,
+        isTrue,
+      );
+      expect(
+        RelationGuards.checkInventoryDelete(
+          itemId: 'inv_oat',
+          menus: menus,
+          settings: settings,
+        ).hasRelations,
+        isTrue,
+      );
+      expect(
+        RelationGuards.checkInventoryDelete(
+          itemId: 'inv_unused',
+          menus: menus,
+          settings: settings,
+        ).hasRelations,
+        isFalse,
+      );
+    });
+
+    test('buildIntegratedStockAndMenuBundle links cups, hot variants, bowls, and add-ons', () {
+      final bundle = DebugResetService.buildIntegratedStockAndMenuBundle(
+        branchId: 'branch_utama',
+        nowOverride: DateTime(2026, 12, 5),
+      );
+
+      final latte = bundle.menus.firstWhere(
+        (m) =>
+            m.nama.toLowerCase().contains('latte') ||
+            (m.variants?.length ?? 0) >= 3,
+      );
+      final latteVariants = latte.variants ?? const [];
+      expect(
+        latteVariants.any((v) => v.nama.contains('Hot') && v.hasPackaging),
+        isTrue,
+      );
+      expect(latteVariants.every((v) => v.hasPackaging), isTrue);
+      // Cup should NOT be duplicated in base recipe when cup variants carry packaging.
+      expect(
+        latte.resep.any((r) => r.namaBahan.toLowerCase().contains('cup')),
+        isFalse,
+      );
+      final latteAddons = latte.customAddons ?? const [];
+      expect(
+        latteAddons.any(
+          (a) =>
+              a.nama == 'Oat Milk' &&
+              a.hasInventoryLink &&
+              !a.isAvailableWithInventory(bundle.inventory),
+        ),
+        isTrue,
+      );
+
+      final bowlFood = bundle.menus.firstWhere(
+        (m) => m.hasTakeawayPackaging,
+      );
+      expect(
+        bowlFood.takeawayPackagingNamaBahan.toLowerCase(),
+        contains('bowl'),
+      );
+    });
+  });
 }

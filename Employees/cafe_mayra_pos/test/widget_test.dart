@@ -4187,6 +4187,174 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Tambah •'), findsOneWidget);
   });
+
+  testWidgets(
+      'POS handles cup variants, add-on stock-out, and takeaway-only bowl packaging',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    const tinyPngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    final now = DateTime(2026, 12, 5);
+    final inventory = [
+      InventoryItem(
+        itemId: 'inv_kopi',
+        namaBahan: 'Biji Kopi',
+        stokSaatIni: 500,
+        satuan: 'gram',
+        batasMinimum: 50,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_cup_16',
+        namaBahan: 'Cup Iced PET 16oz + Lid',
+        stokSaatIni: 10,
+        satuan: 'pcs',
+        batasMinimum: 5,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_cup_hot',
+        namaBahan: 'Cup Hot Paper 12oz + Sleeve',
+        stokSaatIni: 0,
+        satuan: 'pcs',
+        batasMinimum: 5,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_oat',
+        namaBahan: 'Oat Milk',
+        stokSaatIni: 0,
+        satuan: 'ml',
+        batasMinimum: 100,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_beras',
+        namaBahan: 'Beras Jepang',
+        stokSaatIni: 500,
+        satuan: 'gram',
+        batasMinimum: 100,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_bowl',
+        namaBahan: 'Paper Bowl 650ml + Lid',
+        stokSaatIni: 0,
+        satuan: 'pcs',
+        batasMinimum: 5,
+        updatedAt: now,
+      ),
+    ];
+
+    final menus = [
+      MenuItemModel(
+        menuId: 'm_latte',
+        nama: 'Cafe Latte Varian',
+        kategori: 'Kopi',
+        harga: 25000,
+        deskripsi: '',
+        gambarUrl: tinyPngDataUri,
+        isAvailable: true,
+        variants: const [
+          MenuVariantOption(
+            nama: 'Regular',
+            harga: 25000,
+            packagingInventoryItemId: 'inv_cup_16',
+            packagingNamaBahan: 'Cup Iced PET 16oz + Lid',
+            packagingQty: 1,
+          ),
+          MenuVariantOption(
+            nama: 'Hot 12oz',
+            harga: 24000,
+            packagingInventoryItemId: 'inv_cup_hot',
+            packagingNamaBahan: 'Cup Hot Paper 12oz + Sleeve',
+            packagingQty: 1,
+          ),
+        ],
+        customAddons: const [
+          MenuAddonOption(
+            nama: 'Oat Milk',
+            harga: 7000,
+            inventoryItemId: 'inv_oat',
+            namaBahan: 'Oat Milk',
+            jumlahPakai: 60,
+          ),
+        ],
+        resep: const [
+          RecipeIngredient(
+            inventoryItemId: 'inv_kopi',
+            namaBahan: 'Biji Kopi',
+            jumlahPakai: 18,
+          ),
+        ],
+      ),
+      const MenuItemModel(
+        menuId: 'm_bowl',
+        nama: 'Katsu Rice Bowl',
+        kategori: 'Makanan Berat',
+        harga: 35000,
+        deskripsi: '',
+        gambarUrl: tinyPngDataUri,
+        isAvailable: true,
+        takeawayPackagingInventoryItemId: 'inv_bowl',
+        takeawayPackagingNamaBahan: 'Paper Bowl 650ml + Lid',
+        takeawayPackagingQty: 1,
+        resep: [
+          RecipeIngredient(
+            inventoryItemId: 'inv_beras',
+            namaBahan: 'Beras Jepang',
+            jumlahPakai: 180,
+          ),
+        ],
+      ),
+    ];
+
+    final draft = PosWalkInDraft();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PosCashierPage(
+            currentUser: AppUser(
+              uid: 'k1',
+              nama: 'Kasir Demo',
+              email: 'kasir@cafemayra.com',
+              role: UserRole.barista,
+              createdAt: now,
+            ),
+            menus: menus,
+            inventory: inventory,
+            waitingOrders: const [],
+            paidOrders: const [],
+            customers: const [],
+            settings: const CafeSettings(),
+            orderRepo: _FakePosOrderRepository(),
+            displayRepo: _FakeDisplayRepository(),
+            draft: draft,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Default POS service type is Takeaway: Katsu Rice Bowl needs Paper Bowl
+    // which has 0 stock, so it shows BAHAN HABIS.
+    expect(find.text('BAHAN HABIS'), findsOneWidget);
+
+    // Switch service type to Dine-In: Paper Bowl is not needed, so BAHAN HABIS clears.
+    await tester.tap(find.text('Dine-In'));
+    await tester.pumpAndSettle();
+    expect(find.text('BAHAN HABIS'), findsNothing);
+
+    // Open Cafe Latte Varian: Hot 12oz cup and Oat Milk add-on show (Habis).
+    await tester.tap(find.text('Cafe Latte Varian'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Hot 12oz (Habis)'), findsOneWidget);
+    expect(find.text('Oat Milk (Habis)'), findsOneWidget);
+    expect(find.textContaining('Tambah •'), findsOneWidget);
+  });
 }
 
 OrderModel _buildSampleTestOrder({
@@ -4243,6 +4411,7 @@ class _FakePosOrderRepository implements OrderRepository {
   Future<OrderModel> createOrder(
     OrderModel order, {
     List<MenuItemModel> menuCatalog = const [],
+    CafeSettings? settings,
     bool deductInventory = true,
   }) async {
     final saved = OrderModel(

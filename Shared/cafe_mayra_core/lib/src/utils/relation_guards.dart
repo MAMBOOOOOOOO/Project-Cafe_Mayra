@@ -29,28 +29,52 @@ class RelationGuards {
     return '$head, dan ${items.length - limit} lainnya';
   }
 
-  /// Mengecek apakah bahan baku (`inventoryItemId`) masih dipakai oleh resep menu.
+  /// Mengecek apakah bahan baku (`inventoryItemId`) masih dipakai oleh resep
+  /// menu, kemasan varian cup, kemasan takeaway (bowl), atau add-on.
   static RelationCheckResult checkInventoryDelete({
     required String itemId,
     String itemName = '',
     required List<MenuItemModel> menus,
+    CafeSettings settings = const CafeSettings(),
   }) {
     if (itemId.trim().isEmpty) return const RelationCheckResult();
 
-    final usedByMenus = menus
-        .where(
-          (menu) => menu.resep.any((ing) => ing.inventoryItemId == itemId),
-        )
-        .toList();
-    if (usedByMenus.isEmpty) return const RelationCheckResult();
+    final usedByMenus = menus.where((menu) {
+      final inRecipe = menu.resep.any((ing) => ing.inventoryItemId == itemId);
+      final inVariant = (menu.variants ?? const []).any(
+        (v) => v.packagingInventoryItemId == itemId,
+      );
+      final inTakeaway = menu.takeawayPackagingInventoryItemId == itemId;
+      final inCustomAddon = (menu.customAddons ?? const []).any(
+        (a) => a.inventoryItemId == itemId,
+      );
+      return inRecipe || inVariant || inTakeaway || inCustomAddon;
+    }).toList();
 
+    final usedByPresetAddons = [
+      ...settings.presetDrinkAddons,
+      ...settings.presetFoodAddons,
+    ].where((a) => a.inventoryItemId == itemId).toList();
+
+    if (usedByMenus.isEmpty && usedByPresetAddons.isEmpty) {
+      return const RelationCheckResult();
+    }
+
+    final reasons = <String>[];
     final label = itemName.trim().isNotEmpty ? '"$itemName"' : 'ini';
-    final menuNames = usedByMenus.map((m) => m.nama).toList();
-    return RelationCheckResult(
-      reasons: [
-        'Bahan baku $label masih dipakai di resep ${usedByMenus.length} menu (${_formatPreview(menuNames)}). Hapus bahan ini dari resep menu terkait terlebih dahulu.',
-      ],
-    );
+    if (usedByMenus.isNotEmpty) {
+      final menuNames = usedByMenus.map((m) => m.nama).toList();
+      reasons.add(
+        'Bahan baku $label masih dipakai di resep/kemasan/add-on ${usedByMenus.length} menu (${_formatPreview(menuNames)}). Hapus relasi dari menu terkait terlebih dahulu.',
+      );
+    }
+    if (usedByPresetAddons.isNotEmpty) {
+      final addonNames = usedByPresetAddons.map((a) => a.nama).toList();
+      reasons.add(
+        'Bahan baku $label masih dipakai di Add-On Global (${_formatPreview(addonNames)}). Lepas dari Kustomisasi Menu terlebih dahulu.',
+      );
+    }
+    return RelationCheckResult(reasons: reasons);
   }
 
   /// Mengecek apakah produk menu (`menuId`) masih direferensikan oleh

@@ -36,10 +36,49 @@ class MenuAddonOption {
   const MenuAddonOption({
     required this.nama,
     required this.harga,
+    this.inventoryItemId = '',
+    this.namaBahan = '',
+    this.jumlahPakai = 0,
   });
 
   final String nama;
   final double harga;
+  final String inventoryItemId;
+  final String namaBahan;
+  final double jumlahPakai;
+
+  bool get hasInventoryLink =>
+      inventoryItemId.trim().isNotEmpty && jumlahPakai > 0;
+
+  bool isAvailableWithInventory(
+    List<InventoryItem> inventory, {
+    Map<String, InventoryItem>? inventoryById,
+  }) {
+    if (!hasInventoryLink) return true;
+    final inv = inventoryById != null
+        ? inventoryById[inventoryItemId]
+        : inventory.cast<InventoryItem?>().firstWhere(
+              (i) => i?.itemId == inventoryItemId,
+              orElse: () => null,
+            );
+    return inv != null && inv.stokSaatIni >= jumlahPakai;
+  }
+
+  MenuAddonOption copyWith({
+    String? nama,
+    double? harga,
+    String? inventoryItemId,
+    String? namaBahan,
+    double? jumlahPakai,
+  }) {
+    return MenuAddonOption(
+      nama: nama ?? this.nama,
+      harga: harga ?? this.harga,
+      inventoryItemId: inventoryItemId ?? this.inventoryItemId,
+      namaBahan: namaBahan ?? this.namaBahan,
+      jumlahPakai: jumlahPakai ?? this.jumlahPakai,
+    );
+  }
 
   static const List<MenuAddonOption> defaultDrinkAddons = [
     MenuAddonOption(nama: 'Extra Espresso Shot', harga: 5000),
@@ -57,6 +96,9 @@ class MenuAddonOption {
     return MenuAddonOption(
       nama: ((map['nama'] as String?) ?? '').trim(),
       harga: ((map['harga'] as num?) ?? 0).toDouble(),
+      inventoryItemId: ((map['inventory_item_id'] as String?) ?? '').trim(),
+      namaBahan: ((map['nama_bahan'] as String?) ?? '').trim(),
+      jumlahPakai: ((map['jumlah_pakai'] as num?) ?? 0).toDouble(),
     );
   }
 
@@ -64,6 +106,10 @@ class MenuAddonOption {
     return {
       'nama': nama,
       'harga': harga,
+      if (inventoryItemId.trim().isNotEmpty)
+        'inventory_item_id': inventoryItemId.trim(),
+      if (namaBahan.trim().isNotEmpty) 'nama_bahan': namaBahan.trim(),
+      if (jumlahPakai > 0) 'jumlah_pakai': jumlahPakai,
     };
   }
 }
@@ -72,15 +118,73 @@ class MenuVariantOption {
   const MenuVariantOption({
     required this.nama,
     required this.harga,
+    this.packagingInventoryItemId = '',
+    this.packagingNamaBahan = '',
+    this.packagingQty = 1,
   });
 
   final String nama;
   final double harga;
+  final String packagingInventoryItemId;
+  final String packagingNamaBahan;
+  final double packagingQty;
+
+  bool get hasPackaging =>
+      packagingInventoryItemId.trim().isNotEmpty && packagingQty > 0;
+
+  int? maxServingsFromInventory(
+    List<InventoryItem> inventory, {
+    Map<String, InventoryItem>? inventoryById,
+  }) {
+    if (!hasPackaging) return null;
+    final inv = inventoryById != null
+        ? inventoryById[packagingInventoryItemId]
+        : inventory.cast<InventoryItem?>().firstWhere(
+              (i) => i?.itemId == packagingInventoryItemId,
+              orElse: () => null,
+            );
+    if (inv == null) return 0;
+    return (inv.stokSaatIni / packagingQty).floor().clamp(0, 999999);
+  }
+
+  bool isAvailableWithInventory(
+    List<InventoryItem> inventory, {
+    Map<String, InventoryItem>? inventoryById,
+  }) {
+    final servings = maxServingsFromInventory(
+      inventory,
+      inventoryById: inventoryById,
+    );
+    return servings == null || servings > 0;
+  }
+
+  MenuVariantOption copyWith({
+    String? nama,
+    double? harga,
+    String? packagingInventoryItemId,
+    String? packagingNamaBahan,
+    double? packagingQty,
+  }) {
+    return MenuVariantOption(
+      nama: nama ?? this.nama,
+      harga: harga ?? this.harga,
+      packagingInventoryItemId:
+          packagingInventoryItemId ?? this.packagingInventoryItemId,
+      packagingNamaBahan: packagingNamaBahan ?? this.packagingNamaBahan,
+      packagingQty: packagingQty ?? this.packagingQty,
+    );
+  }
 
   factory MenuVariantOption.fromMap(Map<String, dynamic> map) {
+    final qty = ((map['packaging_qty'] as num?) ?? 1).toDouble();
     return MenuVariantOption(
       nama: ((map['nama'] as String?) ?? '').trim(),
       harga: ((map['harga'] as num?) ?? 0).toDouble(),
+      packagingInventoryItemId:
+          ((map['packaging_inventory_item_id'] as String?) ?? '').trim(),
+      packagingNamaBahan:
+          ((map['packaging_nama_bahan'] as String?) ?? '').trim(),
+      packagingQty: qty > 0 ? qty : 1,
     );
   }
 
@@ -88,6 +192,12 @@ class MenuVariantOption {
     return {
       'nama': nama,
       'harga': harga,
+      if (packagingInventoryItemId.trim().isNotEmpty) ...{
+        'packaging_inventory_item_id': packagingInventoryItemId.trim(),
+        if (packagingNamaBahan.trim().isNotEmpty)
+          'packaging_nama_bahan': packagingNamaBahan.trim(),
+        'packaging_qty': packagingQty > 0 ? packagingQty : 1,
+      },
     };
   }
 }
@@ -110,6 +220,9 @@ class MenuItemModel {
     required this.gambarUrl,
     required this.isAvailable,
     this.resep = const [],
+    this.takeawayPackagingInventoryItemId = '',
+    this.takeawayPackagingNamaBahan = '',
+    this.takeawayPackagingQty = 1,
     this.branchId = '',
     this.updatedAt,
   });
@@ -130,8 +243,15 @@ class MenuItemModel {
   final String gambarUrl;
   final bool isAvailable;
   final List<RecipeIngredient> resep;
+  final String takeawayPackagingInventoryItemId;
+  final String takeawayPackagingNamaBahan;
+  final double takeawayPackagingQty;
   final String branchId;
   final DateTime? updatedAt;
+
+  bool get hasTakeawayPackaging =>
+      takeawayPackagingInventoryItemId.trim().isNotEmpty &&
+      takeawayPackagingQty > 0;
 
   bool isAvailableInBranch(String targetBranchId) {
     final scope = branchId.trim();
@@ -277,12 +397,14 @@ class MenuItemModel {
       );
 
   /// Calculates how many servings can be prepared from current [inventory]
-  /// based on [resep]. Returns `null` when [resep] has no valid ingredients.
-  /// Returns `0` when any required ingredient is missing from [inventory] or
-  /// does not have enough stock for 1 serving.
+  /// based on [resep], variant Cup packaging (always required when linked on a
+  /// variant), and [takeawayPackagingInventoryItemId] (checked only when
+  /// [serviceType] is [ServiceType.takeaway]).
   int? maxServingsFromInventory(
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
+    ServiceType? serviceType,
+    String? variantName,
   }) {
     if (!hasRecipe) {
       return null;
@@ -299,30 +421,88 @@ class MenuItemModel {
         minServings = possible;
       }
     }
+
+    final configuredVariants = variants ?? const <MenuVariantOption>[];
+    if (configuredVariants.any((v) => v.hasPackaging)) {
+      int variantServings;
+      final cleanVariant = variantName?.trim() ?? '';
+      if (cleanVariant.isNotEmpty) {
+        final matched = configuredVariants.cast<MenuVariantOption?>().firstWhere(
+              (v) => v!.nama.toLowerCase() == cleanVariant.toLowerCase(),
+              orElse: () => null,
+            );
+        if (matched != null && matched.hasPackaging) {
+          variantServings = matched.maxServingsFromInventory(
+                inventory,
+                inventoryById: invById,
+              ) ??
+              0;
+        } else {
+          variantServings = minServings ?? 999999;
+        }
+      } else {
+        int bestVariantServings = 0;
+        for (final v in configuredVariants) {
+          final vs = v.hasPackaging
+              ? (v.maxServingsFromInventory(
+                    inventory,
+                    inventoryById: invById,
+                  ) ??
+                  0)
+              : (minServings ?? 999999);
+          if (vs > bestVariantServings) {
+            bestVariantServings = vs;
+          }
+        }
+        variantServings = bestVariantServings;
+      }
+      if (minServings == null || variantServings < minServings) {
+        minServings = variantServings;
+      }
+    }
+
+    if (serviceType == ServiceType.takeaway && hasTakeawayPackaging) {
+      final inv = invById[takeawayPackagingInventoryItemId.trim()];
+      if (inv == null) return 0;
+      final packServings =
+          (inv.stokSaatIni / takeawayPackagingQty).floor().clamp(0, 999999);
+      if (minServings == null || packServings < minServings) {
+        minServings = packServings;
+      }
+    }
+
     return minServings;
   }
 
   bool isOutOfIngredients(
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
+    ServiceType? serviceType,
+    String? variantName,
   }) {
     final servings = maxServingsFromInventory(
       inventory,
       inventoryById: inventoryById,
+      serviceType: serviceType,
+      variantName: variantName,
     );
     return servings != null && servings <= 0;
   }
 
   /// Whether this menu is available, has a configured recipe, and has enough
-  /// inventory stock for at least 1 serving.
+  /// inventory stock (including Cup variant and Takeaway Bowl when applicable).
   bool isOrderableWithInventory(
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
+    ServiceType? serviceType,
+    String? variantName,
   }) {
     if (!isAvailable || !hasRecipe) return false;
     final servings = maxServingsFromInventory(
       inventory,
       inventoryById: inventoryById,
+      serviceType: serviceType,
+      variantName: variantName,
     );
     return servings != null && servings > 0;
   }
@@ -332,6 +512,8 @@ class MenuItemModel {
   String? unavailableBadgeLabel(
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
+    ServiceType? serviceType,
+    String? variantName,
     bool uppercase = false,
   }) {
     final String label;
@@ -339,7 +521,12 @@ class MenuItemModel {
       label = 'Habis';
     } else if (!hasRecipe) {
       label = 'Belum Ada Resep';
-    } else if (isOutOfIngredients(inventory, inventoryById: inventoryById)) {
+    } else if (isOutOfIngredients(
+      inventory,
+      inventoryById: inventoryById,
+      serviceType: serviceType,
+      variantName: variantName,
+    )) {
       label = 'Bahan Habis';
     } else {
       return null;
@@ -398,6 +585,15 @@ class MenuItemModel {
           .whereType<Map<String, dynamic>>()
           .map(RecipeIngredient.fromMap)
           .toList(),
+      takeawayPackagingInventoryItemId:
+          ((map['takeaway_packaging_inventory_item_id'] as String?) ?? '')
+              .trim(),
+      takeawayPackagingNamaBahan:
+          ((map['takeaway_packaging_nama_bahan'] as String?) ?? '').trim(),
+      takeawayPackagingQty:
+          ((map['takeaway_packaging_qty'] as num?) ?? 1).toDouble() > 0
+              ? ((map['takeaway_packaging_qty'] as num?) ?? 1).toDouble()
+              : 1,
       branchId: ((map['branch_id'] as String?) ?? '').trim(),
       updatedAt: map['updated_at'] != null
           ? parseFirestoreDate(map['updated_at'])
@@ -427,6 +623,14 @@ class MenuItemModel {
       'gambar_url': gambarUrl,
       'is_available': isAvailable,
       'resep': resep.map((e) => e.toMap()).toList(),
+      if (takeawayPackagingInventoryItemId.trim().isNotEmpty) ...{
+        'takeaway_packaging_inventory_item_id':
+            takeawayPackagingInventoryItemId.trim(),
+        if (takeawayPackagingNamaBahan.trim().isNotEmpty)
+          'takeaway_packaging_nama_bahan': takeawayPackagingNamaBahan.trim(),
+        'takeaway_packaging_qty':
+            takeawayPackagingQty > 0 ? takeawayPackagingQty : 1,
+      },
       if (branchId.trim().isNotEmpty) 'branch_id': branchId.trim(),
       'updated_at': Timestamp.fromDate(updatedAt ?? DateTime.now()),
     };
@@ -449,6 +653,9 @@ class MenuItemModel {
     String? gambarUrl,
     bool? isAvailable,
     List<RecipeIngredient>? resep,
+    String? takeawayPackagingInventoryItemId,
+    String? takeawayPackagingNamaBahan,
+    double? takeawayPackagingQty,
     String? branchId,
     DateTime? updatedAt,
   }) {
@@ -469,6 +676,11 @@ class MenuItemModel {
       gambarUrl: gambarUrl ?? this.gambarUrl,
       isAvailable: isAvailable ?? this.isAvailable,
       resep: resep ?? this.resep,
+      takeawayPackagingInventoryItemId: takeawayPackagingInventoryItemId ??
+          this.takeawayPackagingInventoryItemId,
+      takeawayPackagingNamaBahan:
+          takeawayPackagingNamaBahan ?? this.takeawayPackagingNamaBahan,
+      takeawayPackagingQty: takeawayPackagingQty ?? this.takeawayPackagingQty,
       branchId: branchId ?? this.branchId,
       updatedAt: updatedAt ?? this.updatedAt,
     );

@@ -174,7 +174,10 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
   Future<void> _openCustomizationManager() async {
     final updated = await showDialog<CafeSettings>(
       context: context,
-      builder: (_) => _CustomizationManagerDialog(settings: widget.settings),
+      builder: (_) => _CustomizationManagerDialog(
+        settings: widget.settings,
+        inventory: _branchInventory,
+      ),
     );
     if (updated == null) return;
 
@@ -1444,12 +1447,18 @@ class _MenuEditorDialog extends StatefulWidget {
 enum _MenuDiscountMode { none, persen, nominal }
 
 class _EditableVariantRow {
-  _EditableVariantRow({String nama = '', String hargaText = ''})
-      : nameCtrl = TextEditingController(text: nama),
+  _EditableVariantRow({
+    String nama = '',
+    String hargaText = '',
+    this.packagingInventoryItemId = '',
+    this.packagingNamaBahan = '',
+  })  : nameCtrl = TextEditingController(text: nama),
         priceCtrl = TextEditingController(text: hargaText);
 
   final TextEditingController nameCtrl;
   final TextEditingController priceCtrl;
+  String packagingInventoryItemId;
+  String packagingNamaBahan;
 
   void dispose() {
     nameCtrl.dispose();
@@ -1462,6 +1471,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   late final TextEditingController _discountCtrl;
   late final TextEditingController _addonNameCtrl;
   late final TextEditingController _addonPriceCtrl;
+  late final TextEditingController _addonQtyCtrl;
   late final TextEditingController _descCtrl;
   late final TextEditingController _imgCtrl;
   late final TextEditingController _qtyCtrl;
@@ -1477,6 +1487,9 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   late _MenuDiscountMode _discountMode;
   late List<RecipeIngredient> _recipes;
   String? _selectedInvId;
+  String _addonInvId = '';
+  String _takeawayPackInvId = '';
+  String _takeawayPackName = '';
 
   bool _categoryIsDrink(String categoryName) {
     final target = categoryName.trim().toLowerCase();
@@ -1519,6 +1532,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     _nameCtrl = TextEditingController(text: e?.nama ?? '');
     _addonNameCtrl = TextEditingController();
     _addonPriceCtrl = TextEditingController(text: '5000');
+    _addonQtyCtrl = TextEditingController(text: '1');
     _descCtrl = TextEditingController(text: e?.deskripsi ?? '');
     _imgCtrl = TextEditingController(text: e?.gambarUrl ?? '');
     _qtyCtrl = TextEditingController(text: '1');
@@ -1549,6 +1563,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
             _EditableVariantRow(
               nama: v.nama,
               hargaText: v.harga > 0 ? v.harga.round().toString() : '',
+              packagingInventoryItemId: v.packagingInventoryItemId,
+              packagingNamaBahan: v.packagingNamaBahan,
             ),
           );
         }
@@ -1571,8 +1587,18 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
         ? existingBranch
         : (widget.existing == null ? widget.activeBranchId.trim() : '');
     _recipes = List<RecipeIngredient>.from(e?.resep ?? const []);
+    _takeawayPackInvId = e?.takeawayPackagingInventoryItemId.trim() ?? '';
+    _takeawayPackName = e?.takeawayPackagingNamaBahan.trim() ?? '';
     if (widget.inventory.isNotEmpty) {
       _selectedInvId = widget.inventory.first.itemId;
+      if (_takeawayPackInvId.isNotEmpty &&
+          !widget.inventory.any((i) => i.itemId == _takeawayPackInvId)) {
+        _takeawayPackInvId = '';
+        _takeawayPackName = '';
+      }
+    } else {
+      _takeawayPackInvId = '';
+      _takeawayPackName = '';
     }
   }
 
@@ -1585,6 +1611,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     }
     _addonNameCtrl.dispose();
     _addonPriceCtrl.dispose();
+    _addonQtyCtrl.dispose();
     _descCtrl.dispose();
     _imgCtrl.dispose();
     _qtyCtrl.dispose();
@@ -1617,7 +1644,15 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       final nama = row.nameCtrl.text.trim();
       final harga = double.tryParse(row.priceCtrl.text.trim()) ?? 0;
       if (nama.isNotEmpty && harga > 0) {
-        result.add(MenuVariantOption(nama: nama, harga: harga));
+        result.add(
+          MenuVariantOption(
+            nama: nama,
+            harga: harga,
+            packagingInventoryItemId: row.packagingInventoryItemId,
+            packagingNamaBahan: row.packagingNamaBahan,
+            packagingQty: 1,
+          ),
+        );
       }
     }
     return result;
@@ -1637,6 +1672,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   MenuItemModel _buildPreviewModel() {
     final variants = _parsedVariants;
     final hasMultiVariants = variants.length > 1;
+    final hasConfiguredPackaging = variants.any((v) => v.hasPackaging);
     final cats = MenuItemModel.normalizeCategoryList(
       _selectedCategories,
       fallback: _categories.first.nama,
@@ -1651,13 +1687,18 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       diskonNilai: _effectiveDiscountInput,
       labelVisual: _labelVisual,
       hasSizeOption: hasMultiVariants,
-      variants: hasMultiVariants ? variants : const [],
+      variants: (hasMultiVariants || hasConfiguredPackaging)
+          ? variants
+          : const [],
       customAddons: _addons,
       deskripsi: _descCtrl.text.trim(),
       gambarUrl: widget.settings.resolveMediaImageUrl(_imgCtrl.text),
       isAvailable: _isAvailable,
       branchId: _branchId,
       resep: _recipes,
+      takeawayPackagingInventoryItemId: _takeawayPackInvId,
+      takeawayPackagingNamaBahan: _takeawayPackName,
+      takeawayPackagingQty: 1,
     );
   }
 
@@ -1668,7 +1709,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       final idx = _addons.indexWhere(
         (a) => a.nama.toLowerCase() == cleanName.toLowerCase(),
       );
-      final normalized = MenuAddonOption(nama: cleanName, harga: addon.harga);
+      final normalized = addon.copyWith(nama: cleanName);
       if (idx >= 0) {
         _addons[idx] = normalized;
       } else {
@@ -1681,7 +1722,28 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     final nama = _addonNameCtrl.text.trim();
     final harga = double.tryParse(_addonPriceCtrl.text.trim()) ?? 0;
     if (nama.isEmpty || harga < 0) return;
-    _upsertAddon(MenuAddonOption(nama: nama, harga: harga));
+    InventoryItem? linkedInv;
+    if (_addonInvId.isNotEmpty) {
+      for (final inv in widget.inventory) {
+        if (inv.itemId == _addonInvId) {
+          linkedInv = inv;
+          break;
+        }
+      }
+    }
+    final rawQty = double.tryParse(
+          _addonQtyCtrl.text.trim().replaceAll(',', '.'),
+        ) ??
+        0;
+    _upsertAddon(
+      MenuAddonOption(
+        nama: nama,
+        harga: harga,
+        inventoryItemId: linkedInv != null && rawQty > 0 ? linkedInv.itemId : '',
+        namaBahan: linkedInv != null && rawQty > 0 ? linkedInv.namaBahan : '',
+        jumlahPakai: linkedInv != null && rawQty > 0 ? rawQty : 0,
+      ),
+    );
     _addonNameCtrl.clear();
   }
 
@@ -2031,64 +2093,115 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                     ),
                     const SizedBox(height: 16),
 
-                    _sectionLabel('Ukuran / Varian & Harga'),
+                    _sectionLabel('Ukuran / Varian, Harga & Kemasan Cup'),
                     ..._variantRows.asMap().entries.map((entry) {
                       final idx = entry.key;
                       final row = entry.value;
+                      final validRowInv = widget.inventory.any(
+                        (i) => i.itemId == row.packagingInventoryItemId,
+                      )
+                          ? row.packagingInventoryItemId
+                          : '';
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Row(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              flex: 4,
-                              child: TextField(
-                                controller: row.nameCtrl,
-                                onChanged: (_) => setState(() {}),
-                                decoration: _cleanInputDecoration(
-                                  hintText: idx == 0
-                                      ? 'mis. Regular'
-                                      : 'mis. Medium / Large',
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              flex: 5,
-                              child: TextField(
-                                controller: row.priceCtrl,
-                                onChanged: (_) => setState(() {}),
-                                keyboardType: TextInputType.number,
-                                decoration: _cleanInputDecoration(
-                                  labelText:
-                                      idx == 0 ? 'Harga Normal (Rp)' : null,
-                                  hintText: idx == 0 ? null : 'Harga',
-                                  prefixText: 'Rp ',
-                                ),
-                              ),
-                            ),
-                            if (_variantRows.length > 1) ...[
-                              const SizedBox(width: 6),
-                              Material(
-                                color: Colors.white,
-                                shape: const CircleBorder(
-                                  side: BorderSide(color: PosColors.border),
-                                ),
-                                child: InkWell(
-                                  customBorder: const CircleBorder(),
-                                  onTap: () => setState(() {
-                                    final removed = _variantRows.removeAt(idx);
-                                    removed.dispose();
-                                  }),
-                                  child: const SizedBox(
-                                    width: 34,
-                                    height: 34,
-                                    child: Icon(
-                                      Icons.close_rounded,
-                                      size: 16,
-                                      color: PosColors.mutedText,
+                            Row(
+                              children: [
+                                Expanded(
+                                  flex: 4,
+                                  child: TextField(
+                                    controller: row.nameCtrl,
+                                    onChanged: (_) => setState(() {}),
+                                    decoration: _cleanInputDecoration(
+                                      hintText: idx == 0
+                                          ? 'mis. Regular'
+                                          : 'mis. Large / Hot 12oz',
                                     ),
                                   ),
                                 ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  flex: 5,
+                                  child: TextField(
+                                    controller: row.priceCtrl,
+                                    onChanged: (_) => setState(() {}),
+                                    keyboardType: TextInputType.number,
+                                    decoration: _cleanInputDecoration(
+                                      labelText:
+                                          idx == 0 ? 'Harga Normal (Rp)' : null,
+                                      hintText: idx == 0 ? null : 'Harga',
+                                      prefixText: 'Rp ',
+                                    ),
+                                  ),
+                                ),
+                                if (_variantRows.length > 1) ...[
+                                  const SizedBox(width: 6),
+                                  Material(
+                                    color: Colors.white,
+                                    shape: const CircleBorder(
+                                      side: BorderSide(color: PosColors.border),
+                                    ),
+                                    child: InkWell(
+                                      customBorder: const CircleBorder(),
+                                      onTap: () => setState(() {
+                                        final removed =
+                                            _variantRows.removeAt(idx);
+                                        removed.dispose();
+                                      }),
+                                      child: const SizedBox(
+                                        width: 34,
+                                        height: 34,
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 16,
+                                          color: PosColors.mutedText,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            if (widget.inventory.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              DropdownButtonFormField<String>(
+                                initialValue: validRowInv,
+                                isExpanded: true,
+                                decoration: _cleanInputDecoration(
+                                  labelText:
+                                      'Kemasan Cup Varian (Otomatis Dine-In & Takeaway)',
+                                ),
+                                items: [
+                                  const DropdownMenuItem(
+                                    value: '',
+                                    child: Text(
+                                      'Tanpa Kemasan Cup',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  ...widget.inventory.map(
+                                    (inv) => DropdownMenuItem(
+                                      value: inv.itemId,
+                                      child: Text(
+                                        '${inv.namaBahan} (${inv.satuan})',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (v) {
+                                  if (v == null) return;
+                                  setState(() {
+                                    row.packagingInventoryItemId = v;
+                                    row.packagingNamaBahan = v.isEmpty
+                                        ? ''
+                                        : widget.inventory
+                                            .firstWhere((i) => i.itemId == v)
+                                            .namaBahan;
+                                  });
+                                },
                               ),
                             ],
                           ],
@@ -2412,6 +2525,61 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                 ),
                               ],
                             ),
+                            if (widget.inventory.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 5,
+                                    child: DropdownButtonFormField<String>(
+                                      initialValue: widget.inventory.any(
+                                              (i) => i.itemId == _addonInvId)
+                                          ? _addonInvId
+                                          : '',
+                                      isExpanded: true,
+                                      decoration: _cleanInputDecoration(
+                                        labelText: 'Bahan Baku Add-On (Opsional)',
+                                      ),
+                                      items: [
+                                        const DropdownMenuItem(
+                                          value: '',
+                                          child: Text(
+                                            'Tanpa Potong Stok',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        ...widget.inventory.map(
+                                          (inv) => DropdownMenuItem(
+                                            value: inv.itemId,
+                                            child: Text(
+                                              '${inv.namaBahan} (${inv.satuan})',
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                      onChanged: (v) {
+                                        if (v != null) {
+                                          setState(() => _addonInvId = v);
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  SizedBox(
+                                    width: 96,
+                                    child: TextField(
+                                      controller: _addonQtyCtrl,
+                                      keyboardType: const TextInputType
+                                          .numberWithOptions(decimal: true),
+                                      decoration: _cleanInputDecoration(
+                                        labelText: 'Qty Pakai',
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                             if (_addons.isNotEmpty) ...[
                               const SizedBox(height: 8),
                               Wrap(
@@ -2420,11 +2588,14 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                 children: _addons.asMap().entries.map((entry) {
                                   final idx = entry.key;
                                   final a = entry.value;
+                                  final invNote = a.hasInventoryLink
+                                      ? ' • ${a.namaBahan} (${_formatRecipeQty(a.jumlahPakai)})'
+                                      : '';
                                   return InputChip(
                                     visualDensity: VisualDensity.compact,
                                     backgroundColor: PosColors.softCream,
                                     label: Text(
-                                      '${a.nama} (+${CurrencyFormatter.formatIdr(a.harga)})',
+                                      '${a.nama} (+${CurrencyFormatter.formatIdr(a.harga)})$invNote',
                                       style: const TextStyle(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w600,
@@ -2570,6 +2741,51 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               );
                             }),
                           ],
+                          if (widget.inventory.isNotEmpty) ...[
+                            const Divider(height: 18),
+                            _sectionLabel(
+                              'Kemasan Takeaway / Bowl (Otomatis saat Takeaway)',
+                            ),
+                            DropdownButtonFormField<String>(
+                              initialValue: widget.inventory.any(
+                                      (i) => i.itemId == _takeawayPackInvId)
+                                  ? _takeawayPackInvId
+                                  : '',
+                              isExpanded: true,
+                              decoration: _cleanInputDecoration(
+                                labelText: 'Pilih Kemasan Takeaway',
+                              ),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: '',
+                                  child: Text(
+                                    'Tanpa Kemasan Takeaway',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                ...widget.inventory.map(
+                                  (inv) => DropdownMenuItem(
+                                    value: inv.itemId,
+                                    child: Text(
+                                      '${inv.namaBahan} (${inv.satuan})',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (v) {
+                                if (v == null) return;
+                                setState(() {
+                                  _takeawayPackInvId = v;
+                                  _takeawayPackName = v.isEmpty
+                                      ? ''
+                                      : widget.inventory
+                                          .firstWhere((i) => i.itemId == v)
+                                          .namaBahan;
+                                });
+                              },
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -2610,6 +2826,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                         };
                         final variants = _parsedVariants;
                         final hasMultiVariants = variants.length > 1;
+                        final hasConfiguredPackaging =
+                            variants.any((v) => v.hasPackaging);
                         Navigator.pop(
                           context,
                           _MenuEditorResult(
@@ -2623,7 +2841,10 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               diskonNilai: diskonVal,
                               labelVisual: _labelVisual,
                               hasSizeOption: hasMultiVariants,
-                              variants: hasMultiVariants ? variants : const [],
+                              variants: (hasMultiVariants ||
+                                      hasConfiguredPackaging)
+                                  ? variants
+                                  : const [],
                               customAddons: _addons,
                               deskripsi: _descCtrl.text.trim(),
                               gambarUrl: widget.settings.resolveMediaImageUrl(
@@ -2632,6 +2853,10 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               isAvailable: _isAvailable,
                               branchId: _branchId,
                               resep: _recipes,
+                              takeawayPackagingInventoryItemId:
+                                  _takeawayPackInvId,
+                              takeawayPackagingNamaBahan: _takeawayPackName,
+                              takeawayPackagingQty: 1,
                             ),
                             addedCategories: _addedCategories,
                           ),
@@ -2651,9 +2876,13 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
 }
 
 class _CustomizationManagerDialog extends StatefulWidget {
-  const _CustomizationManagerDialog({required this.settings});
+  const _CustomizationManagerDialog({
+    required this.settings,
+    this.inventory = const [],
+  });
 
   final CafeSettings settings;
+  final List<InventoryItem> inventory;
 
   @override
   State<_CustomizationManagerDialog> createState() =>
@@ -2670,8 +2899,12 @@ class _CustomizationManagerDialogState
 
   final _drinkNameCtrl = TextEditingController();
   final _drinkPriceCtrl = TextEditingController(text: '5000');
+  final _drinkQtyCtrl = TextEditingController(text: '1');
   final _foodNameCtrl = TextEditingController();
   final _foodPriceCtrl = TextEditingController(text: '5000');
+  final _foodQtyCtrl = TextEditingController(text: '1');
+  String _drinkInvId = '';
+  String _foodInvId = '';
   final _sugarCtrl = TextEditingController();
   final _iceCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
@@ -2694,8 +2927,10 @@ class _CustomizationManagerDialogState
   void dispose() {
     _drinkNameCtrl.dispose();
     _drinkPriceCtrl.dispose();
+    _drinkQtyCtrl.dispose();
     _foodNameCtrl.dispose();
     _foodPriceCtrl.dispose();
+    _foodQtyCtrl.dispose();
     _sugarCtrl.dispose();
     _iceCtrl.dispose();
     _noteCtrl.dispose();
@@ -2705,16 +2940,38 @@ class _CustomizationManagerDialogState
   void _addAddon(
     List<MenuAddonOption> target,
     TextEditingController nameCtrl,
-    TextEditingController priceCtrl,
-  ) {
+    TextEditingController priceCtrl, {
+    String selectedInvId = '',
+    TextEditingController? qtyCtrl,
+  }) {
     final name = nameCtrl.text.trim();
     final price = double.tryParse(priceCtrl.text.trim()) ?? 0;
     if (name.isEmpty || price < 0) return;
+    InventoryItem? linkedInv;
+    if (selectedInvId.isNotEmpty) {
+      for (final inv in widget.inventory) {
+        if (inv.itemId == selectedInvId) {
+          linkedInv = inv;
+          break;
+        }
+      }
+    }
+    final rawQty = double.tryParse(
+          (qtyCtrl?.text ?? '0').trim().replaceAll(',', '.'),
+        ) ??
+        0;
     setState(() {
       final idx = target.indexWhere(
         (a) => a.nama.toLowerCase() == name.toLowerCase(),
       );
-      final next = MenuAddonOption(nama: name, harga: price);
+      final next = MenuAddonOption(
+        nama: name,
+        harga: price,
+        inventoryItemId:
+            linkedInv != null && rawQty > 0 ? linkedInv.itemId : '',
+        namaBahan: linkedInv != null && rawQty > 0 ? linkedInv.namaBahan : '',
+        jumlahPakai: linkedInv != null && rawQty > 0 ? rawQty : 0,
+      );
       if (idx >= 0) {
         target[idx] = next;
       } else {
@@ -2782,6 +3039,9 @@ class _CustomizationManagerDialogState
     required TextEditingController nameCtrl,
     required TextEditingController priceCtrl,
     required String nameHint,
+    required String selectedInvId,
+    required ValueChanged<String> onSelectInvId,
+    required TextEditingController qtyCtrl,
   }) {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -2823,11 +3083,14 @@ class _CustomizationManagerDialogState
                 runSpacing: 6,
                 children: List.generate(items.length, (idx) {
                   final addon = items[idx];
+                  final invNote = addon.hasInventoryLink
+                      ? ' • ${addon.namaBahan} (${addon.jumlahPakai == addon.jumlahPakai.roundToDouble() ? addon.jumlahPakai.toInt() : addon.jumlahPakai})'
+                      : '';
                   return InputChip(
                     visualDensity: VisualDensity.compact,
                     backgroundColor: PosColors.softCream,
                     label: Text(
-                      '${addon.nama} (+${CurrencyFormatter.formatIdr(addon.harga)})',
+                      '${addon.nama} (+${CurrencyFormatter.formatIdr(addon.harga)})$invNote',
                       style: const TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
@@ -2865,11 +3128,68 @@ class _CustomizationManagerDialogState
               const SizedBox(width: 6),
               IconButton.filledTonal(
                 tooltip: 'Tambah ke $title',
-                onPressed: () => _addAddon(items, nameCtrl, priceCtrl),
+                onPressed: () => _addAddon(
+                  items,
+                  nameCtrl,
+                  priceCtrl,
+                  selectedInvId: selectedInvId,
+                  qtyCtrl: qtyCtrl,
+                ),
                 icon: const Icon(Icons.add_rounded),
               ),
             ],
           ),
+          if (widget.inventory.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  flex: 5,
+                  child: DropdownButtonFormField<String>(
+                    initialValue: widget.inventory
+                            .any((i) => i.itemId == selectedInvId)
+                        ? selectedInvId
+                        : '',
+                    isExpanded: true,
+                    decoration: _fieldDecoration(
+                      label: 'Bahan Baku Add-On (Opsional)',
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text(
+                          'Tanpa Potong Stok',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      ...widget.inventory.map(
+                        (inv) => DropdownMenuItem(
+                          value: inv.itemId,
+                          child: Text(
+                            '${inv.namaBahan} (${inv.satuan})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) onSelectInvId(v);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 88,
+                  child: TextField(
+                    controller: qtyCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: _fieldDecoration(label: 'Takaran'),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -3022,6 +3342,9 @@ class _CustomizationManagerDialogState
                       nameCtrl: _drinkNameCtrl,
                       priceCtrl: _drinkPriceCtrl,
                       nameHint: 'Mis. Vanilla Syrup',
+                      selectedInvId: _drinkInvId,
+                      onSelectInvId: (v) => setState(() => _drinkInvId = v),
+                      qtyCtrl: _drinkQtyCtrl,
                     ),
                     const SizedBox(height: 12),
                     _buildAddonGroupSection(
@@ -3032,6 +3355,9 @@ class _CustomizationManagerDialogState
                       nameCtrl: _foodNameCtrl,
                       priceCtrl: _foodPriceCtrl,
                       nameHint: 'Mis. Sambal Matah',
+                      selectedInvId: _foodInvId,
+                      onSelectInvId: (v) => setState(() => _foodInvId = v),
+                      qtyCtrl: _foodQtyCtrl,
                     ),
                     const SizedBox(height: 12),
                     _buildStringOptionSection(
