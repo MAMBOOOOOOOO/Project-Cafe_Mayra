@@ -406,6 +406,7 @@ void main() {
     bool seededCustomers = false;
     bool seededInventory = false;
     bool seededMenus = false;
+    bool seededIntegrated = false;
     bool clearedUsersButton = false;
 
     await tester.pumpWidget(
@@ -434,6 +435,10 @@ void main() {
                   onSeedSampleMenus: () async {
                     seededMenus = true;
                     return 20;
+                  },
+                  onSeedIntegratedStockAndMenus: () async {
+                    seededIntegrated = true;
+                    return (inventoryCount: 25, menuCount: 21);
                   },
                   onClearCustomerUsers: () async {
                     clearedUsersButton = true;
@@ -509,6 +514,14 @@ void main() {
     await tester.tap(find.text('Generate Produk / Menu'));
     await tester.pumpAndSettle();
     expect(seededMenus, isTrue);
+
+    await tester.tap(find.text('Buka Debug'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.text('Generate Paket Bahan Baku & Produk (Terintegrasi)'),
+    );
+    await tester.pumpAndSettle();
+    expect(seededIntegrated, isTrue);
 
     await tester.tap(find.text('Buka Debug'));
     await tester.pumpAndSettle();

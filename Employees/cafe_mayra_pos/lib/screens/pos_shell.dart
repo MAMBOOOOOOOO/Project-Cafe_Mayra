@@ -770,6 +770,12 @@ class _PosShellState extends State<PosShell> {
                   inventoryCatalog: _inventory,
                 )
             : null,
+        onSeedIntegratedStockAndMenus: role.canManageCatalogAndStock
+            ? () => _debugResetService.seedIntegratedStockAndMenus(
+                  branchId: _activeBranchId,
+                  defaultBranchId: _settings.primaryBranchId,
+                )
+            : null,
         onClearCustomerUsers: role.canManageStaffAndSettings
             ? () => _debugResetService.deleteAllCustomerUsers(
                   keepUid: widget.currentUser.uid,

@@ -22,6 +22,7 @@ class DebugResetDialog extends StatefulWidget {
     this.onSeedSampleCustomers,
     this.onSeedSampleInventory,
     this.onSeedSampleMenus,
+    this.onSeedIntegratedStockAndMenus,
     this.onClearCustomerUsers,
   });
 
@@ -33,6 +34,8 @@ class DebugResetDialog extends StatefulWidget {
   final Future<int> Function()? onSeedSampleCustomers;
   final Future<int> Function()? onSeedSampleInventory;
   final Future<int> Function()? onSeedSampleMenus;
+  final Future<({int inventoryCount, int menuCount})> Function()?
+      onSeedIntegratedStockAndMenus;
   final Future<int> Function()? onClearCustomerUsers;
 
   @override
@@ -44,11 +47,11 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
   String? _activeActionKey;
   String? _error;
 
-  Future<void> _runGenerator({
+  Future<void> _runGenerator<T>({
     required String actionKey,
     required String actionLabel,
-    required Future<int> Function() runner,
-    required String Function(int count) successMessage,
+    required Future<T> Function() runner,
+    required String Function(T result) successMessage,
   }) async {
     if (_running) return;
     setState(() {
@@ -57,14 +60,14 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
       _error = null;
     });
     try {
-      final count = await runner();
+      final result = await runner();
       if (!mounted) return;
       final messenger = ScaffoldMessenger.maybeOf(context);
       Navigator.pop(context);
       messenger?.showSnackBar(
         SnackBar(
           backgroundColor: PosColors.sage,
-          content: Text(successMessage(count)),
+          content: Text(successMessage(result)),
         ),
       );
     } catch (e) {
@@ -183,7 +186,8 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
     final hasGenerators = widget.onSeedSampleOrders != null ||
         widget.onSeedSampleCustomers != null ||
         widget.onSeedSampleInventory != null ||
-        widget.onSeedSampleMenus != null;
+        widget.onSeedSampleMenus != null ||
+        widget.onSeedIntegratedStockAndMenus != null;
 
     return AlertDialog(
       title: const Row(
@@ -228,6 +232,22 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
                 if (hasGenerators) ...[
                   const Divider(),
                   _buildSectionTitle('GENERATOR DATA CONTOH'),
+                  if (widget.onSeedIntegratedStockAndMenus != null)
+                    _buildActionButton(
+                      actionKey: 'integrated_catalog',
+                      icon: Icons.layers_outlined,
+                      isSoftCream: true,
+                      label: 'Generate Paket Bahan Baku & Produk (Terintegrasi)',
+                      onPressed: () =>
+                          _runGenerator<({int inventoryCount, int menuCount})>(
+                        actionKey: 'integrated_catalog',
+                        actionLabel:
+                            'Generate Paket Bahan Baku & Produk (Terintegrasi)',
+                        runner: widget.onSeedIntegratedStockAndMenus!,
+                        successMessage: (res) =>
+                            '${res.inventoryCount} bahan baku & ${res.menuCount} produk terintegrasi berhasil dibuat (termasuk stok habis & tanpa resep).',
+                      ),
+                    ),
                   if (widget.onSeedSampleOrders != null)
                     _buildActionButton(
                       actionKey: 'orders',

@@ -1114,4 +1114,188 @@ class DebugResetService {
       (docId, menu) => menu.copyWith(menuId: docId).toMap(),
     );
   }
+
+  /// Builds a fully linked [InventoryItem] + [MenuItemModel] debug bundle in
+  /// one shot: most items are ready with HPP recipes, while intentionally
+  /// including low/out-of-stock ingredients (`BAHAN HABIS`), manually disabled
+  /// items (`HABIS`), and items without recipes (`BELUM ADA RESEP`).
+  static ({List<InventoryItem> inventory, List<MenuItemModel> menus})
+      buildIntegratedStockAndMenuBundle({
+    DateTime? nowOverride,
+    String branchId = '',
+  }) {
+    final now = nowOverride ?? DateTime.now();
+    final cleanBranch = branchId.trim();
+
+    final baseInventory = buildSampleInventory(nowOverride: now);
+    final inventory = <InventoryItem>[
+      for (final item in baseInventory)
+        () {
+          final lower = item.namaBahan.toLowerCase();
+          double adjustedStock = item.stokSaatIni;
+          if (lower.contains('oat milk') || lower.contains('matcha')) {
+            adjustedStock = 0;
+          } else if (lower.contains('kentang')) {
+            // Recipe uses 200g; 80g is insufficient for 1 serving.
+            adjustedStock = 80;
+          }
+          return item.copyWith(
+            stokSaatIni: adjustedStock,
+            branchId: cleanBranch,
+            updatedAt: now,
+          );
+        }(),
+    ];
+
+    final baseMenus = buildSampleMenus(
+      inventory: inventory,
+      nowOverride: now,
+    );
+
+    final menus = <MenuItemModel>[
+      for (final menu in baseMenus)
+        () {
+          final lower = menu.nama.toLowerCase();
+          if (lower.contains('bomboloni')) {
+            return menu.copyWith(
+              branchId: cleanBranch,
+              isAvailable: false,
+            );
+          }
+          if (lower.contains('cinnamon sugar puff') ||
+              lower.contains('honey soy chicken bowl')) {
+            return menu.copyWith(
+              branchId: cleanBranch,
+              isAvailable: true,
+              resep: const [],
+            );
+          }
+          return menu.copyWith(branchId: cleanBranch);
+        }(),
+      MenuItemModel(
+        menuId: 'sample_menu_${baseMenus.length + 1}',
+        nama: 'Manual Brew V60 Single Origin',
+        kategori: 'Kopi Klasik',
+        kategoriList: const ['Kopi Klasik'],
+        harga: 28000,
+        labelVisual: 'Baru',
+        hasSizeOption: false,
+        deskripsi: 'Kopi seduh manual seasonal (resep belum dihubungkan).',
+        gambarUrl:
+            'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&h=750&q=80',
+        isAvailable: true,
+        resep: const [],
+        branchId: cleanBranch,
+        updatedAt: now,
+      ),
+    ];
+
+    return (inventory: inventory, menus: menus);
+  }
+
+  /// Replaces catalog & stock for [branchId] (or all when empty) with an
+  /// integrated sample bundle so recipes, HPP, stock-out, and missing-recipe
+  /// labels work immediately end-to-end across POS and Customer apps.
+  Future<({int inventoryCount, int menuCount})> seedIntegratedStockAndMenus({
+    String branchId = '',
+    String defaultBranchId = '',
+    bool replaceExisting = true,
+  }) async {
+    final cleanBranch = branchId.trim();
+    if (replaceExisting) {
+      final invSnap = await _firestore.collection('inventory').get();
+      final menuSnap = await _firestore.collection('menus').get();
+      if (cleanBranch.isEmpty) {
+        await Future.wait([
+          _deleteDocs(invSnap.docs),
+          _deleteDocs(menuSnap.docs),
+        ]);
+      } else {
+        final effectiveDefault =
+            defaultBranchId.trim().isEmpty ? cleanBranch : defaultBranchId.trim();
+        final branchInvDocs = invSnap.docs.where((d) {
+          final item = InventoryItem.fromMap(d.data(), id: d.id);
+          return item.belongsToBranch(
+            cleanBranch,
+            defaultBranchId: effectiveDefault,
+          );
+        }).toList();
+        final branchMenuDocs = menuSnap.docs.where((d) {
+          final menu = MenuItemModel.fromMap(d.data(), id: d.id);
+          return menu.isAvailableInBranch(cleanBranch);
+        }).toList();
+        await Future.wait([
+          _deleteDocs(branchInvDocs),
+          _deleteDocs(branchMenuDocs),
+        ]);
+      }
+    }
+
+    final bundle = buildIntegratedStockAndMenuBundle(branchId: cleanBranch);
+    final invCol = _firestore.collection('inventory');
+    final menuCol = _firestore.collection('menus');
+    final idMap = <String, String>{};
+    final invPayloads = <(DocumentReference<Map<String, dynamic>>, Map<String, dynamic>)>[];
+
+    for (final item in bundle.inventory) {
+      final docRef = invCol.doc();
+      idMap[item.itemId] = docRef.id;
+      invPayloads.add((
+        docRef,
+        InventoryItem(
+          itemId: docRef.id,
+          namaBahan: item.namaBahan,
+          namaBrand: item.namaBrand,
+          stokSaatIni: item.stokSaatIni,
+          satuan: item.satuan,
+          batasMinimum: item.batasMinimum,
+          hargaBeliPerBrand: item.hargaBeliPerBrand,
+          isiPerBrand: item.isiPerBrand,
+          hargaPerSatuan: item.hargaPerSatuan,
+          branchId: item.branchId,
+          updatedAt: item.updatedAt,
+        ).toMap(),
+      ));
+    }
+
+    final menuPayloads = <(DocumentReference<Map<String, dynamic>>, Map<String, dynamic>)>[];
+    for (final menu in bundle.menus) {
+      final docRef = menuCol.doc();
+      final remappedRecipe = menu.resep
+          .map(
+            (ing) => RecipeIngredient(
+              inventoryItemId: idMap[ing.inventoryItemId] ?? ing.inventoryItemId,
+              namaBahan: ing.namaBahan,
+              jumlahPakai: ing.jumlahPakai,
+            ),
+          )
+          .toList();
+      menuPayloads.add((
+        docRef,
+        menu.copyWith(menuId: docRef.id, resep: remappedRecipe).toMap(),
+      ));
+    }
+
+    const chunkSize = 400;
+    final allWrites = [
+      ...invPayloads,
+      ...menuPayloads,
+    ];
+    final commits = <Future<void>>[];
+    for (int i = 0; i < allWrites.length; i += chunkSize) {
+      final batch = _firestore.batch();
+      final end =
+          (i + chunkSize < allWrites.length) ? i + chunkSize : allWrites.length;
+      for (int j = i; j < end; j++) {
+        batch.set(allWrites[j].$1, allWrites[j].$2);
+      }
+      commits.add(batch.commit());
+    }
+    await Future.wait(commits);
+
+    return (
+      inventoryCount: bundle.inventory.length,
+      menuCount: bundle.menus.length,
+    );
+  }
 }

@@ -453,6 +453,40 @@ void main() {
         menus.every((m) => m.calculateHpp(inventory) > 0),
         isTrue,
       );
+
+      final integrated =
+          DebugResetService.buildIntegratedStockAndMenuBundle(
+        branchId: 'cabang_utama',
+      );
+      expect(integrated.inventory.length, greaterThanOrEqualTo(20));
+      expect(integrated.menus.length, greaterThanOrEqualTo(20));
+      expect(
+        integrated.inventory.every((i) => i.branchId == 'cabang_utama'),
+        isTrue,
+      );
+      expect(
+        integrated.menus.every((m) => m.branchId == 'cabang_utama'),
+        isTrue,
+      );
+      // Includes ready menus, out-of-stock ingredient menus, manual Habis, and no-recipe menus
+      expect(
+        integrated.menus.any((m) => m.isOrderableWithInventory(integrated.inventory)),
+        isTrue,
+      );
+      expect(
+        integrated.menus.any(
+          (m) => m.isAvailable && m.hasRecipe && m.isOutOfIngredients(integrated.inventory),
+        ),
+        isTrue,
+      );
+      expect(
+        integrated.menus.any((m) => !m.isAvailable),
+        isTrue,
+      );
+      expect(
+        integrated.menus.any((m) => m.isAvailable && !m.hasRecipe),
+        isTrue,
+      );
     });
   });
 
