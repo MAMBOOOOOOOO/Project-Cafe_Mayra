@@ -2725,6 +2725,8 @@ class _PosCashierPageState extends State<PosCashierPage>
                         uppercase: true,
                       );
                       final canOrder = unavailableLabel == null;
+                      final isMissingRecipe =
+                          menu.isAvailable && !menu.hasRecipe;
                       final servings = menu.maxServingsFromInventory(
                         branchInventory,
                         inventoryById: invById,
@@ -2849,14 +2851,18 @@ class _PosCashierPageState extends State<PosCashierPage>
                                                   vertical: 2.5,
                                                 ),
                                                 decoration: BoxDecoration(
-                                                  color: Colors.grey.shade700,
+                                                  color: isMissingRecipe
+                                                      ? const Color(0xFFFACC15)
+                                                      : PosColors.danger,
                                                   borderRadius:
                                                       BorderRadius.circular(8),
                                                 ),
                                                 child: Text(
                                                   unavailableLabel,
-                                                  style: const TextStyle(
-                                                    color: Colors.white,
+                                                  style: TextStyle(
+                                                    color: isMissingRecipe
+                                                        ? PosColors.espresso
+                                                        : Colors.white,
                                                     fontSize: 9.5,
                                                     fontWeight: FontWeight.w800,
                                                   ),

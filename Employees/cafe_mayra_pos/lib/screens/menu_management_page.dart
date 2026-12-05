@@ -687,7 +687,7 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
                                 decoration: BoxDecoration(
                                   color: hasRecipe
                                       ? PosColors.sage.withValues(alpha: 0.12)
-                                      : PosColors.amber.withValues(alpha: 0.14),
+                                      : const Color(0xFFFEF08A),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Text(
@@ -699,7 +699,7 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
                                     fontWeight: FontWeight.w700,
                                     color: hasRecipe
                                         ? PosColors.sage
-                                        : PosColors.amber,
+                                        : const Color(0xFFA16207),
                                   ),
                                 ),
                               ),

@@ -673,12 +673,10 @@ class _MenuTabState extends State<MenuTab> {
                             delegate: SliverChildBuilderDelegate(
                               (context, idx) {
                                 final menu = visibleSections[sIdx].items[idx];
-                                final unavailableLabel =
-                                    menu.unavailableBadgeLabel(
+                                final canOrder = menu.isOrderableWithInventory(
                                   branchInventory,
                                   inventoryById: invById,
                                 );
-                                final canOrder = unavailableLabel == null;
                                 final servings = menu.maxServingsFromInventory(
                                   branchInventory,
                                   inventoryById: invById,
@@ -687,16 +685,15 @@ class _MenuTabState extends State<MenuTab> {
                                   menu: menu,
                                   settings: widget.settings,
                                   width: null,
-                                  unavailableLabel: unavailableLabel,
-                                  onTap: canOrder
-                                      ? () => showCustomizeMenuSheet(
-                                            context: context,
-                                            menu: menu,
-                                            settings: widget.settings,
-                                            cart: widget.cart,
-                                            maxServings: servings,
-                                          )
-                                      : null,
+                                  unavailableLabel: canOrder ? null : 'Habis',
+                                  onTap: () => showCustomizeMenuSheet(
+                                    context: context,
+                                    menu: menu,
+                                    settings: widget.settings,
+                                    cart: widget.cart,
+                                    isOrderable: canOrder,
+                                    maxServings: canOrder ? servings : 0,
+                                  ),
                                 );
                               },
                               childCount: visibleSections[sIdx].items.length,

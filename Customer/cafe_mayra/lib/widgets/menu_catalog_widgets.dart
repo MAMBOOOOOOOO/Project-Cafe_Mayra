@@ -33,7 +33,7 @@ class MenuShowcaseTile extends StatelessWidget {
             ? 'Promo ${menu.discountBadgeLabel}'
             : menu.labelVisual;
     final tagColor = !available
-        ? Colors.grey.shade700
+        ? CustomerColors.danger
         : menu.hasDiscount
             ? CustomerColors.sage
             : CustomerColors.caramel;
@@ -48,7 +48,7 @@ class MenuShowcaseTile extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: available ? onTap : null,
+        onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(8),
           child: Column(
@@ -201,6 +201,7 @@ Future<void> showCustomizeMenuSheet({
   required MenuItemModel menu,
   required CafeSettings settings,
   required CartController cart,
+  bool isOrderable = true,
   int? maxServings,
 }) async {
   await Navigator.of(context).push<void>(
@@ -210,6 +211,7 @@ Future<void> showCustomizeMenuSheet({
         settings: settings,
         useDrinkOptions:
             menu.resolvedCategories.any(settings.categoryUsesDrinkOptions),
+        isOrderable: isOrderable,
         maxServings: maxServings,
         onAdd: (orderItem) {
           cart.addItem(orderItem);
@@ -435,6 +437,7 @@ class _CustomizeItemSheet extends StatefulWidget {
     required this.menu,
     required this.settings,
     required this.useDrinkOptions,
+    this.isOrderable = true,
     this.maxServings,
     required this.onAdd,
   });
@@ -442,6 +445,7 @@ class _CustomizeItemSheet extends StatefulWidget {
   final MenuItemModel menu;
   final CafeSettings settings;
   final bool useDrinkOptions;
+  final bool isOrderable;
   final int? maxServings;
   final ValueChanged<OrderItem> onAdd;
 
@@ -493,17 +497,24 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              categoryColor.withValues(alpha: 0.14),
-              CustomerColors.softLatte,
-            ],
+            colors: widget.isOrderable
+                ? [
+                    categoryColor.withValues(alpha: 0.14),
+                    CustomerColors.softLatte,
+                  ]
+                : [
+                    Colors.grey.shade300,
+                    Colors.grey.shade200,
+                  ],
           ),
         ),
         child: Center(
           child: Icon(
             categoryIcon,
             size: 62,
-            color: categoryColor.withValues(alpha: 0.8),
+            color: widget.isOrderable
+                ? categoryColor.withValues(alpha: 0.8)
+                : Colors.grey.shade500,
           ),
         ),
       );
@@ -524,6 +535,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
               fit: BoxFit.cover,
               cacheWidth: 960,
               filterQuality: FilterQuality.medium,
+              grayscale: !widget.isOrderable,
               fallback: buildFallback(),
             )
           else
@@ -672,28 +684,52 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (widget.menu.labelVisual.isNotEmpty) ...[
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: CustomerColors.caramel
-                                        .withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    widget.menu.labelVisual,
-                                    style: const TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: CustomerColors.caramel,
+                            if (!widget.isOrderable ||
+                                widget.menu.labelVisual.isNotEmpty) ...[
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  if (!widget.isOrderable)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: CustomerColors.danger,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Text(
+                                        'Habis',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
+                                  if (widget.menu.labelVisual.isNotEmpty)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: CustomerColors.caramel
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        widget.menu.labelVisual,
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: CustomerColors.caramel,
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                               const SizedBox(height: 6),
                             ],
@@ -1002,7 +1038,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                               borderRadius: const BorderRadius.horizontal(
                                 left: Radius.circular(9),
                               ),
-                              onTap: _qty > 1
+                              onTap: widget.isOrderable && _qty > 1
                                   ? () => setState(() => _qty--)
                                   : null,
                               child: SizedBox(
@@ -1011,7 +1047,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                 child: Icon(
                                   Icons.remove_rounded,
                                   size: 20,
-                                  color: _qty > 1
+                                  color: widget.isOrderable && _qty > 1
                                       ? CustomerColors.caramel
                                       : CustomerColors.mutedText
                                           .withValues(alpha: 0.45),
@@ -1043,8 +1079,9 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                               borderRadius: const BorderRadius.horizontal(
                                 right: Radius.circular(9),
                               ),
-                              onTap: widget.maxServings != null &&
-                                      _qty >= widget.maxServings!
+                              onTap: !widget.isOrderable ||
+                                      (widget.maxServings != null &&
+                                          _qty >= widget.maxServings!)
                                   ? null
                                   : () => setState(() => _qty++),
                               child: SizedBox(
@@ -1053,8 +1090,9 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                 child: Icon(
                                   Icons.add_rounded,
                                   size: 20,
-                                  color: widget.maxServings != null &&
-                                          _qty >= widget.maxServings!
+                                  color: !widget.isOrderable ||
+                                          (widget.maxServings != null &&
+                                              _qty >= widget.maxServings!)
                                       ? CustomerColors.mutedText
                                       : CustomerColors.caramel,
                                 ),
@@ -1068,37 +1106,46 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                         child: FilledButton(
                           style: FilledButton.styleFrom(
                             minimumSize: const Size(0, 48),
+                            disabledBackgroundColor: CustomerColors.danger,
+                            disabledForegroundColor: Colors.white,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(10),
                             ),
                           ),
-                          onPressed: () {
-                            final selectedList = availableAddons
-                                .where(
-                                  (a) => _selectedAddonNames.contains(a.nama),
-                                )
-                                .map((a) => a.nama)
-                                .toList();
-                            widget.onAdd(
-                              OrderItem(
-                                menuId: widget.menu.menuId,
-                                namaMenu: widget.menu.nama,
-                                hargaSatuan: unitPrice,
-                                qty: _qty,
-                                cupSize: availableVariants.isNotEmpty
-                                    ? _cupSize
-                                    : '',
-                                sugarLevel:
-                                    widget.useDrinkOptions ? _sugar : '-',
-                                iceLevel: widget.useDrinkOptions ? _ice : '-',
-                                selectedAddons: selectedList,
-                                catatan: _noteCtrl.text.trim(),
-                              ),
-                            );
-                            Navigator.pop(context);
-                          },
+                          onPressed: !widget.isOrderable
+                              ? null
+                              : () {
+                                  final selectedList = availableAddons
+                                      .where(
+                                        (a) =>
+                                            _selectedAddonNames.contains(a.nama),
+                                      )
+                                      .map((a) => a.nama)
+                                      .toList();
+                                  widget.onAdd(
+                                    OrderItem(
+                                      menuId: widget.menu.menuId,
+                                      namaMenu: widget.menu.nama,
+                                      hargaSatuan: unitPrice,
+                                      qty: _qty,
+                                      cupSize: availableVariants.isNotEmpty
+                                          ? _cupSize
+                                          : '',
+                                      sugarLevel: widget.useDrinkOptions
+                                          ? _sugar
+                                          : '-',
+                                      iceLevel:
+                                          widget.useDrinkOptions ? _ice : '-',
+                                      selectedAddons: selectedList,
+                                      catatan: _noteCtrl.text.trim(),
+                                    ),
+                                  );
+                                  Navigator.pop(context);
+                                },
                           child: Text(
-                            'Tambah • ${CurrencyFormatter.formatIdr(total)}',
+                            widget.isOrderable
+                                ? 'Tambah • ${CurrencyFormatter.formatIdr(total)}'
+                                : 'Habis',
                           ),
                         ),
                       ),

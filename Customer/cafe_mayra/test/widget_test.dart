@@ -1619,8 +1619,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Belum Ada Resep'), findsOneWidget);
-    expect(find.text('Bahan Habis'), findsOneWidget);
+    // Customer app shows only "Habis" (both for missing recipe and low stock).
+    expect(find.text('Habis'), findsNWidgets(2));
+    expect(find.text('Belum Ada Resep'), findsNothing);
+    expect(find.text('Bahan Habis'), findsNothing);
 
     final imageViews =
         tester.widgetList<CafeImageView>(find.byType(CafeImageView)).toList();
@@ -1629,16 +1631,33 @@ void main() {
     expect(imageViews[1].grayscale, isTrue);
     expect(imageViews[2].grayscale, isFalse);
 
-    // Tapping blocked items must not open customize sheet or populate cart.
+    // Tapping a Habis item still opens detail sheet, but replaces Tambah with disabled "Habis" button.
     await tester.tap(find.text('Kopi Tanpa Resep'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Tambah •'), findsNothing);
+    final habisButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Habis'),
+    );
+    expect(habisButton.onPressed, isNull);
+    expect(
+      tester.widget<CafeImageView>(find.byType(CafeImageView)).grayscale,
+      isTrue,
+    );
+    await tester.tap(find.byTooltip('Kembali'));
+    await tester.pumpAndSettle();
+    expect(cart.isEmpty, isTrue);
 
     await tester.tap(find.text('Kopi Bahan Habis'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Tambah •'), findsNothing);
+    expect(
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Habis')).onPressed,
+      isNull,
+    );
+    await tester.tap(find.byTooltip('Kembali'));
+    await tester.pumpAndSettle();
 
-    // Tapping ready item opens customize sheet.
+    // Tapping ready item opens customize sheet with active Tambah button.
     await tester.tap(find.text('Teh Segar'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Tambah •'), findsOneWidget);
