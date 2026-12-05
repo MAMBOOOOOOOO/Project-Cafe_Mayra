@@ -564,9 +564,7 @@ class _PosCashierPageState extends State<PosCashierPage>
     double? unitPriceOverride,
     String note = '',
   }) {
-    if (!menu.isAvailable ||
-        menu.isOutOfIngredients(_branchInventory) ||
-        qty <= 0) {
+    if (!menu.isOrderableWithInventory(_branchInventory) || qty <= 0) {
       return;
     }
     final newItem = OrderItem(
@@ -592,6 +590,7 @@ class _PosCashierPageState extends State<PosCashierPage>
   }
 
   Future<void> _openCustomizeDialog(MenuItemModel menu) async {
+    if (!menu.isOrderableWithInventory(_branchInventory)) return;
     int qty = 1;
     final sugarOptions = widget.settings.sugarLevelOptions;
     final iceOptions = widget.settings.iceLevelOptions;
@@ -2720,17 +2719,24 @@ class _PosCashierPageState extends State<PosCashierPage>
                     itemCount: filteredMenus.length,
                     itemBuilder: (_, idx) {
                       final menu = filteredMenus[idx];
-                      final outOfIngredients = menu.isOutOfIngredients(
+                      final unavailableLabel = menu.unavailableBadgeLabel(
                         branchInventory,
                         inventoryById: invById,
+                        uppercase: true,
                       );
-                      final canOrder = menu.isAvailable && !outOfIngredients;
+                      final canOrder = unavailableLabel == null;
                       final servings = menu.maxServingsFromInventory(
                         branchInventory,
                         inventoryById: invById,
                       );
                       return Card(
-                        color: canOrder ? null : PosColors.softCream,
+                        color: canOrder ? null : const Color(0xFFEEEEEE),
+                        shape: canOrder
+                            ? null
+                            : RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                side: BorderSide(color: Colors.grey.shade300),
+                              ),
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
                           onTap: canOrder
@@ -2758,20 +2764,23 @@ class _PosCashierPageState extends State<PosCashierPage>
                                                   .colorForCategory(
                                                       menu.kategori)
                                                   .withValues(alpha: 0.14)
-                                              : Colors.grey.shade200,
+                                              : Colors.grey.shade300,
                                           child: menu.gambarUrl.isNotEmpty
                                               ? CafeImageView(
                                                   source: menu.gambarUrl,
                                                   fit: BoxFit.cover,
                                                   cacheWidth: 360,
+                                                  grayscale: !canOrder,
                                                   fallback: Icon(
                                                     _iconForCategory(
                                                       menu.kategori,
                                                     ),
-                                                    color: widget.settings
-                                                        .colorForCategory(
-                                                      menu.kategori,
-                                                    ),
+                                                    color: canOrder
+                                                        ? widget.settings
+                                                            .colorForCategory(
+                                                            menu.kategori,
+                                                          )
+                                                        : Colors.grey.shade500,
                                                     size: 34,
                                                   ),
                                                 )
@@ -2783,7 +2792,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                                       ? widget.settings
                                                           .colorForCategory(
                                                           menu.kategori)
-                                                      : PosColors.mutedText,
+                                                      : Colors.grey.shade500,
                                                   size: 34,
                                                 ),
                                         ),
@@ -2840,14 +2849,12 @@ class _PosCashierPageState extends State<PosCashierPage>
                                                   vertical: 2.5,
                                                 ),
                                                 decoration: BoxDecoration(
-                                                  color: PosColors.danger,
+                                                  color: Colors.grey.shade700,
                                                   borderRadius:
                                                       BorderRadius.circular(8),
                                                 ),
                                                 child: Text(
-                                                  !menu.isAvailable
-                                                      ? 'HABIS'
-                                                      : 'BAHAN HABIS',
+                                                  unavailableLabel,
                                                   style: const TextStyle(
                                                     color: Colors.white,
                                                     fontSize: 9.5,
@@ -2924,10 +2931,13 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         menu.nama,
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontWeight: FontWeight.w700,
                                           fontSize: 13.5,
                                           height: 1.2,
+                                          color: canOrder
+                                              ? PosColors.espresso
+                                              : Colors.grey.shade600,
                                         ),
                                       ),
                                       const SizedBox(height: 4),
@@ -2940,20 +2950,24 @@ class _PosCashierPageState extends State<PosCashierPage>
                                             Text(
                                               CurrencyFormatter.formatIdr(
                                                   menu.hargaSetelahDiskon),
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontWeight: FontWeight.w800,
-                                                color: PosColors.danger,
+                                                color: canOrder
+                                                    ? PosColors.danger
+                                                    : Colors.grey.shade600,
                                                 fontSize: 14,
                                               ),
                                             ),
                                             Text(
                                               CurrencyFormatter.formatIdr(
                                                   menu.harga),
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontSize: 11.5,
                                                 decoration:
                                                     TextDecoration.lineThrough,
-                                                color: PosColors.mutedText,
+                                                color: canOrder
+                                                    ? PosColors.mutedText
+                                                    : Colors.grey.shade500,
                                               ),
                                             ),
                                           ],
@@ -2962,9 +2976,11 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         Text(
                                           CurrencyFormatter.formatIdr(
                                               menu.harga),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontWeight: FontWeight.w800,
-                                            color: PosColors.caramel,
+                                            color: canOrder
+                                                ? PosColors.caramel
+                                                : Colors.grey.shade600,
                                             fontSize: 14,
                                           ),
                                         ),
@@ -2973,9 +2989,11 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         menu.kategori,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11,
-                                          color: PosColors.mutedText,
+                                          color: canOrder
+                                              ? PosColors.mutedText
+                                              : Colors.grey.shade500,
                                         ),
                                       ),
                                     ],

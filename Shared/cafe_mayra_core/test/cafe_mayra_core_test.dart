@@ -1500,5 +1500,89 @@ void main() {
       expect(mediaBlocked.hasRelations, isTrue);
       expect(mediaBlocked.message, contains('Es Kopi Susu'));
     });
+
+    test(
+        'MenuItemModel blocks ordering when recipe is missing or inventory is insufficient',
+        () {
+      final now = DateTime(2026, 12, 5);
+      final stock = [
+        InventoryItem(
+          itemId: 'inv_kopi',
+          namaBahan: 'Biji Kopi',
+          stokSaatIni: 36,
+          satuan: 'gram',
+          batasMinimum: 10,
+          updatedAt: now,
+        ),
+      ];
+      final noRecipeMenu = MenuItemModel(
+        menuId: 'm_no_recipe',
+        nama: 'Menu Baru',
+        kategori: 'Kopi',
+        harga: 20000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+      );
+      final missingInvMenu = MenuItemModel(
+        menuId: 'm_missing_inv',
+        nama: 'Kopi Susu',
+        kategori: 'Kopi',
+        harga: 25000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+        resep: const [
+          RecipeIngredient(
+            inventoryItemId: 'inv_kopi',
+            namaBahan: 'Biji Kopi',
+            jumlahPakai: 18,
+          ),
+          RecipeIngredient(
+            inventoryItemId: 'inv_susu',
+            namaBahan: 'Susu UHT',
+            jumlahPakai: 150,
+          ),
+        ],
+      );
+      final readyMenu = MenuItemModel(
+        menuId: 'm_ready',
+        nama: 'Espresso',
+        kategori: 'Kopi',
+        harga: 18000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+        resep: const [
+          RecipeIngredient(
+            inventoryItemId: 'inv_kopi',
+            namaBahan: 'Biji Kopi',
+            jumlahPakai: 18,
+          ),
+        ],
+      );
+      final disabledMenu = readyMenu.copyWith(isAvailable: false);
+
+      expect(noRecipeMenu.hasRecipe, isFalse);
+      expect(noRecipeMenu.isOrderableWithInventory(stock), isFalse);
+      expect(noRecipeMenu.unavailableBadgeLabel(stock), 'Belum Ada Resep');
+      expect(
+        noRecipeMenu.unavailableBadgeLabel(stock, uppercase: true),
+        'BELUM ADA RESEP',
+      );
+
+      expect(missingInvMenu.hasRecipe, isTrue);
+      expect(missingInvMenu.maxServingsFromInventory(stock), 0);
+      expect(missingInvMenu.isOutOfIngredients(stock), isTrue);
+      expect(missingInvMenu.isOrderableWithInventory(stock), isFalse);
+      expect(missingInvMenu.unavailableBadgeLabel(stock), 'Bahan Habis');
+
+      expect(readyMenu.isOrderableWithInventory(stock), isTrue);
+      expect(readyMenu.maxServingsFromInventory(stock), 2);
+      expect(readyMenu.unavailableBadgeLabel(stock), isNull);
+
+      expect(disabledMenu.isOrderableWithInventory(stock), isFalse);
+      expect(disabledMenu.unavailableBadgeLabel(stock), 'Habis');
+    });
   });
 }

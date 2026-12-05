@@ -13,6 +13,7 @@ class CafeImageView extends StatefulWidget {
     this.height,
     this.cacheWidth,
     this.filterQuality = FilterQuality.low,
+    this.grayscale = false,
     this.fallback,
   });
 
@@ -22,11 +23,19 @@ class CafeImageView extends StatefulWidget {
   final double? height;
   final int? cacheWidth;
   final FilterQuality filterQuality;
+  final bool grayscale;
   final Widget? fallback;
 
   @override
   State<CafeImageView> createState() => _CafeImageViewState();
 }
+
+const ColorFilter _kGrayscaleColorFilter = ColorFilter.matrix(<double>[
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0.2126, 0.7152, 0.0722, 0, 0,
+  0, 0, 0, 1, 0,
+]);
 
 class _CafeImageViewState extends State<CafeImageView> {
   String _lastSource = '';
@@ -74,13 +83,28 @@ class _CafeImageViewState extends State<CafeImageView> {
           child: Icon(Icons.image_not_supported_outlined),
         );
     final trimmed = widget.source.trim();
-    if (trimmed.isEmpty) return fallback;
-
-    if (_isDataUri) {
+    Widget result;
+    if (trimmed.isEmpty) {
+      result = fallback;
+    } else if (_isDataUri) {
       final bytes = _decodedBytes;
-      if (bytes == null || bytes.isEmpty) return fallback;
-      return Image.memory(
-        bytes,
+      if (bytes == null || bytes.isEmpty) {
+        result = fallback;
+      } else {
+        result = Image.memory(
+          bytes,
+          fit: widget.fit,
+          width: widget.width,
+          height: widget.height,
+          cacheWidth: widget.cacheWidth,
+          filterQuality: widget.filterQuality,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => fallback,
+        );
+      }
+    } else {
+      result = Image.network(
+        trimmed,
         fit: widget.fit,
         width: widget.width,
         height: widget.height,
@@ -91,15 +115,12 @@ class _CafeImageViewState extends State<CafeImageView> {
       );
     }
 
-    return Image.network(
-      trimmed,
-      fit: widget.fit,
-      width: widget.width,
-      height: widget.height,
-      cacheWidth: widget.cacheWidth,
-      filterQuality: widget.filterQuality,
-      gaplessPlayback: true,
-      errorBuilder: (_, _, _) => fallback,
-    );
+    if (widget.grayscale) {
+      return ColorFiltered(
+        colorFilter: _kGrayscaleColorFilter,
+        child: result,
+      );
+    }
+    return result;
   }
 }

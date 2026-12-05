@@ -445,6 +445,13 @@ void main() {
               gambarUrl: '',
               isAvailable: true,
               labelVisual: 'Best Seller',
+              resep: [
+                RecipeIngredient(
+                  inventoryItemId: 'inv_kopi',
+                  namaBahan: 'Biji Kopi',
+                  jumlahPakai: 18,
+                ),
+              ],
             ),
             MenuItemModel(
               menuId: 'm2',
@@ -454,6 +461,31 @@ void main() {
               deskripsi: 'Pastry renyah hangat',
               gambarUrl: '',
               isAvailable: true,
+              resep: [
+                RecipeIngredient(
+                  inventoryItemId: 'inv_croissant',
+                  namaBahan: 'Croissant',
+                  jumlahPakai: 1,
+                ),
+              ],
+            ),
+          ]),
+          inventoryRepo: _FakeCustomerInventoryRepository([
+            InventoryItem(
+              itemId: 'inv_kopi',
+              namaBahan: 'Biji Kopi',
+              stokSaatIni: 360,
+              satuan: 'gram',
+              batasMinimum: 50,
+              updatedAt: DateTime(2026, 12, 5),
+            ),
+            InventoryItem(
+              itemId: 'inv_croissant',
+              namaBahan: 'Croissant',
+              stokSaatIni: 12,
+              satuan: 'pcs',
+              batasMinimum: 3,
+              updatedAt: DateTime(2026, 12, 5),
             ),
           ]),
           orderRepo: _FakeCustomerOrderRepository(),
@@ -1497,6 +1529,131 @@ void main() {
     expect(find.text('Americano Global'), findsOneWidget);
     expect(find.text('Kopi Jakarta'), findsNothing);
   });
+
+  testWidgets(
+      'MenuTab blocks ordering, shows labels, greys card, and converts photo to grayscale when recipe missing or stock insufficient',
+      (tester) async {
+    const tinyPngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    final cart = CartController();
+    addTearDown(cart.dispose);
+
+    final inventory = [
+      InventoryItem(
+        itemId: 'inv_kopi',
+        namaBahan: 'Biji Kopi',
+        stokSaatIni: 5, // < 18g required
+        satuan: 'gram',
+        batasMinimum: 50,
+        updatedAt: DateTime(2026, 12, 5),
+      ),
+      InventoryItem(
+        itemId: 'inv_teh',
+        namaBahan: 'Teh Hitam',
+        stokSaatIni: 200,
+        satuan: 'ml',
+        batasMinimum: 20,
+        updatedAt: DateTime(2026, 12, 5),
+      ),
+    ];
+
+    const menus = [
+      MenuItemModel(
+        menuId: 'm_no_recipe',
+        nama: 'Kopi Tanpa Resep',
+        kategori: 'Kopi',
+        harga: 20000,
+        deskripsi: '',
+        gambarUrl: tinyPngDataUri,
+        isAvailable: true,
+      ),
+      MenuItemModel(
+        menuId: 'm_low_stock',
+        nama: 'Kopi Bahan Habis',
+        kategori: 'Kopi',
+        harga: 22000,
+        deskripsi: '',
+        gambarUrl: tinyPngDataUri,
+        isAvailable: true,
+        resep: [
+          RecipeIngredient(
+            inventoryItemId: 'inv_kopi',
+            namaBahan: 'Biji Kopi',
+            jumlahPakai: 18,
+          ),
+        ],
+      ),
+      MenuItemModel(
+        menuId: 'm_ready',
+        nama: 'Teh Segar',
+        kategori: 'Teh',
+        harga: 16000,
+        deskripsi: '',
+        gambarUrl: tinyPngDataUri,
+        isAvailable: true,
+        resep: [
+          RecipeIngredient(
+            inventoryItemId: 'inv_teh',
+            namaBahan: 'Teh Hitam',
+            jumlahPakai: 50,
+          ),
+        ],
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: MenuTab(
+            user: null,
+            cart: cart,
+            menus: menus,
+            inventory: inventory,
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: const CafeSettings(),
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Belum Ada Resep'), findsOneWidget);
+    expect(find.text('Bahan Habis'), findsOneWidget);
+
+    final imageViews =
+        tester.widgetList<CafeImageView>(find.byType(CafeImageView)).toList();
+    expect(imageViews.length, 3);
+    expect(imageViews[0].grayscale, isTrue);
+    expect(imageViews[1].grayscale, isTrue);
+    expect(imageViews[2].grayscale, isFalse);
+
+    // Tapping blocked items must not open customize sheet or populate cart.
+    await tester.tap(find.text('Kopi Tanpa Resep'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tambah •'), findsNothing);
+
+    await tester.tap(find.text('Kopi Bahan Habis'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tambah •'), findsNothing);
+
+    // Tapping ready item opens customize sheet.
+    await tester.tap(find.text('Teh Segar'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tambah •'), findsOneWidget);
+  });
+}
+
+class _FakeCustomerInventoryRepository implements InventoryRepository {
+  _FakeCustomerInventoryRepository(this._items);
+  final List<InventoryItem> _items;
+
+  @override
+  Stream<List<InventoryItem>> watchInventory() => Stream.value(_items);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _FakeCustomerMenuRepository implements MenuRepository {

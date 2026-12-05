@@ -104,9 +104,9 @@ service cloud.firestore {
       allow delete: if isStaff();
     }
 
-    // Inventory collection: staff read, Manager/Admin CRUD, Barista/POS can decrement stock on checkout
+    // Inventory collection: public read for catalog stock availability (Customer guest/auth), Manager/Admin CRUD, Barista/POS can decrement stock on checkout
     match /inventory/{itemId} {
-      allow read: if isStaff();
+      allow read: if true;
       allow create, delete: if isManager();
       allow update: if isBarista() || isManager();
     }

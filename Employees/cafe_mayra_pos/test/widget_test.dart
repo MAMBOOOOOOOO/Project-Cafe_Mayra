@@ -4053,6 +4053,127 @@ void main() {
     expect(find.text('1 Foto'), findsOneWidget);
     expect(find.byType(CafeImageView), findsWidgets);
   });
+
+  testWidgets(
+      'PosCashierPage blocks ordering, labels, greys card, and converts photo to grayscale when recipe missing or stock insufficient',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    const tinyPngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    final kasir = AppUser(
+      uid: 'u_kasir',
+      nama: 'Barista Kasir',
+      email: 'barista@cafemayra.com',
+      role: UserRole.barista,
+      createdAt: DateTime(2026, 12, 5),
+    );
+    final inventory = [
+      InventoryItem(
+        itemId: 'inv_kopi',
+        namaBahan: 'Biji Kopi',
+        stokSaatIni: 5,
+        satuan: 'gram',
+        batasMinimum: 50,
+        updatedAt: DateTime(2026, 12, 5),
+      ),
+      InventoryItem(
+        itemId: 'inv_teh',
+        namaBahan: 'Teh Hitam',
+        stokSaatIni: 200,
+        satuan: 'ml',
+        batasMinimum: 20,
+        updatedAt: DateTime(2026, 12, 5),
+      ),
+    ];
+    final draft = PosWalkInDraft();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PosCashierPage(
+            currentUser: kasir,
+            menus: const [
+              MenuItemModel(
+                menuId: 'm_no_recipe',
+                nama: 'Espresso Tanpa Resep',
+                kategori: 'Kopi',
+                harga: 18000,
+                deskripsi: '',
+                gambarUrl: tinyPngDataUri,
+                isAvailable: true,
+              ),
+              MenuItemModel(
+                menuId: 'm_low_stock',
+                nama: 'Latte Kurang Bahan',
+                kategori: 'Kopi',
+                harga: 24000,
+                deskripsi: '',
+                gambarUrl: tinyPngDataUri,
+                isAvailable: true,
+                resep: [
+                  RecipeIngredient(
+                    inventoryItemId: 'inv_kopi',
+                    namaBahan: 'Biji Kopi',
+                    jumlahPakai: 18,
+                  ),
+                ],
+              ),
+              MenuItemModel(
+                menuId: 'm_ready',
+                nama: 'Iced Tea Ready',
+                kategori: 'Teh',
+                harga: 15000,
+                deskripsi: '',
+                gambarUrl: tinyPngDataUri,
+                isAvailable: true,
+                resep: [
+                  RecipeIngredient(
+                    inventoryItemId: 'inv_teh',
+                    namaBahan: 'Teh Hitam',
+                    jumlahPakai: 50,
+                  ),
+                ],
+              ),
+            ],
+            inventory: inventory,
+            waitingOrders: const [],
+            paidOrders: const [],
+            customers: const [],
+            settings: const CafeSettings(),
+            orderRepo: _FakePosOrderRepository(),
+            displayRepo: _FakeDisplayRepository(),
+            draft: draft,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('BELUM ADA RESEP'), findsOneWidget);
+    expect(find.text('BAHAN HABIS'), findsOneWidget);
+
+    final imageViews =
+        tester.widgetList<CafeImageView>(find.byType(CafeImageView)).toList();
+    expect(imageViews.length, 3);
+    expect(imageViews[0].grayscale, isTrue);
+    expect(imageViews[1].grayscale, isTrue);
+    expect(imageViews[2].grayscale, isFalse);
+
+    await tester.tap(find.text('Espresso Tanpa Resep'));
+    await tester.pumpAndSettle();
+    expect(draft.cart, isEmpty);
+
+    await tester.tap(find.text('Latte Kurang Bahan'));
+    await tester.pumpAndSettle();
+    expect(draft.cart, isEmpty);
+
+    await tester.tap(find.text('Iced Tea Ready'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tambah •'), findsOneWidget);
+  });
 }
 
 OrderModel _buildSampleTestOrder({

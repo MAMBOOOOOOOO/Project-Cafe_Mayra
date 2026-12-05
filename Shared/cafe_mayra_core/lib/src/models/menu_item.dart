@@ -271,22 +271,28 @@ class MenuItemModel {
     return cost;
   }
 
+  /// Whether this menu has at least one valid recipe ingredient configured.
+  bool get hasRecipe => resep.any(
+        (ing) => ing.inventoryItemId.trim().isNotEmpty && ing.jumlahPakai > 0,
+      );
+
   /// Calculates how many servings can be prepared from current [inventory]
-  /// based on [resep]. Returns `null` when [resep] or [inventory] is empty or
-  /// none of the recipe ingredients match loaded inventory items.
+  /// based on [resep]. Returns `null` when [resep] has no valid ingredients.
+  /// Returns `0` when any required ingredient is missing from [inventory] or
+  /// does not have enough stock for 1 serving.
   int? maxServingsFromInventory(
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
   }) {
-    if (resep.isEmpty || (inventory.isEmpty && inventoryById == null)) {
+    if (!hasRecipe) {
       return null;
     }
     final invById = inventoryById ?? {for (final i in inventory) i.itemId: i};
     int? minServings;
     for (final ing in resep) {
-      if (ing.inventoryItemId.isEmpty || ing.jumlahPakai <= 0) continue;
+      if (ing.inventoryItemId.trim().isEmpty || ing.jumlahPakai <= 0) continue;
       final inv = invById[ing.inventoryItemId];
-      if (inv == null) continue;
+      if (inv == null) return 0;
       final possible =
           (inv.stokSaatIni / ing.jumlahPakai).floor().clamp(0, 999999);
       if (minServings == null || possible < minServings) {
@@ -305,6 +311,40 @@ class MenuItemModel {
       inventoryById: inventoryById,
     );
     return servings != null && servings <= 0;
+  }
+
+  /// Whether this menu is available, has a configured recipe, and has enough
+  /// inventory stock for at least 1 serving.
+  bool isOrderableWithInventory(
+    List<InventoryItem> inventory, {
+    Map<String, InventoryItem>? inventoryById,
+  }) {
+    if (!isAvailable || !hasRecipe) return false;
+    final servings = maxServingsFromInventory(
+      inventory,
+      inventoryById: inventoryById,
+    );
+    return servings != null && servings > 0;
+  }
+
+  /// Display label when the menu cannot be ordered (`Habis`,
+  /// `Belum Ada Resep`, or `Bahan Habis`), or `null` when orderable.
+  String? unavailableBadgeLabel(
+    List<InventoryItem> inventory, {
+    Map<String, InventoryItem>? inventoryById,
+    bool uppercase = false,
+  }) {
+    final String label;
+    if (!isAvailable) {
+      label = 'Habis';
+    } else if (!hasRecipe) {
+      label = 'Belum Ada Resep';
+    } else if (isOutOfIngredients(inventory, inventoryById: inventoryById)) {
+      label = 'Bahan Habis';
+    } else {
+      return null;
+    }
+    return uppercase ? label.toUpperCase() : label;
   }
 
   factory MenuItemModel.fromMap(Map<String, dynamic> map, {String? id}) {

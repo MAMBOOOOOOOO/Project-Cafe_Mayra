@@ -17,6 +17,7 @@ class CustomerShell extends StatefulWidget {
     required this.authService,
     this.cart,
     this.menuRepo,
+    this.inventoryRepo,
     this.orderRepo,
     this.settingsRepo,
   });
@@ -25,6 +26,7 @@ class CustomerShell extends StatefulWidget {
   final AuthService authService;
   final CartController? cart;
   final MenuRepository? menuRepo;
+  final InventoryRepository? inventoryRepo;
   final OrderRepository? orderRepo;
   final SettingsRepository? settingsRepo;
 
@@ -47,6 +49,7 @@ class _CustomerShellState extends State<CustomerShell> {
 
   CafeSettings _settings = const CafeSettings();
   List<MenuItemModel> _menus = const [];
+  List<InventoryItem> _inventory = const [];
   bool _menusLoading = true;
   final ValueNotifier<List<OrderModel>> _ordersNotifier =
       ValueNotifier<List<OrderModel>>(const []);
@@ -76,6 +79,20 @@ class _CustomerShellState extends State<CustomerShell> {
         });
       }),
     );
+    try {
+      final invRepo = widget.inventoryRepo ??
+          (widget.menuRepo == null ? InventoryRepository() : null);
+      if (invRepo != null) {
+        _publicSubs.add(
+          invRepo.watchInventory().listen(
+            (items) {
+              if (mounted) setState(() => _inventory = items);
+            },
+            onError: (_) {},
+          ),
+        );
+      }
+    } catch (_) {}
     _syncOrdersSubscription();
   }
 
@@ -194,6 +211,7 @@ class _CustomerShellState extends State<CustomerShell> {
           user: widget.user,
           cart: _cart,
           menus: _menus,
+          inventory: _inventory,
           isLoading: _menusLoading,
           orderRepo: _orderRepo,
           settings: _settings,
@@ -238,6 +256,7 @@ class _CustomerShellState extends State<CustomerShell> {
           user: widget.user,
           cart: _cart,
           menus: _menus,
+          inventory: _inventory,
           isLoading: _menusLoading,
           orderRepo: _orderRepo,
           settings: _settings,

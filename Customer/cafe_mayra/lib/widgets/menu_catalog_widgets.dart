@@ -12,37 +12,43 @@ class MenuShowcaseTile extends StatelessWidget {
     required this.menu,
     required this.settings,
     this.width = 148,
+    this.unavailableLabel,
     this.onTap,
   });
 
   final MenuItemModel menu;
   final CafeSettings settings;
   final double? width;
+  final String? unavailableLabel;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final available = menu.isAvailable;
+    final blockedLabel =
+        unavailableLabel ?? (!menu.isAvailable ? 'Habis' : null);
+    final available = blockedLabel == null || blockedLabel.trim().isEmpty;
     final tagLabel = !available
-        ? 'Habis'
+        ? blockedLabel
         : menu.hasDiscount
             ? 'Promo ${menu.discountBadgeLabel}'
             : menu.labelVisual;
     final tagColor = !available
-        ? CustomerColors.mutedText
+        ? Colors.grey.shade700
         : menu.hasDiscount
             ? CustomerColors.sage
             : CustomerColors.caramel;
 
     final card = Material(
-      color: available ? CustomerColors.surface : CustomerColors.softLatte,
+      color: available ? CustomerColors.surface : const Color(0xFFEEEEEE),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: CustomerColors.border),
+        side: BorderSide(
+          color: available ? CustomerColors.border : Colors.grey.shade300,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
+        onTap: available ? onTap : null,
         child: Padding(
           padding: const EdgeInsets.all(8),
           child: Column(
@@ -57,17 +63,18 @@ class MenuShowcaseTile extends StatelessWidget {
                       width: double.infinity,
                       color: available
                           ? CustomerColors.softLatte
-                          : Colors.grey.shade200,
+                          : Colors.grey.shade300,
                       child: menu.gambarUrl.isNotEmpty
                           ? CafeImageView(
                               source: menu.gambarUrl,
                               fit: BoxFit.cover,
                               cacheWidth: 240,
+                              grayscale: !available,
                               fallback: Icon(
                                 settings.iconForCategory(menu.kategori),
                                 color: available
                                     ? settings.colorForCategory(menu.kategori)
-                                    : CustomerColors.mutedText,
+                                    : Colors.grey.shade500,
                                 size: 38,
                               ),
                             )
@@ -75,7 +82,7 @@ class MenuShowcaseTile extends StatelessWidget {
                               settings.iconForCategory(menu.kategori),
                               color: available
                                   ? settings.colorForCategory(menu.kategori)
-                                  : CustomerColors.mutedText,
+                                  : Colors.grey.shade500,
                               size: 38,
                             ),
                     ),
@@ -122,7 +129,7 @@ class MenuShowcaseTile extends StatelessWidget {
                   height: 1.2,
                   color: available
                       ? CustomerColors.espresso
-                      : CustomerColors.mutedText,
+                      : Colors.grey.shade600,
                 ),
               ),
               const Spacer(),
@@ -132,19 +139,23 @@ class MenuShowcaseTile extends StatelessWidget {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: menu.hasDiscount
-                      ? CustomerColors.danger.withValues(alpha: 0.1)
-                      : CustomerColors.activePill,
+                  color: !available
+                      ? Colors.grey.shade200
+                      : menu.hasDiscount
+                          ? CustomerColors.danger.withValues(alpha: 0.1)
+                          : CustomerColors.activePill,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (menu.hasDiscount) ...[
-                      const Icon(
+                      Icon(
                         Icons.local_offer_rounded,
                         size: 12,
-                        color: CustomerColors.danger,
+                        color: available
+                            ? CustomerColors.danger
+                            : Colors.grey.shade600,
                       ),
                       const SizedBox(width: 4),
                     ],
@@ -160,9 +171,11 @@ class MenuShowcaseTile extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w800,
-                          color: menu.hasDiscount
-                              ? CustomerColors.danger
-                              : CustomerColors.caramel,
+                          color: !available
+                              ? Colors.grey.shade600
+                              : menu.hasDiscount
+                                  ? CustomerColors.danger
+                                  : CustomerColors.caramel,
                         ),
                       ),
                     ),
@@ -188,6 +201,7 @@ Future<void> showCustomizeMenuSheet({
   required MenuItemModel menu,
   required CafeSettings settings,
   required CartController cart,
+  int? maxServings,
 }) async {
   await Navigator.of(context).push<void>(
     MaterialPageRoute(
@@ -196,6 +210,7 @@ Future<void> showCustomizeMenuSheet({
         settings: settings,
         useDrinkOptions:
             menu.resolvedCategories.any(settings.categoryUsesDrinkOptions),
+        maxServings: maxServings,
         onAdd: (orderItem) {
           cart.addItem(orderItem);
           ScaffoldMessenger.of(context).showSnackBar(
@@ -420,12 +435,14 @@ class _CustomizeItemSheet extends StatefulWidget {
     required this.menu,
     required this.settings,
     required this.useDrinkOptions,
+    this.maxServings,
     required this.onAdd,
   });
 
   final MenuItemModel menu;
   final CafeSettings settings;
   final bool useDrinkOptions;
+  final int? maxServings;
   final ValueChanged<OrderItem> onAdd;
 
   @override
@@ -1026,14 +1043,20 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                               borderRadius: const BorderRadius.horizontal(
                                 right: Radius.circular(9),
                               ),
-                              onTap: () => setState(() => _qty++),
-                              child: const SizedBox(
+                              onTap: widget.maxServings != null &&
+                                      _qty >= widget.maxServings!
+                                  ? null
+                                  : () => setState(() => _qty++),
+                              child: SizedBox(
                                 width: 40,
                                 height: 46,
                                 child: Icon(
                                   Icons.add_rounded,
                                   size: 20,
-                                  color: CustomerColors.caramel,
+                                  color: widget.maxServings != null &&
+                                          _qty >= widget.maxServings!
+                                      ? CustomerColors.mutedText
+                                      : CustomerColors.caramel,
                                 ),
                               ),
                             ),

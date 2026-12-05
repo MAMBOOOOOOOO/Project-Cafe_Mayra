@@ -29,6 +29,7 @@ class MenuTab extends StatefulWidget {
     required this.user,
     required this.cart,
     required this.menus,
+    this.inventory = const [],
     this.isLoading = false,
     required this.orderRepo,
     required this.settings,
@@ -45,6 +46,7 @@ class MenuTab extends StatefulWidget {
   final AppUser? user;
   final CartController cart;
   final List<MenuItemModel> menus;
+  final List<InventoryItem> inventory;
   final bool isLoading;
   final OrderRepository orderRepo;
   final CafeSettings settings;
@@ -380,10 +382,20 @@ class _MenuTabState extends State<MenuTab> {
 
   @override
   Widget build(BuildContext context) {
+    final defaultBranch = resolveActiveCafeBranch(widget.settings, null);
     final activeBranch = resolveActiveCafeBranch(
       widget.settings,
       widget.selectedBranchId ?? _localBranchId,
     );
+    final branchInventory = widget.inventory
+        .where(
+          (item) => item.belongsToBranch(
+            activeBranch.branchId,
+            defaultBranchId: defaultBranch.branchId,
+          ),
+        )
+        .toList();
+    final invById = {for (final i in branchInventory) i.itemId: i};
     final allMenus = widget.menus
         .where((m) => m.isAvailableInBranch(activeBranch.branchId))
         .toList();
@@ -661,16 +673,28 @@ class _MenuTabState extends State<MenuTab> {
                             delegate: SliverChildBuilderDelegate(
                               (context, idx) {
                                 final menu = visibleSections[sIdx].items[idx];
+                                final unavailableLabel =
+                                    menu.unavailableBadgeLabel(
+                                  branchInventory,
+                                  inventoryById: invById,
+                                );
+                                final canOrder = unavailableLabel == null;
+                                final servings = menu.maxServingsFromInventory(
+                                  branchInventory,
+                                  inventoryById: invById,
+                                );
                                 return MenuShowcaseTile(
                                   menu: menu,
                                   settings: widget.settings,
                                   width: null,
-                                  onTap: menu.isAvailable
+                                  unavailableLabel: unavailableLabel,
+                                  onTap: canOrder
                                       ? () => showCustomizeMenuSheet(
                                             context: context,
                                             menu: menu,
                                             settings: widget.settings,
                                             cart: widget.cart,
+                                            maxServings: servings,
                                           )
                                       : null,
                                 );
