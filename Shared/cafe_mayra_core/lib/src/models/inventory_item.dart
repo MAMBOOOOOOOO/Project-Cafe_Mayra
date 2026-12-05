@@ -1,11 +1,53 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'app_user.dart';
 
+enum InventoryCategory {
+  bahanBaku('bahan_baku', 'Bahan Baku'),
+  kemasan('kemasan', 'Kemasan');
+
+  const InventoryCategory(this.value, this.label);
+  final String value;
+  final String label;
+
+  static InventoryCategory fromValue(String? raw) {
+    final normalized = (raw ?? '').trim().toLowerCase();
+    for (final cat in InventoryCategory.values) {
+      if (cat.value == normalized) return cat;
+    }
+    return InventoryCategory.bahanBaku;
+  }
+
+  /// Infers packaging category from legacy inventory names that lack a stored `kategori`.
+  static InventoryCategory inferFromName(String name) {
+    final lower = name.toLowerCase();
+    const keywords = [
+      'cup',
+      'bowl',
+      'bento',
+      'kemasan',
+      'kotak',
+      'kantong',
+      'lid',
+      'sleeve',
+      'sedotan',
+      'straw',
+      'plastik',
+      'paper bag',
+      'packaging',
+    ];
+    for (final key in keywords) {
+      if (lower.contains(key)) return InventoryCategory.kemasan;
+    }
+    return InventoryCategory.bahanBaku;
+  }
+}
+
 class InventoryItem {
   const InventoryItem({
     required this.itemId,
     required this.namaBahan,
     this.namaBrand = '',
+    this.kategori = InventoryCategory.bahanBaku,
     required this.stokSaatIni,
     required this.satuan,
     required this.batasMinimum,
@@ -19,6 +61,7 @@ class InventoryItem {
   final String itemId;
   final String namaBahan;
   final String namaBrand;
+  final InventoryCategory kategori;
   final double stokSaatIni;
   final String satuan;
   final double batasMinimum;
@@ -66,10 +109,16 @@ class InventoryItem {
             brandPrice: sanitizedBrandPrice,
             brandQuantity: sanitizedBrandQty,
           );
+    final namaBahan = (map['nama_bahan'] as String?) ?? '';
+    final rawKategori = ((map['kategori'] as String?) ?? '').trim();
+    final kategori = rawKategori.isNotEmpty
+        ? InventoryCategory.fromValue(rawKategori)
+        : InventoryCategory.inferFromName(namaBahan);
     return InventoryItem(
       itemId: (map['item_id'] as String?) ?? id ?? '',
-      namaBahan: (map['nama_bahan'] as String?) ?? '',
+      namaBahan: namaBahan,
       namaBrand: ((map['nama_brand'] as String?) ?? '').trim(),
+      kategori: kategori,
       stokSaatIni: rawStock < 0 ? 0 : rawStock,
       satuan: (map['satuan'] as String?) ?? 'pcs',
       batasMinimum: rawMin < 0 ? 0 : rawMin,
@@ -86,6 +135,7 @@ class InventoryItem {
       'item_id': itemId,
       'nama_bahan': namaBahan,
       'nama_brand': namaBrand.trim(),
+      'kategori': kategori.value,
       'stok_saat_ini': stokSaatIni < 0 ? 0.0 : stokSaatIni,
       'satuan': satuan,
       'batas_minimum': batasMinimum < 0 ? 0.0 : batasMinimum,
@@ -100,6 +150,7 @@ class InventoryItem {
   InventoryItem copyWith({
     String? namaBahan,
     String? namaBrand,
+    InventoryCategory? kategori,
     double? stokSaatIni,
     String? satuan,
     double? batasMinimum,
@@ -113,6 +164,7 @@ class InventoryItem {
       itemId: itemId,
       namaBahan: namaBahan ?? this.namaBahan,
       namaBrand: namaBrand ?? this.namaBrand,
+      kategori: kategori ?? this.kategori,
       stokSaatIni: stokSaatIni ?? this.stokSaatIni,
       satuan: satuan ?? this.satuan,
       batasMinimum: batasMinimum ?? this.batasMinimum,

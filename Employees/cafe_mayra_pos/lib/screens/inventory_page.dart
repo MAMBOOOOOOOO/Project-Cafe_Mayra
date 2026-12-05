@@ -51,7 +51,7 @@ class _InventoryPageState extends State<InventoryPage> {
 
   String _search = '';
   bool _onlyLowStock = false;
-  int _activeTab = 0; // 0 = Daftar Stok & HPP, 1 = Riwayat Mutasi Stok
+  int _activeTab = 0; // 0 = Stok Bahan Baku, 1 = Stok Kemasan, 2 = Riwayat Mutasi
   int _logsDisplayLimit = _logsPageStep;
   Timer? _logsLazyTimer;
   bool _logsLazyLoading = false;
@@ -180,11 +180,15 @@ class _InventoryPageState extends State<InventoryPage> {
   }
 
   Future<void> _openManageDialog([InventoryItem? existing]) async {
+    final defaultCategory = _activeTab == 1
+        ? InventoryCategory.kemasan
+        : InventoryCategory.bahanBaku;
     final result = await showDialog<
         ({InventoryItem? savedItem, double? delta, String? tipe, String? catatan})>(
       context: context,
       builder: (_) => _InventoryManageDialog(
         existing: existing,
+        initialCategory: existing?.kategori ?? defaultCategory,
         initialUnits: _resolvedUnitOptions(),
         usedUnitsLower: _usedUnitsLower(),
         activeBranchId: _activeBranch.branchId,
@@ -223,6 +227,7 @@ class _InventoryPageState extends State<InventoryPage> {
       itemId: item.itemId,
       itemName: item.namaBahan,
       menus: widget.menus,
+      settings: widget.settings,
     );
     if (relationCheck.hasRelations) {
       await showRelationBlockedDialog(
@@ -236,9 +241,13 @@ class _InventoryPageState extends State<InventoryPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Bahan Baku?'),
+        title: Text(
+          item.kategori == InventoryCategory.kemasan
+              ? 'Hapus Kemasan?'
+              : 'Hapus Bahan Baku?',
+        ),
         content: Text(
-          'Bahan "${item.namaBahan}" akan dihapus permanen dari inventori.',
+          'Item "${item.namaBahan}" akan dihapus permanen dari inventori.',
         ),
         actions: [
           TextButton(
@@ -274,13 +283,28 @@ class _InventoryPageState extends State<InventoryPage> {
   Widget build(BuildContext context) {
     final branchInventory = _branchInventory;
     final branchLogs = _branchStockLogs;
-    final lowCount = branchInventory.where((i) => i.isLowStock).length;
+    final bahanItems = branchInventory
+        .where((i) => i.kategori == InventoryCategory.bahanBaku)
+        .toList();
+    final kemasanItems = branchInventory
+        .where((i) => i.kategori == InventoryCategory.kemasan)
+        .toList();
+    final activeCategory = _activeTab == 1
+        ? InventoryCategory.kemasan
+        : InventoryCategory.bahanBaku;
+    final categoryItems =
+        _activeTab == 1 ? kemasanItems : bahanItems;
+    final lowCount = categoryItems.where((i) => i.isLowStock).length;
     final totalStockValue = branchInventory.fold<double>(
       0,
       (sum, item) => sum + item.nilaiTotalStok,
     );
+    final categoryStockValue = categoryItems.fold<double>(
+      0,
+      (sum, item) => sum + item.nilaiTotalStok,
+    );
     final q = _search.trim().toLowerCase();
-    final filtered = branchInventory.where((i) {
+    final filtered = categoryItems.where((i) {
       if (_onlyLowStock && !i.isLowStock) return false;
       if (q.isNotEmpty &&
           !i.namaBahan.toLowerCase().contains(q) &&
@@ -313,7 +337,7 @@ class _InventoryPageState extends State<InventoryPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Manajemen Stok Bahan Baku & Kartu Stok',
+                    'Manajemen Stok & Kartu Stok',
                     style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
                   ),
                   if (widget.activeBranchId.trim().isNotEmpty &&
@@ -331,7 +355,9 @@ class _InventoryPageState extends State<InventoryPage> {
                     ),
                   if (totalStockValue > 0)
                     Text(
-                      'Estimasi Nilai Persediaan Aktif: ${CurrencyFormatter.formatIdr(totalStockValue)}',
+                      _activeTab == 2
+                          ? 'Estimasi Nilai Persediaan Aktif: ${CurrencyFormatter.formatIdr(totalStockValue)}'
+                          : 'Estimasi Nilai Persediaan Aktif (${activeCategory.label}): ${CurrencyFormatter.formatIdr(categoryStockValue)} • Total: ${CurrencyFormatter.formatIdr(totalStockValue)}',
                       style: const TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
@@ -347,13 +373,19 @@ class _InventoryPageState extends State<InventoryPage> {
                 children: [
                   SegmentedButton<int>(
                     segments: [
-                      const ButtonSegment(
+                      ButtonSegment(
                         value: 0,
-                        icon: Icon(Icons.inventory_2_outlined, size: 17),
-                        label: Text('Daftar Stok'),
+                        icon: const Icon(Icons.inventory_2_outlined, size: 17),
+                        label: Text('Stok Bahan Baku (${bahanItems.length})'),
                       ),
                       ButtonSegment(
                         value: 1,
+                        icon:
+                            const Icon(Icons.takeout_dining_outlined, size: 17),
+                        label: Text('Stok Kemasan (${kemasanItems.length})'),
+                      ),
+                      ButtonSegment(
+                        value: 2,
                         icon: const Icon(Icons.history_rounded, size: 17),
                         label: Text('Riwayat Mutasi (${branchLogs.length})'),
                       ),
@@ -377,7 +409,9 @@ class _InventoryPageState extends State<InventoryPage> {
                   FilledButton.icon(
                     onPressed: () => _openManageDialog(),
                     icon: const Icon(Icons.add),
-                    label: const Text('Tambah Bahan'),
+                    label: Text(
+                      _activeTab == 1 ? 'Tambah Kemasan' : 'Tambah Bahan',
+                    ),
                   ),
                 ],
               ),
@@ -394,16 +428,18 @@ class _InventoryPageState extends State<InventoryPage> {
                 child: TextField(
                   onChanged: (v) => setState(() => _search = v),
                   decoration: InputDecoration(
-                    hintText: _activeTab == 0
-                        ? 'Cari bahan baku...'
-                        : 'Cari bahan, nomor order, atau jenis mutasi...',
+                    hintText: _activeTab == 2
+                        ? 'Cari bahan, nomor order, atau jenis mutasi...'
+                        : _activeTab == 1
+                            ? 'Cari kemasan (cup, bowl, kotak)...'
+                            : 'Cari bahan baku...',
                     prefixIcon: const Icon(Icons.search),
                   ),
                 ),
               ),
-              if (_activeTab == 0) ...[
+              if (_activeTab != 2) ...[
                 ChoiceChip(
-                  label: Text('Semua (${branchInventory.length})'),
+                  label: Text('Semua (${categoryItems.length})'),
                   selected: !_onlyLowStock,
                   onSelected: (_) => setState(() => _onlyLowStock = false),
                 ),
@@ -423,14 +459,18 @@ class _InventoryPageState extends State<InventoryPage> {
           ),
           const SizedBox(height: 14),
           Expanded(
-            child: _activeTab == 1
+            child: _activeTab == 2
                 ? _buildMutationLogsView(filteredLogs)
                 : filtered.isEmpty
                     ? Center(
                         child: Text(
-                          _onlyLowStock
-                              ? 'Semua stok bahan baku masih aman.'
-                              : 'Belum ada data stok bahan baku.',
+                          _activeTab == 1
+                              ? (_onlyLowStock
+                                  ? 'Semua stok kemasan masih aman.'
+                                  : 'Belum ada data stok kemasan.')
+                              : (_onlyLowStock
+                                  ? 'Semua stok bahan baku masih aman.'
+                                  : 'Belum ada data stok bahan baku.'),
                           style: const TextStyle(color: PosColors.mutedText),
                         ),
                       )
@@ -499,7 +539,12 @@ class _InventoryPageState extends State<InventoryPage> {
                                           child: Icon(
                                             item.isLowStock
                                                 ? Icons.warning_amber_rounded
-                                                : Icons.inventory_2_outlined,
+                                                : item.kategori ==
+                                                        InventoryCategory.kemasan
+                                                    ? Icons
+                                                        .takeout_dining_outlined
+                                                    : Icons
+                                                        .inventory_2_outlined,
                                             color: item.isLowStock
                                                 ? PosColors.danger
                                                 : PosColors.sage,
@@ -740,6 +785,7 @@ class _InventoryPageState extends State<InventoryPage> {
 class _InventoryManageDialog extends StatefulWidget {
   const _InventoryManageDialog({
     this.existing,
+    this.initialCategory = InventoryCategory.bahanBaku,
     this.initialUnits = CafeSettings.defaultInventoryUnits,
     this.usedUnitsLower = const <String>{},
     this.activeBranchId = '',
@@ -747,6 +793,7 @@ class _InventoryManageDialog extends StatefulWidget {
   });
 
   final InventoryItem? existing;
+  final InventoryCategory initialCategory;
   final List<String> initialUnits;
   final Set<String> usedUnitsLower;
   final String activeBranchId;
@@ -764,10 +811,11 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
   // 0 = Restock / Mutasi (khusus item existing), 1 = Edit Info & Brand
   late int _activeTab;
 
-  // Controllers tab Edit / Tambah Bahan
+  // Controllers tab Edit / Tambah Bahan / Kemasan
   late final TextEditingController _nameCtrl;
   late final TextEditingController _brandNameCtrl;
   late final TextEditingController _stockCtrl;
+  late InventoryCategory _selectedCategory;
   late String _selectedUnit;
   late List<String> _unitOptions;
   late final TextEditingController _minCtrl;
@@ -801,6 +849,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
     super.initState();
     final e = widget.existing;
     _activeTab = e == null ? 1 : 0;
+    _selectedCategory = e?.kategori ?? widget.initialCategory;
     _restockByBrand = (e?.isiPerBrand ?? 0) > 0;
 
     final baseUnits = widget.initialUnits.isNotEmpty
@@ -952,7 +1001,11 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
   void _submitSaveItem() {
     final nama = _nameCtrl.text.trim();
     if (nama.isEmpty) {
-      setState(() => _errorMsg = 'Nama bahan baku wajib diisi.');
+      setState(
+        () => _errorMsg = _selectedCategory == InventoryCategory.kemasan
+            ? 'Nama kemasan wajib diisi.'
+            : 'Nama bahan baku wajib diisi.',
+      );
       return;
     }
     double? parseValidNonNegative(String raw) {
@@ -1010,6 +1063,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
           itemId: widget.existing?.itemId ?? '',
           namaBahan: nama,
           namaBrand: _brandNameCtrl.text.trim(),
+          kategori: _selectedCategory,
           stokSaatIni: parsedStock,
           satuan: _selectedUnit,
           batasMinimum: parsedMin,
@@ -1197,6 +1251,42 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
     );
 
     return [
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Kategori Stok',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: PosColors.espresso,
+            ),
+          ),
+          const SizedBox(height: 6),
+          SegmentedButton<InventoryCategory>(
+            segments: const [
+              ButtonSegment(
+                value: InventoryCategory.bahanBaku,
+                icon: Icon(Icons.inventory_2_outlined, size: 16),
+                label: Text('Stok Bahan Baku'),
+              ),
+              ButtonSegment(
+                value: InventoryCategory.kemasan,
+                icon: Icon(Icons.takeout_dining_outlined, size: 16),
+                label: Text('Stok Kemasan'),
+              ),
+            ],
+            selected: {_selectedCategory},
+            onSelectionChanged: (s) {
+              setState(() {
+                _selectedCategory = s.first;
+                _errorMsg = null;
+              });
+            },
+          ),
+        ],
+      ),
+      const SizedBox(height: 14),
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1204,7 +1294,11 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
             child: TextField(
               controller: _nameCtrl,
               onChanged: (_) => _clearError(),
-              decoration: const InputDecoration(labelText: 'Nama Bahan Baku'),
+              decoration: InputDecoration(
+                labelText: _selectedCategory == InventoryCategory.kemasan
+                    ? 'Nama Kemasan'
+                    : 'Nama Bahan Baku',
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -1550,7 +1644,9 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
                       children: [
                         Text(
                           existing == null
-                              ? 'Tambah Bahan Baku'
+                              ? (_selectedCategory == InventoryCategory.kemasan
+                                  ? 'Tambah Kemasan'
+                                  : 'Tambah Bahan Baku')
                               : 'Restock / Edit: ${existing.namaBahan}',
                           style: const TextStyle(
                             fontSize: 18,

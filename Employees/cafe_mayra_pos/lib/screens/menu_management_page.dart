@@ -1590,7 +1590,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     _takeawayPackInvId = e?.takeawayPackagingInventoryItemId.trim() ?? '';
     _takeawayPackName = e?.takeawayPackagingNamaBahan.trim() ?? '';
     if (widget.inventory.isNotEmpty) {
-      _selectedInvId = widget.inventory.first.itemId;
+      _selectedInvId = _inventorySortedFor(InventoryCategory.bahanBaku).first.itemId;
       if (_takeawayPackInvId.isNotEmpty &&
           !widget.inventory.any((i) => i.itemId == _takeawayPackInvId)) {
         _takeawayPackInvId = '';
@@ -1600,6 +1600,28 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       _takeawayPackInvId = '';
       _takeawayPackName = '';
     }
+  }
+
+  List<InventoryItem> _inventorySortedFor(InventoryCategory preferred) {
+    final primary =
+        widget.inventory.where((i) => i.kategori == preferred).toList();
+    final secondary =
+        widget.inventory.where((i) => i.kategori != preferred).toList();
+    return [...primary, ...secondary];
+  }
+
+  DropdownMenuItem<String> _buildInventoryDropdownItem(
+    InventoryItem inv,
+    InventoryCategory preferred,
+  ) {
+    final suffix = inv.kategori == preferred ? '' : ' • ${inv.kategori.label}';
+    return DropdownMenuItem(
+      value: inv.itemId,
+      child: Text(
+        '${inv.namaBahan} (${inv.satuan})$suffix',
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
   }
 
   @override
@@ -2181,13 +2203,12 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
-                                  ...widget.inventory.map(
-                                    (inv) => DropdownMenuItem(
-                                      value: inv.itemId,
-                                      child: Text(
-                                        '${inv.namaBahan} (${inv.satuan})',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
+                                  ..._inventorySortedFor(
+                                          InventoryCategory.kemasan)
+                                      .map(
+                                    (inv) => _buildInventoryDropdownItem(
+                                      inv,
+                                      InventoryCategory.kemasan,
                                     ),
                                   ),
                                 ],
@@ -2658,14 +2679,12 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                     decoration: _cleanInputDecoration(
                                       labelText: 'Pilih Bahan',
                                     ),
-                                    items: widget.inventory
+                                    items: _inventorySortedFor(
+                                            InventoryCategory.bahanBaku)
                                         .map(
-                                          (inv) => DropdownMenuItem(
-                                            value: inv.itemId,
-                                            child: Text(
-                                              '${inv.namaBahan} (${inv.satuan})',
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
+                                          (inv) => _buildInventoryDropdownItem(
+                                            inv,
+                                            InventoryCategory.bahanBaku,
                                           ),
                                         )
                                         .toList(),
@@ -2763,13 +2782,12 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                                ...widget.inventory.map(
-                                  (inv) => DropdownMenuItem(
-                                    value: inv.itemId,
-                                    child: Text(
-                                      '${inv.namaBahan} (${inv.satuan})',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                                ..._inventorySortedFor(
+                                        InventoryCategory.kemasan)
+                                    .map(
+                                  (inv) => _buildInventoryDropdownItem(
+                                    inv,
+                                    InventoryCategory.kemasan,
                                   ),
                                 ),
                               ],

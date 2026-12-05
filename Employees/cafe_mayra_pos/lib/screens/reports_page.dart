@@ -870,7 +870,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Estimasi HPP masih Rp 0 karena Harga Beli / Satuan pada bahan baku di Stok Bahan Baku belum diisi (atau resep menu belum terhubung).',
+                        'Estimasi HPP masih Rp 0 karena Harga Beli / Satuan pada bahan baku di menu Stok belum diisi (atau resep menu belum terhubung).',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,

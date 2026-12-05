@@ -2096,5 +2096,55 @@ void main() {
         contains('bowl'),
       );
     });
+
+    test('InventoryItem supports kategori serialization, legacy inference, and sample split', () {
+      final now = DateTime(2026, 12, 5);
+      final explicitPackaging = InventoryItem(
+        itemId: 'p1',
+        namaBahan: 'Botol Kaca 250ml',
+        kategori: InventoryCategory.kemasan,
+        stokSaatIni: 50,
+        satuan: 'pcs',
+        batasMinimum: 10,
+        updatedAt: now,
+      );
+      final roundTrip = InventoryItem.fromMap(
+        explicitPackaging.toMap(),
+        id: 'p1',
+      );
+      expect(roundTrip.kategori, InventoryCategory.kemasan);
+
+      // Legacy Firestore map without explicit `kategori` infers packaging by name.
+      final legacyCup = InventoryItem.fromMap(
+        {
+          'nama_bahan': 'Cup Iced PET 16oz + Lid',
+          'stok_saat_ini': 100,
+          'satuan': 'pcs',
+          'batas_minimum': 20,
+        },
+        id: 'legacy_cup',
+      );
+      final legacyCoffee = InventoryItem.fromMap(
+        {
+          'nama_bahan': 'Biji Kopi Arabica',
+          'stok_saat_ini': 500,
+          'satuan': 'gram',
+          'batas_minimum': 100,
+        },
+        id: 'legacy_coffee',
+      );
+      expect(legacyCup.kategori, InventoryCategory.kemasan);
+      expect(legacyCoffee.kategori, InventoryCategory.bahanBaku);
+
+      final samples = DebugResetService.buildSampleInventory(nowOverride: now);
+      expect(
+        samples.where((i) => i.kategori == InventoryCategory.kemasan).length,
+        5,
+      );
+      expect(
+        samples.where((i) => i.kategori == InventoryCategory.bahanBaku).length,
+        greaterThan(15),
+      );
+    });
   });
 }

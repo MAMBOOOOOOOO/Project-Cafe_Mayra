@@ -50,6 +50,7 @@ class InventoryRepository {
       itemId: docRef.id,
       namaBahan: item.namaBahan,
       namaBrand: item.namaBrand.trim(),
+      kategori: item.kategori,
       stokSaatIni: item.stokSaatIni < 0 ? 0.0 : item.stokSaatIni,
       satuan: item.satuan,
       batasMinimum: item.batasMinimum < 0 ? 0.0 : item.batasMinimum,
@@ -170,6 +171,7 @@ class InventoryRepository {
       InventoryItem(
         itemId: 'inv_cup_plastik',
         namaBahan: 'Cup Plastik 16oz + Lid',
+        kategori: InventoryCategory.kemasan,
         stokSaatIni: 150,
         satuan: 'pcs',
         batasMinimum: 30,

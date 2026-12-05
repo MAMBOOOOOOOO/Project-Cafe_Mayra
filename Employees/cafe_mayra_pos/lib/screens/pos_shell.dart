@@ -831,7 +831,7 @@ class _PosShellState extends State<PosShell> {
       case _NavId.menuCatalog:
         return 'Katalog Menu';
       case _NavId.inventory:
-        return 'Stok Bahan Baku';
+        return 'Stok';
       case _NavId.mediaGallery:
         return 'Lihat Foto';
       case _NavId.customerAppConfig:
@@ -1816,7 +1816,7 @@ List<_NavGroup> _buildNavGroupsForRole(
           ),
           _NavItem(
             id: _NavId.inventory,
-            label: 'Stok Bahan Baku',
+            label: 'Stok',
             icon: Icons.inventory_2_outlined,
           ),
           _NavItem(

@@ -4355,6 +4355,79 @@ void main() {
     expect(find.text('Oat Milk (Habis)'), findsOneWidget);
     expect(find.textContaining('Tambah •'), findsOneWidget);
   });
+
+  testWidgets(
+      'InventoryPage separates Stok Bahan Baku and Stok Kemasan tabs and saves packaging items',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 860);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime(2026, 12, 5);
+    InventoryItem? saved;
+    final inventory = [
+      InventoryItem(
+        itemId: 'inv_kopi',
+        namaBahan: 'Biji Kopi Arabica',
+        kategori: InventoryCategory.bahanBaku,
+        stokSaatIni: 1500,
+        satuan: 'gram',
+        batasMinimum: 300,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_cup',
+        namaBahan: 'Cup Iced 16oz + Lid',
+        kategori: InventoryCategory.kemasan,
+        stokSaatIni: 200,
+        satuan: 'pcs',
+        batasMinimum: 50,
+        updatedAt: now,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InventoryPage(
+            inventory: inventory,
+            onSaveItem: (item) async => saved = item,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Stok Bahan Baku (1)'), findsOneWidget);
+    expect(find.text('Stok Kemasan (1)'), findsOneWidget);
+    expect(find.text('Biji Kopi Arabica'), findsOneWidget);
+    expect(find.text('Cup Iced 16oz + Lid'), findsNothing);
+    expect(find.text('Tambah Bahan'), findsOneWidget);
+
+    await tester.tap(find.text('Stok Kemasan (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cup Iced 16oz + Lid'), findsOneWidget);
+    expect(find.text('Biji Kopi Arabica'), findsNothing);
+    expect(find.text('Tambah Kemasan'), findsOneWidget);
+
+    await tester.tap(find.text('Tambah Kemasan'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Kemasan'),
+      'Paper Bowl 650ml + Lid',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Stok Saat Ini'),
+      '150',
+    );
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(saved, isNotNull);
+    expect(saved!.namaBahan, 'Paper Bowl 650ml + Lid');
+    expect(saved!.kategori, InventoryCategory.kemasan);
+    expect(saved!.stokSaatIni, 150);
+  });
 }
 
 OrderModel _buildSampleTestOrder({
