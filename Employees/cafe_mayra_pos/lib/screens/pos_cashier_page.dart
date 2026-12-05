@@ -2798,100 +2798,134 @@ class _PosCashierPageState extends State<PosCashierPage>
                                                   size: 34,
                                                 ),
                                         ),
-                                          if (menu.labelVisual.isNotEmpty)
+                                          if (menu.labelVisual.isNotEmpty ||
+                                              !canOrder ||
+                                              menu.hasDiscount)
                                             Positioned(
                                               top: 6,
                                               left: 6,
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 7,
-                                                  vertical: 2.5,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.white
-                                                      .withValues(alpha: 0.94),
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                ),
-                                                child: Row(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    Icon(
-                                                      Icons.favorite_rounded,
-                                                      size: 10,
-                                                      color: _visualLabelColor(
-                                                        menu.labelVisual,
+                                              right: 6,
+                                              child: Wrap(
+                                                spacing: 4,
+                                                runSpacing: 4,
+                                                children: [
+                                                  if (!canOrder)
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                        horizontal: 7,
+                                                        vertical: 2.5,
+                                                      ),
+                                                      decoration: BoxDecoration(
+                                                        color: isMissingRecipe
+                                                            ? const Color(
+                                                                0xFFFACC15)
+                                                            : PosColors.danger,
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(8),
+                                                      ),
+                                                      child: Text(
+                                                        unavailableLabel,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: TextStyle(
+                                                          color: isMissingRecipe
+                                                              ? PosColors
+                                                                  .espresso
+                                                              : Colors.white,
+                                                          fontSize: 9.5,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                        ),
+                                                      ),
+                                                    )
+                                                  else if (menu.hasDiscount)
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                        horizontal: 7,
+                                                        vertical: 2.5,
+                                                      ),
+                                                      decoration: BoxDecoration(
+                                                        color: PosColors.danger,
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(8),
+                                                      ),
+                                                      child: Text(
+                                                        menu.discountBadgeLabel,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: const TextStyle(
+                                                          color: Colors.white,
+                                                          fontSize: 9.5,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                        ),
                                                       ),
                                                     ),
-                                                    const SizedBox(width: 3),
-                                                    Text(
-                                                      menu.labelVisual,
-                                                      style: const TextStyle(
-                                                        color:
-                                                            PosColors.espresso,
-                                                        fontSize: 9.5,
-                                                        fontWeight:
-                                                            FontWeight.w700,
+                                                  if (menu
+                                                      .labelVisual.isNotEmpty)
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                        horizontal: 7,
+                                                        vertical: 2.5,
+                                                      ),
+                                                      decoration: BoxDecoration(
+                                                        color: Colors.white
+                                                            .withValues(
+                                                                alpha: 0.94),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(8),
+                                                      ),
+                                                      child: Row(
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
+                                                        children: [
+                                                          Icon(
+                                                            Icons
+                                                                .favorite_rounded,
+                                                            size: 10,
+                                                            color: canOrder
+                                                                ? _visualLabelColor(
+                                                                    menu
+                                                                        .labelVisual,
+                                                                  )
+                                                                : Colors.grey
+                                                                    .shade500,
+                                                          ),
+                                                          const SizedBox(
+                                                              width: 3),
+                                                          Flexible(
+                                                            child: Text(
+                                                              menu.labelVisual,
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                              style: TextStyle(
+                                                                color: canOrder
+                                                                    ? PosColors
+                                                                        .espresso
+                                                                    : Colors
+                                                                        .grey
+                                                                        .shade600,
+                                                                fontSize: 9.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ],
                                                       ),
                                                     ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
-                                          if (!canOrder)
-                                            Positioned(
-                                              top: 6,
-                                              right: 6,
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 7,
-                                                  vertical: 2.5,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: isMissingRecipe
-                                                      ? const Color(0xFFFACC15)
-                                                      : PosColors.danger,
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                ),
-                                                child: Text(
-                                                  unavailableLabel,
-                                                  style: TextStyle(
-                                                    color: isMissingRecipe
-                                                        ? PosColors.espresso
-                                                        : Colors.white,
-                                                    fontSize: 9.5,
-                                                    fontWeight: FontWeight.w800,
-                                                  ),
-                                                ),
-                                              ),
-                                            )
-                                          else if (menu.hasDiscount)
-                                            Positioned(
-                                              top: 6,
-                                              right: 6,
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 7,
-                                                  vertical: 2.5,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: PosColors.danger,
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                ),
-                                                child: Text(
-                                                  menu.discountBadgeLabel,
-                                                  style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontSize: 9.5,
-                                                    fontWeight: FontWeight.w800,
-                                                  ),
-                                                ),
+                                                ],
                                               ),
                                             ),
                                           if (canOrder &&
