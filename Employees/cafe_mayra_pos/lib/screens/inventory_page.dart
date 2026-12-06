@@ -179,6 +179,20 @@ class _InventoryPageState extends State<InventoryPage> {
     );
   }
 
+  List<String> _existingBrandSuggestions() {
+    final seenLower = <String>{};
+    final result = <String>[];
+    for (final item in widget.inventory) {
+      final clean = item.namaBrand.trim();
+      if (clean.isEmpty) continue;
+      if (seenLower.add(clean.toLowerCase())) {
+        result.add(clean);
+      }
+    }
+    result.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return result;
+  }
+
   Future<void> _openManageDialog([InventoryItem? existing]) async {
     final defaultCategory = _activeTab == 1
         ? InventoryCategory.kemasan
@@ -189,6 +203,7 @@ class _InventoryPageState extends State<InventoryPage> {
       builder: (_) => _InventoryManageDialog(
         existing: existing,
         initialCategory: existing?.kategori ?? defaultCategory,
+        existingBrands: _existingBrandSuggestions(),
         initialUnits: _resolvedUnitOptions(),
         usedUnitsLower: _usedUnitsLower(),
         activeBranchId: _activeBranch.branchId,
@@ -786,6 +801,7 @@ class _InventoryManageDialog extends StatefulWidget {
   const _InventoryManageDialog({
     this.existing,
     this.initialCategory = InventoryCategory.bahanBaku,
+    this.existingBrands = const <String>[],
     this.initialUnits = CafeSettings.defaultInventoryUnits,
     this.usedUnitsLower = const <String>{},
     this.activeBranchId = '',
@@ -794,6 +810,7 @@ class _InventoryManageDialog extends StatefulWidget {
 
   final InventoryItem? existing;
   final InventoryCategory initialCategory;
+  final List<String> existingBrands;
   final List<String> initialUnits;
   final Set<String> usedUnitsLower;
   final String activeBranchId;
@@ -814,6 +831,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
   // Controllers tab Edit / Tambah Bahan / Kemasan
   late final TextEditingController _nameCtrl;
   late final TextEditingController _brandNameCtrl;
+  final FocusNode _brandFocusNode = FocusNode();
   late final TextEditingController _stockCtrl;
   late InventoryCategory _selectedCategory;
   late String _selectedUnit;
@@ -821,7 +839,6 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
   late final TextEditingController _minCtrl;
   late final TextEditingController _brandPriceCtrl;
   late final TextEditingController _brandQtyCtrl;
-  late final TextEditingController _costCtrl;
 
   // Controllers & state tab Restock / Mutasi
   final _adjustCtrl = TextEditingController();
@@ -883,14 +900,21 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
           ? (e.batasMinimum == 0 ? '0' : _formatPlainNumber(e.batasMinimum))
           : '100',
     );
+    final legacyOnlyUnitCost = e != null &&
+        e.hargaBeliPerBrand <= 0 &&
+        e.isiPerBrand <= 0 &&
+        e.hargaPerSatuan > 0;
     _brandPriceCtrl = TextEditingController(
-      text: e != null ? _formatPlainNumber(e.hargaBeliPerBrand) : '',
+      text: e != null
+          ? _formatPlainNumber(
+              legacyOnlyUnitCost ? e.hargaPerSatuan : e.hargaBeliPerBrand,
+            )
+          : '',
     );
     _brandQtyCtrl = TextEditingController(
-      text: e != null ? _formatPlainNumber(e.isiPerBrand) : '',
-    );
-    _costCtrl = TextEditingController(
-      text: e != null ? _formatPlainNumber(e.hargaPerSatuan) : '',
+      text: e != null
+          ? _formatPlainNumber(legacyOnlyUnitCost ? 1 : e.isiPerBrand)
+          : '',
     );
   }
 
@@ -898,11 +922,11 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
   void dispose() {
     _nameCtrl.dispose();
     _brandNameCtrl.dispose();
+    _brandFocusNode.dispose();
     _stockCtrl.dispose();
     _minCtrl.dispose();
     _brandPriceCtrl.dispose();
     _brandQtyCtrl.dispose();
-    _costCtrl.dispose();
     _adjustCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
@@ -939,18 +963,6 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
   }
 
   void _recalculateUnitPrice() {
-    final brandPrice = double.tryParse(_brandPriceCtrl.text.trim()) ?? 0;
-    final brandQty = double.tryParse(_brandQtyCtrl.text.trim()) ?? 0;
-    final unitCost = InventoryItem.calculateUnitCost(
-      brandPrice: brandPrice,
-      brandQuantity: brandQty,
-    );
-    if (unitCost > 0) {
-      _costCtrl.text = _formatPlainNumber(unitCost);
-    } else if (_brandPriceCtrl.text.trim().isNotEmpty &&
-        _brandQtyCtrl.text.trim().isNotEmpty) {
-      _costCtrl.text = '';
-    }
     setState(() => _errorMsg = null);
   }
 
@@ -1019,7 +1031,6 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
     final parsedMin = parseValidNonNegative(_minCtrl.text.trim());
     final brandPriceVal = parseValidNonNegative(_brandPriceCtrl.text.trim());
     final brandQtyVal = parseValidNonNegative(_brandQtyCtrl.text.trim());
-    final parsedCost = parseValidNonNegative(_costCtrl.text.trim());
 
     if (parsedStock == null || parsedMin == null) {
       setState(
@@ -1028,10 +1039,10 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
       );
       return;
     }
-    if (brandPriceVal == null || brandQtyVal == null || parsedCost == null) {
+    if (brandPriceVal == null || brandQtyVal == null) {
       setState(
         () => _errorMsg =
-            'Harga beli, isi per brand, dan harga satuan harus angka valid (>= 0).',
+            'Harga beli per brand dan isi per brand harus angka valid (>= 0).',
       );
       return;
     }
@@ -1050,11 +1061,10 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
       return;
     }
 
-    final autoCost = InventoryItem.calculateUnitCost(
+    final effectiveUnitCost = InventoryItem.calculateUnitCost(
       brandPrice: brandPriceVal,
       brandQuantity: brandQtyVal,
     );
-    final effectiveUnitCost = autoCost > 0 ? autoCost : parsedCost;
 
     Navigator.pop(
       context,
@@ -1244,7 +1254,6 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
     final parsedBrandPrice =
         double.tryParse(_brandPriceCtrl.text.trim()) ?? 0;
     final parsedBrandQty = double.tryParse(_brandQtyCtrl.text.trim()) ?? 0;
-    final isAutoCost = parsedBrandPrice > 0 && parsedBrandQty > 0;
     final computedUnitCost = InventoryItem.calculateUnitCost(
       brandPrice: parsedBrandPrice,
       brandQuantity: parsedBrandQty,
@@ -1304,12 +1313,116 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: TextField(
-              controller: _brandNameCtrl,
-              onChanged: (_) => _clearError(),
-              decoration: const InputDecoration(
-                labelText: 'Nama Brand',
-                hintText: 'Mis. Oatside, Aqua',
+            child: LayoutBuilder(
+              builder: (context, brandBox) => RawAutocomplete<String>(
+                textEditingController: _brandNameCtrl,
+                focusNode: _brandFocusNode,
+                optionsBuilder: (textEditingValue) {
+                  final q = textEditingValue.text.trim().toLowerCase();
+                  if (q.isEmpty || widget.existingBrands.isEmpty) {
+                    return const Iterable<String>.empty();
+                  }
+                  final starts = widget.existingBrands
+                      .where((b) => b.toLowerCase().startsWith(q))
+                      .toList();
+                  final contains = widget.existingBrands
+                      .where(
+                        (b) =>
+                            !b.toLowerCase().startsWith(q) &&
+                            b.toLowerCase().contains(q),
+                      )
+                      .toList();
+                  return [...starts, ...contains];
+                },
+                onSelected: (_) => _clearError(),
+                fieldViewBuilder: (
+                  context,
+                  controller,
+                  focusNode,
+                  onFieldSubmitted,
+                ) {
+                  return TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    onChanged: (_) => _clearError(),
+                    onSubmitted: (_) => onFieldSubmitted(),
+                    decoration: const InputDecoration(
+                      labelText: 'Nama Brand',
+                      hintText: 'Mis. Starside, Oatside',
+                    ),
+                  );
+                },
+                optionsViewBuilder: (context, onSelected, options) {
+                  return Align(
+                    alignment: Alignment.topLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Material(
+                        elevation: 6,
+                        color: PosColors.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          side: const BorderSide(color: PosColors.border),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: brandBox.maxWidth,
+                            maxHeight: 190,
+                          ),
+                          child: ListView.separated(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            shrinkWrap: true,
+                            itemCount: options.length,
+                            separatorBuilder: (_, _) => const Divider(
+                              height: 1,
+                              color: PosColors.border,
+                            ),
+                            itemBuilder: (context, index) {
+                              final opt = options.elementAt(index);
+                              final highlighted =
+                                  AutocompleteHighlightedOption.of(context) ==
+                                      index;
+                              return InkWell(
+                                onTap: () => onSelected(opt),
+                                child: Container(
+                                  color: highlighted
+                                      ? PosColors.softCream
+                                      : Colors.transparent,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.local_offer_outlined,
+                                        size: 15,
+                                        color: PosColors.caramel,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          opt,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: PosColors.espresso,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -1336,70 +1449,6 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey(
-                        'unit_${_selectedUnit}_${_unitOptions.join("|")}',
-                      ),
-                      initialValue: _selectedUnit,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Satuan'),
-                      items: _unitOptions
-                          .map(
-                            (u) => DropdownMenuItem<String>(
-                              value: u,
-                              child: Text(u, overflow: TextOverflow.ellipsis),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (val) {
-                        if (val == null) return;
-                        setState(() {
-                          _selectedUnit = val;
-                          _errorMsg = null;
-                        });
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Tooltip(
-                    message: 'Kelola Satuan',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: () =>
-                          _openManageUnitsDialog(focusAddInput: true),
-                      child: Ink(
-                        width: 48,
-                        decoration: BoxDecoration(
-                          color: PosColors.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: PosColors.border),
-                        ),
-                        child: const Center(
-                          child: Icon(
-                            Icons.settings_outlined,
-                            size: 20,
-                            color: PosColors.espresso,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 14),
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
             child: TextField(
               controller: _minCtrl,
               inputFormatters: _nonNegativeFormatters,
@@ -1414,25 +1463,63 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: TextField(
-              controller: _costCtrl,
-              readOnly: isAutoCost,
-              inputFormatters: _nonNegativeFormatters,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              onChanged: (_) => _clearError(),
-              decoration: InputDecoration(
-                labelText: 'Harga Beli / Satuan',
-                prefixText: 'Rp ',
-                suffixText: '/$unitLabel',
-                fillColor: isAutoCost ? PosColors.softCream : PosColors.surface,
+        ],
+      ),
+      const SizedBox(height: 14),
+      IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                key: ValueKey(
+                  'unit_${_selectedUnit}_${_unitOptions.join("|")}',
+                ),
+                initialValue: _selectedUnit,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Satuan'),
+                items: _unitOptions
+                    .map(
+                      (u) => DropdownMenuItem<String>(
+                        value: u,
+                        child: Text(u, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (val) {
+                  if (val == null) return;
+                  setState(() {
+                    _selectedUnit = val;
+                    _errorMsg = null;
+                  });
+                },
               ),
             ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            Tooltip(
+              message: 'Kelola Satuan',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _openManageUnitsDialog(focusAddInput: true),
+                child: Ink(
+                  width: 48,
+                  decoration: BoxDecoration(
+                    color: PosColors.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: PosColors.border),
+                  ),
+                  child: const Center(
+                    child: Icon(
+                      Icons.settings_outlined,
+                      size: 20,
+                      color: PosColors.espresso,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
       const SizedBox(height: 16),
       Container(
@@ -1463,25 +1550,25 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
                     ),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: PosColors.surface,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: PosColors.border),
-                  ),
-                  child: const Text(
-                    'Opsional',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: PosColors.mutedText,
+                if (computedUnitCost > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: PosColors.sage.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '${CurrencyFormatter.formatIdr(computedUnitCost)} / $unitLabel',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: PosColors.sage,
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
             const SizedBox(height: 10),
@@ -1559,7 +1646,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
               )
             else
               Text(
-                'Isi Harga Beli per Brand & Isi per Brand ($unitLabel) untuk kalkulasi harga satuan otomatis.',
+                'Isi Harga Beli per Brand & Isi per Brand ($unitLabel) untuk kalkulasi harga beli per satuan otomatis.',
                 style: const TextStyle(
                   fontSize: 11.5,
                   color: PosColors.mutedText,

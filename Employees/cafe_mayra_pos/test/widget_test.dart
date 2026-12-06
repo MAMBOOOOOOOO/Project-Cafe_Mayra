@@ -4578,6 +4578,112 @@ void main() {
     expect(segUnselectedBg, PosColors.surface);
     expect(segShape, isA<StadiumBorder>());
   });
+
+  testWidgets(
+      'InventoryPage suggests existing Nama Brand on prefix typing and removes Harga Beli / Satuan field',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime(2026, 12, 6);
+    InventoryItem? saved;
+    final inventory = [
+      InventoryItem(
+        itemId: 'inv_1',
+        namaBahan: 'Cup Iced 16oz',
+        namaBrand: 'StarSide',
+        kategori: InventoryCategory.kemasan,
+        stokSaatIni: 100,
+        satuan: 'pcs',
+        batasMinimum: 20,
+        hargaBeliPerBrand: 37500,
+        isiPerBrand: 50,
+        hargaPerSatuan: 750,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_2',
+        namaBahan: 'Susu Segar UHT',
+        namaBrand: 'Greenfields',
+        kategori: InventoryCategory.bahanBaku,
+        stokSaatIni: 2000,
+        satuan: 'ml',
+        batasMinimum: 500,
+        updatedAt: now,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InventoryPage(
+            inventory: inventory,
+            onSaveItem: (item) async => saved = item,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Stok Kemasan (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tambah Kemasan'));
+    await tester.pumpAndSettle();
+
+    // Direct Harga Beli / Satuan input is removed in favor of Kalkulator Kemasan Brand.
+    expect(find.widgetWithText(TextField, 'Harga Beli / Satuan'), findsNothing);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Kemasan'),
+      'Gelas Plastik 17 Oz',
+    );
+    // Focus & type 'S' in Nama Brand -> shows existing brand suggestion 'StarSide'
+    await tester.tap(find.widgetWithText(TextField, 'Nama Brand'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Brand'),
+      'S',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('StarSide'), findsNWidgets(2));
+    await tester.tap(find.text('StarSide').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(DropdownButtonFormField<String>, 'Satuan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('pcs').last);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Stok Saat Ini'),
+      '200',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga Beli per Brand'),
+      '37500',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Isi per Brand'),
+      '50',
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Otomatis: Rp 750 / pcs (Rp 37.500 ÷ 50 pcs)'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(saved, isNotNull);
+    expect(saved!.namaBahan, 'Gelas Plastik 17 Oz');
+    expect(saved!.namaBrand, 'StarSide');
+    expect(saved!.kategori, InventoryCategory.kemasan);
+    expect(saved!.hargaPerSatuan, 750);
+  });
 }
 
 OrderModel _buildSampleTestOrder({
