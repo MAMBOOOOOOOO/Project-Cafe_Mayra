@@ -53,6 +53,7 @@ ThemeData buildPosTheme() {
         return PosColors.surface;
       }),
       showCheckmark: false,
+      checkmarkColor: Colors.white,
       shape: const StadiumBorder(),
       side: WidgetStateBorderSide.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {

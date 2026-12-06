@@ -2367,7 +2367,8 @@ void main() {
       const settings = CafeSettings(
         headerStruk: 'Halo Pelanggan Setia',
         footerStruk: 'Sampai jumpa lagi!',
-        printLogo: false,
+        printLogo: true,
+        receiptLogoBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB',
         receiptShowSlogan: false,
         receiptShowBranch: false,
         receiptShowPhone: false,
@@ -2381,7 +2382,8 @@ void main() {
       final rt = CafeSettings.fromMap(settings.toMap());
       expect(rt.headerStruk, 'Halo Pelanggan Setia');
       expect(rt.footerStruk, 'Sampai jumpa lagi!');
-      expect(rt.printLogo, isFalse);
+      expect(rt.printLogo, isTrue);
+      expect(rt.receiptLogoBase64, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB');
       expect(rt.receiptShowSlogan, isFalse);
       expect(rt.receiptShowBranch, isFalse);
       expect(rt.receiptShowPhone, isFalse);

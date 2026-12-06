@@ -392,6 +392,16 @@ class ThermalPrinterService {
     return value.toStringAsFixed(1);
   }
 
+  static Uint8List? _decodeLogoBytes(String raw) {
+    final clean = raw.trim();
+    if (clean.isEmpty) return null;
+    try {
+      return base64Decode(clean);
+    } catch (_) {
+      return null;
+    }
+  }
+
   static void _addCustomerReceiptPage(
     pw.Document doc,
     OrderModel order,
@@ -399,6 +409,8 @@ class ThermalPrinterService {
   ) {
     final is58 = settings.paperSizeMm <= 58;
     final fs = is58 ? 8.0 : 9.0;
+    final logoBytes =
+        settings.printLogo ? _decodeLogoBytes(settings.receiptLogoBase64) : null;
     final branch = settings.resolveBranchById(order.branchId);
     final branchAddress = branch.alamat.trim().isNotEmpty
         ? branch.alamat.trim()
@@ -417,7 +429,16 @@ class ThermalPrinterService {
             pw.Center(
               child: pw.Column(
                 children: [
-                  if (settings.printLogo)
+                  if (settings.printLogo && logoBytes != null)
+                    pw.Container(
+                      margin: const pw.EdgeInsets.only(bottom: 4),
+                      height: is58 ? 34 : 42,
+                      child: pw.Image(
+                        pw.MemoryImage(logoBytes),
+                        fit: pw.BoxFit.contain,
+                      ),
+                    )
+                  else if (settings.printLogo)
                     pw.Container(
                       margin: const pw.EdgeInsets.only(bottom: 3),
                       padding: const pw.EdgeInsets.symmetric(

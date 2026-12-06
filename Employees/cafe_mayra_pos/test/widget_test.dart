@@ -4867,7 +4867,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('PRATINJAU STRUK'), findsOneWidget);
+    expect(find.text('PRATINJAU STRUK (100%)'), findsOneWidget);
+    expect(find.text('Upload Logo'), findsOneWidget);
+    expect(find.text('1x Matcha Cream Latte'), findsOneWidget);
+    expect(find.text('1x Croissant Butter'), findsOneWidget);
+    expect(find.text('Subtotal'), findsOneWidget);
+    expect(find.text('Bayar (Tunai)'), findsOneWidget);
+
+    // Selected toggle pill must render readable white text on espresso pill.
+    final sloganText = tester.widget<Text>(find.text('Slogan'));
+    expect(sloganText.style?.color, Colors.white);
 
     // Enable Wi-Fi info and disable item customization details.
     await Scrollable.ensureVisible(

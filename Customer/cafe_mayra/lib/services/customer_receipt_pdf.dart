@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:pdf/pdf.dart';
@@ -21,6 +22,12 @@ class CustomerReceiptPdf {
     CafeSettings settings,
   ) async {
     final doc = pw.Document();
+    Uint8List? logoBytes;
+    if (settings.printLogo && settings.receiptLogoBase64.trim().isNotEmpty) {
+      try {
+        logoBytes = base64Decode(settings.receiptLogoBase64.trim());
+      } catch (_) {}
+    }
     final branch = settings.resolveBranchById(order.branchId);
     final branchAddress = branch.alamat.trim().isNotEmpty
         ? branch.alamat.trim()
@@ -39,6 +46,15 @@ class CustomerReceiptPdf {
               pw.Center(
                 child: pw.Column(
                   children: [
+                    if (logoBytes != null)
+                      pw.Container(
+                        margin: const pw.EdgeInsets.only(bottom: 6),
+                        height: 44,
+                        child: pw.Image(
+                          pw.MemoryImage(logoBytes),
+                          fit: pw.BoxFit.contain,
+                        ),
+                      ),
                     pw.Text(
                       settings.namaKafe,
                       style: pw.TextStyle(

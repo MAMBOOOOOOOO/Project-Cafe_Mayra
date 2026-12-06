@@ -475,6 +475,7 @@ class CafeSettings {
     this.serialBaudRate = 9600,
     this.selectedPrinterName = '',
     this.printLogo = true,
+    this.receiptLogoBase64 = '',
     this.receiptShowSlogan = true,
     this.receiptShowBranch = true,
     this.receiptShowPhone = true,
@@ -543,6 +544,7 @@ class CafeSettings {
   final int serialBaudRate;
   final String selectedPrinterName;
   final bool printLogo;
+  final String receiptLogoBase64;
   final bool receiptShowSlogan;
   final bool receiptShowBranch;
   final bool receiptShowPhone;
@@ -948,6 +950,7 @@ class CafeSettings {
       serialBaudRate: ((map['serial_baud_rate'] as num?) ?? 9600).toInt(),
       selectedPrinterName: (map['selected_printer_name'] as String?) ?? '',
       printLogo: (map['print_logo'] as bool?) ?? true,
+      receiptLogoBase64: (map['receipt_logo_base64'] as String?) ?? '',
       receiptShowSlogan: (map['receipt_show_slogan'] as bool?) ?? true,
       receiptShowBranch: (map['receipt_show_branch'] as bool?) ?? true,
       receiptShowPhone: (map['receipt_show_phone'] as bool?) ?? true,
@@ -1072,6 +1075,7 @@ class CafeSettings {
       'serial_baud_rate': serialBaudRate,
       'selected_printer_name': selectedPrinterName,
       'print_logo': printLogo,
+      'receipt_logo_base64': receiptLogoBase64,
       'receipt_show_slogan': receiptShowSlogan,
       'receipt_show_branch': receiptShowBranch,
       'receipt_show_phone': receiptShowPhone,
@@ -1139,6 +1143,7 @@ class CafeSettings {
     int? serialBaudRate,
     String? selectedPrinterName,
     bool? printLogo,
+    String? receiptLogoBase64,
     bool? receiptShowSlogan,
     bool? receiptShowBranch,
     bool? receiptShowPhone,
@@ -1201,6 +1206,7 @@ class CafeSettings {
       serialBaudRate: serialBaudRate ?? this.serialBaudRate,
       selectedPrinterName: selectedPrinterName ?? this.selectedPrinterName,
       printLogo: printLogo ?? this.printLogo,
+      receiptLogoBase64: receiptLogoBase64 ?? this.receiptLogoBase64,
       receiptShowSlogan: receiptShowSlogan ?? this.receiptShowSlogan,
       receiptShowBranch: receiptShowBranch ?? this.receiptShowBranch,
       receiptShowPhone: receiptShowPhone ?? this.receiptShowPhone,

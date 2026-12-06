@@ -264,12 +264,29 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                 ],
               ),
               FilterChip(
+                showCheckmark: false,
+                selectedColor: PosColors.espresso,
+                backgroundColor: PosColors.surface,
+                side: BorderSide(
+                  color: _soundEnabled
+                      ? PosColors.espresso
+                      : PosColors.border,
+                ),
+                shape: const StadiumBorder(),
                 avatar: Icon(
                   _soundEnabled ? Icons.volume_up : Icons.volume_off,
                   size: 18,
                   color: _soundEnabled ? Colors.white : PosColors.espresso,
                 ),
-                label: Text(_soundEnabled ? 'Suara Aktif' : 'Suara Muted'),
+                label: Text(
+                  _soundEnabled ? 'Suara Aktif' : 'Suara Muted',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight:
+                        _soundEnabled ? FontWeight.w700 : FontWeight.w600,
+                    color: _soundEnabled ? Colors.white : PosColors.espresso,
+                  ),
+                ),
                 selected: _soundEnabled,
                 onSelected: (v) {
                   setState(() => _soundEnabled = v);

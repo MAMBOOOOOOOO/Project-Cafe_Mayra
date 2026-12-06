@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import '../services/customer_receipt_pdf.dart';
@@ -218,6 +219,22 @@ class _OrdersTabState extends State<OrdersTab> {
                 ],
               ),
               const Divider(),
+              if (settings.printLogo &&
+                  settings.receiptLogoBase64.trim().isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Center(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.memory(
+                        base64Decode(settings.receiptLogoBase64.trim()),
+                        height: 48,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                ),
               Text(
                 settings.namaKafe,
                 textAlign: TextAlign.center,

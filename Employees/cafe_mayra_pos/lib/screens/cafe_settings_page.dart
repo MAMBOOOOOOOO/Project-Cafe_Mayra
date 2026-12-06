@@ -83,6 +83,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
   late String _selectedPrinterName;
   late int _paperMm;
   late bool _printLogo;
+  late String _receiptLogoBase64;
   late bool _receiptShowSlogan;
   late bool _receiptShowBranch;
   late bool _receiptShowPhone;
@@ -96,6 +97,8 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
   late bool _kredit;
   late String _qrisImageBase64;
 
+  Uint8List? _cachedLogoBytes;
+  String _cachedLogoSource = '';
   Uint8List? _cachedQrisBytes;
   String _cachedQrisSource = '';
   bool _saving = false;
@@ -192,6 +195,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
       _selectedPrinterName = s.selectedPrinterName;
       _paperMm = s.paperSizeMm;
       _printLogo = s.printLogo;
+      _receiptLogoBase64 = s.receiptLogoBase64;
       _receiptShowSlogan = s.receiptShowSlogan;
       _receiptShowBranch = s.receiptShowBranch;
       _receiptShowPhone = s.receiptShowPhone;
@@ -262,6 +266,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         selectedPrinterName: _selectedPrinterName,
         paperSizeMm: _paperMm,
         printLogo: _printLogo,
+        receiptLogoBase64: _receiptLogoBase64,
         receiptShowSlogan: _receiptShowSlogan,
         receiptShowBranch: _receiptShowBranch,
         receiptShowPhone: _receiptShowPhone,
@@ -311,6 +316,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         d.selectedPrinterName != b.selectedPrinterName ||
         d.paperSizeMm != b.paperSizeMm ||
         d.printLogo != b.printLogo ||
+        d.receiptLogoBase64 != b.receiptLogoBase64 ||
         d.receiptShowSlogan != b.receiptShowSlogan ||
         d.receiptShowBranch != b.receiptShowBranch ||
         d.receiptShowPhone != b.receiptShowPhone ||
@@ -327,6 +333,44 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         d.mediaBaseUrl != b.mediaBaseUrl ||
         d.mediaUploadUrl != b.mediaUploadUrl ||
         !_listEquals(d.transferAccounts, b.transferAccounts);
+  }
+
+  Uint8List? _decodedLogoBytes() {
+    if (_receiptLogoBase64.trim().isEmpty) {
+      _cachedLogoSource = '';
+      _cachedLogoBytes = null;
+      return null;
+    }
+    if (_cachedLogoSource == _receiptLogoBase64 && _cachedLogoBytes != null) {
+      return _cachedLogoBytes;
+    }
+    try {
+      final bytes = base64Decode(_receiptLogoBase64.trim());
+      _cachedLogoSource = _receiptLogoBase64;
+      _cachedLogoBytes = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _pickReceiptLogo() async {
+    final encoded = await pickImageAsBase64(maxDimension: 480);
+    if (!mounted) return;
+    if (encoded == null || encoded.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tidak ada gambar logo yang dipilih (atau upload tidak didukung di platform ini).',
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _receiptLogoBase64 = encoded;
+      _printLogo = true;
+    });
   }
 
   Uint8List? _decodedQrisBytes() {
@@ -822,6 +866,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
       ),
     ];
 
+    final logoBytes = _decodedLogoBytes();
     final editorPane = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -831,13 +876,115 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
           runSpacing: 8,
           children: toggleChips
               .map(
-                (t) => FilterChip(
-                  label: Text(t.label),
+                (t) => ChoiceChip(
+                  label: Text(
+                    t.label,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: t.value ? FontWeight.w700 : FontWeight.w600,
+                      color: t.value ? Colors.white : PosColors.espresso,
+                    ),
+                  ),
                   selected: t.value,
+                  showCheckmark: false,
+                  selectedColor: PosColors.espresso,
+                  backgroundColor: PosColors.surface,
+                  side: BorderSide(
+                    color: t.value ? PosColors.espresso : PosColors.border,
+                  ),
+                  shape: const StadiumBorder(),
                   onSelected: t.onChanged,
                 ),
               )
               .toList(),
+        ),
+        const SizedBox(height: 14),
+        _fieldLabel('LOGO KAFE DI STRUK'),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: PosColors.softCream,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: PosColors.border),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: PosColors.border),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: logoBytes != null
+                    ? Image.memory(
+                        logoBytes,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => const Icon(
+                          Icons.broken_image_outlined,
+                          color: PosColors.mutedText,
+                        ),
+                      )
+                    : const Center(
+                        child: Icon(
+                          Icons.storefront_rounded,
+                          size: 22,
+                          color: PosColors.caramel,
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      logoBytes != null
+                          ? 'Gambar logo kustom aktif'
+                          : 'Belum upload logo (memakai monogram inisial)',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: PosColors.espresso,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Tampil di pratinjau, PDF nota/struk, dan Struk Digital.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: PosColors.mutedText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _pickReceiptLogo,
+                    icon: const Icon(Icons.upload_rounded, size: 16),
+                    label: Text(logoBytes != null ? 'Ganti Logo' : 'Upload Logo'),
+                  ),
+                  if (_receiptLogoBase64.isNotEmpty)
+                    IconButton(
+                      tooltip: 'Hapus gambar logo',
+                      onPressed: () => setState(() => _receiptLogoBase64 = ''),
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        color: PosColors.danger,
+                        size: 20,
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 14),
         _fieldLabel('HEADER STRUK'),
@@ -991,18 +1138,39 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         .take(2)
         .map((w) => w[0])
         .join();
+    final logoBytes = _decodedLogoBytes();
     final branch = draft.resolveBranchById(draft.primaryBranchId);
     final branchAddress =
         branch.alamat.trim().isNotEmpty ? branch.alamat.trim() : draft.alamat.trim();
     final phone = branch.telepon.trim().isNotEmpty
         ? branch.telepon.trim()
         : draft.telepon.trim();
+    const subtotal = 77000.0;
+    const discount = 7000.0;
+    const discounted = subtotal - discount;
+    final taxAmount = discounted * (draft.pajakPersen / 100);
+    final serviceAmount = discounted * (draft.servicePersen / 100);
+    final total = discounted + taxAmount + serviceAmount;
+    const cashPaid = 100000.0;
+    final change = (cashPaid - total).clamp(0.0, double.infinity);
+
     const monoStyle = TextStyle(
       fontFamily: 'monospace',
-      fontSize: 11,
+      fontSize: 10.8,
       color: PosColors.espresso,
-      height: 1.35,
+      height: 1.38,
     );
+
+    Widget lineRow(String label, String value, {bool bold = false}) {
+      final st = bold ? monoStyle.copyWith(fontWeight: FontWeight.w800) : monoStyle;
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(child: Text(label, style: st)),
+          Text(value, style: st),
+        ],
+      );
+    }
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -1018,7 +1186,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
             children: [
               const Expanded(
                 child: Text(
-                  'PRATINJAU STRUK',
+                  'PRATINJAU STRUK (100%)',
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w800,
@@ -1065,26 +1233,42 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
               children: [
                 if (draft.printLogo)
                   Center(
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 5),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: PosColors.espresso, width: 1.2),
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Text(
-                        initials.isEmpty ? 'CM' : initials,
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 11,
-                          fontWeight: FontWeight.w900,
-                          color: PosColors.espresso,
-                        ),
-                      ),
-                    ),
+                    child: logoBytes != null
+                        ? Container(
+                            margin: const EdgeInsets.only(bottom: 6),
+                            constraints: const BoxConstraints(
+                              maxHeight: 54,
+                              maxWidth: 120,
+                            ),
+                            child: Image.memory(
+                              logoBytes,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                            ),
+                          )
+                        : Container(
+                            margin: const EdgeInsets.only(bottom: 5),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: PosColors.espresso,
+                                width: 1.2,
+                              ),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              initials.isEmpty ? 'CM' : initials,
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                color: PosColors.espresso,
+                              ),
+                            ),
+                          ),
                   ),
                 Text(
                   cafeName,
@@ -1132,40 +1316,66 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                   ),
                 const Divider(height: 14, thickness: 0.7),
                 Text('Order   : TRX-20261206-001', style: monoStyle),
+                Text('Waktu   : 06 Des 2026 19:06', style: monoStyle),
+                Text('Customer: Budi Santoso', style: monoStyle),
                 Text('Layanan : Dine In', style: monoStyle),
                 const Divider(height: 14, thickness: 0.7),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '1x Kopi Susu Senja',
-                      style: monoStyle.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    Text('Rp 22.000', style: monoStyle),
-                  ],
-                ),
+                lineRow('1x Kopi Susu Senja', 'Rp 27.000', bold: true),
                 if (draft.receiptShowCustomizations)
                   Text(
-                    '  Regular | Less Sugar | Normal Ice',
+                    '  Large | Less Sugar | Normal Ice | +Extra Shot',
                     style: monoStyle.copyWith(
-                      fontSize: 10,
+                      fontSize: 9.8,
+                      color: PosColors.mutedText,
+                    ),
+                  ),
+                const SizedBox(height: 4),
+                lineRow('1x Matcha Cream Latte', 'Rp 25.000', bold: true),
+                if (draft.receiptShowCustomizations)
+                  Text(
+                    '  Regular | Normal Sugar | Less Ice',
+                    style: monoStyle.copyWith(
+                      fontSize: 9.8,
+                      color: PosColors.mutedText,
+                    ),
+                  ),
+                const SizedBox(height: 4),
+                lineRow('1x Croissant Butter', 'Rp 25.000', bold: true),
+                if (draft.receiptShowCustomizations)
+                  Text(
+                    '  Hangat | Dine-In Plate',
+                    style: monoStyle.copyWith(
+                      fontSize: 9.8,
                       color: PosColors.mutedText,
                     ),
                   ),
                 const Divider(height: 14, thickness: 0.7),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'TOTAL',
-                      style: monoStyle.copyWith(fontWeight: FontWeight.w800),
+                lineRow('Subtotal', CurrencyFormatter.formatIdr(subtotal)),
+                lineRow('Promo (HEMAT)', '-${CurrencyFormatter.formatIdr(discount)}'),
+                if (taxAmount > 0)
+                  lineRow(
+                    'Pajak (${draft.pajakPersen.toStringAsFixed(draft.pajakPersen == draft.pajakPersen.roundToDouble() ? 0 : 1)}%)',
+                    CurrencyFormatter.formatIdr(taxAmount),
+                  ),
+                if (serviceAmount > 0)
+                  lineRow(
+                    'Layanan (${draft.servicePersen.toStringAsFixed(draft.servicePersen == draft.servicePersen.roundToDouble() ? 0 : 1)}%)',
+                    CurrencyFormatter.formatIdr(serviceAmount),
+                  ),
+                const SizedBox(height: 3),
+                lineRow('TOTAL', CurrencyFormatter.formatIdr(total), bold: true),
+                lineRow('Bayar (Tunai)', CurrencyFormatter.formatIdr(cashPaid)),
+                lineRow('Kembali', CurrencyFormatter.formatIdr(change)),
+                if (draft.debitEnabled && draft.transferAccounts.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Transfer: ${draft.transferAccounts.first.bankName} ${draft.transferAccounts.first.accountNumber}',
+                    style: monoStyle.copyWith(
+                      fontSize: 9.8,
+                      color: PosColors.mutedText,
                     ),
-                    Text(
-                      'Rp 22.000',
-                      style: monoStyle.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
                 if (draft.receiptShowWifi &&
                     draft.receiptWifiName.trim().isNotEmpty) ...[
                   const Divider(height: 14, thickness: 0.7),
