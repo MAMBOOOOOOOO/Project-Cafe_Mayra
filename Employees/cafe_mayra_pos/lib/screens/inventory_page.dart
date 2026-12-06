@@ -1261,7 +1261,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
 
     return [
       Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
             'Kategori Stok',
@@ -1272,7 +1272,9 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
             ),
           ),
           const SizedBox(height: 6),
-          SegmentedButton<InventoryCategory>(
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<InventoryCategory>(
             showSelectedIcon: false,
             segments: const [
               ButtonSegment(
@@ -1293,6 +1295,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
                 _errorMsg = null;
               });
             },
+          ),
           ),
         ],
       ),
