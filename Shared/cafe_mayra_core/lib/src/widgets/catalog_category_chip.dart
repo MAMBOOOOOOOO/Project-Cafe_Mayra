@@ -24,22 +24,12 @@ class CatalogCategoryChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final useSolidSelected = icon == null && selected;
-    final bgColor = useSolidSelected
-        ? _espresso
-        : selected
-            ? accentColor.withValues(alpha: 0.16)
-            : Colors.white;
-    final borderColor = useSolidSelected
-        ? _espresso
-        : selected
-            ? accentColor
-            : _border;
+    final bgColor = selected ? _espresso : Colors.white;
+    final borderColor = selected ? _espresso : _border;
 
     return Material(
       color: bgColor,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+      shape: StadiumBorder(
         side: BorderSide(color: borderColor, width: selected ? 1.4 : 1),
       ),
       clipBehavior: Clip.antiAlias,
@@ -78,7 +68,7 @@ class CatalogCategoryChip extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                  color: useSolidSelected ? Colors.white : _espresso,
+                  color: selected ? Colors.white : _espresso,
                 ),
               ),
               if (badgeCount != null && badgeCount! > 0) ...[

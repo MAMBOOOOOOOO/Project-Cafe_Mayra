@@ -663,15 +663,15 @@ class _PosCashierPageState extends State<PosCashierPage>
             IconData? icon,
           }) {
             return InkWell(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(999),
               onTap: onTap,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 160),
-                height: 40,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                height: 38,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
                 decoration: BoxDecoration(
-                  color: selected ? PosColors.espresso : PosColors.canvas,
-                  borderRadius: BorderRadius.circular(12),
+                  color: selected ? PosColors.espresso : Colors.white,
+                  borderRadius: BorderRadius.circular(999),
                   border: Border.all(
                     color: selected ? PosColors.espresso : PosColors.border,
                     width: selected ? 1.5 : 1,
@@ -687,9 +687,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                         Icon(
                           icon,
                           size: 15,
-                          color: selected
-                              ? PosColors.caramel
-                              : PosColors.mutedText,
+                          color: selected ? Colors.white : PosColors.mutedText,
                         ),
                         const SizedBox(width: 5),
                       ],
@@ -697,7 +695,8 @@ class _PosCashierPageState extends State<PosCashierPage>
                         label,
                         style: TextStyle(
                           fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w600,
                           color: selected ? Colors.white : PosColors.espresso,
                         ),
                       ),
@@ -3280,6 +3279,7 @@ class _PosCashierPageState extends State<PosCashierPage>
           ),
           const Divider(),
           SegmentedButton<ServiceType>(
+            showSelectedIcon: false,
             segments: const [
               ButtonSegment(value: ServiceType.dineIn, label: Text('Dine-In')),
               ButtonSegment(

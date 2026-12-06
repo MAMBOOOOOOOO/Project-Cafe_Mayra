@@ -1005,7 +1005,10 @@ class _ReportsPageState extends State<ReportsPage> {
       selected: selected,
       selectedColor: PosColors.espresso,
       backgroundColor: Colors.white,
-      side: const BorderSide(color: PosColors.border),
+      shape: const StadiumBorder(),
+      side: BorderSide(
+        color: selected ? PosColors.espresso : PosColors.border,
+      ),
       visualDensity: VisualDensity.compact,
       onSelected: (_) => _applyPreset(preset),
     );
@@ -1477,8 +1480,11 @@ class _ReportsPageState extends State<ReportsPage> {
       ),
       selected: selected,
       selectedColor: PosColors.espresso,
-      backgroundColor: PosColors.softCream,
-      side: BorderSide.none,
+      backgroundColor: Colors.white,
+      shape: const StadiumBorder(),
+      side: BorderSide(
+        color: selected ? PosColors.espresso : PosColors.border,
+      ),
       visualDensity: VisualDensity.compact,
       onSelected: (_) {
         _tableLazyTimer?.cancel();

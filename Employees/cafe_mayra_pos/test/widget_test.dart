@@ -16,6 +16,7 @@ import 'package:cafe_mayra_pos/screens/staff_auth_screen.dart';
 import 'package:cafe_mayra_pos/screens/staff_management_page.dart';
 import 'package:cafe_mayra_pos/screens/transactions_page.dart';
 import 'package:cafe_mayra_pos/services/thermal_printer_service.dart';
+import 'package:cafe_mayra_pos/theme/pos_theme.dart';
 import 'package:cafe_mayra_pos/widgets/debug_reset_dialog.dart';
 import 'package:cafe_mayra_pos/widgets/hover_data_row.dart';
 import 'package:cafe_mayra_pos/widgets/media_gallery_dialog.dart';
@@ -4548,6 +4549,34 @@ void main() {
       savedMenu!.variants!.first.effectiveTakeawayPackagingId,
       'inv_cup_take',
     );
+  });
+
+  test('buildPosTheme unifies ChoiceChip and SegmentedButton to espresso/white StadiumBorder pills', () {
+    final theme = buildPosTheme();
+    expect(theme.chipTheme.shape, isA<StadiumBorder>());
+    expect(theme.chipTheme.showCheckmark, isFalse);
+
+    final selectedColor =
+        theme.chipTheme.color?.resolve({WidgetState.selected});
+    final unselectedColor = theme.chipTheme.color?.resolve({});
+    expect(selectedColor, PosColors.espresso);
+    expect(unselectedColor, PosColors.surface);
+
+    final selectedLabel = (theme.chipTheme.labelStyle as WidgetStateTextStyle)
+        .resolve({WidgetState.selected});
+    final unselectedLabel =
+        (theme.chipTheme.labelStyle as WidgetStateTextStyle).resolve({});
+    expect(selectedLabel.color, Colors.white);
+    expect(unselectedLabel.color, PosColors.espresso);
+
+    final segSelectedBg = theme.segmentedButtonTheme.style?.backgroundColor
+        ?.resolve({WidgetState.selected});
+    final segUnselectedBg =
+        theme.segmentedButtonTheme.style?.backgroundColor?.resolve({});
+    final segShape = theme.segmentedButtonTheme.style?.shape?.resolve({});
+    expect(segSelectedBg, PosColors.espresso);
+    expect(segUnselectedBg, PosColors.surface);
+    expect(segShape, isA<StadiumBorder>());
   });
 }
 

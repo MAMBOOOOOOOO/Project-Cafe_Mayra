@@ -372,6 +372,7 @@ class _InventoryPageState extends State<InventoryPage> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   SegmentedButton<int>(
+                    showSelectedIcon: false,
                     segments: [
                       ButtonSegment(
                         value: 0,
@@ -447,8 +448,7 @@ class _InventoryPageState extends State<InventoryPage> {
                   avatar: Icon(
                     Icons.warning_amber_rounded,
                     size: 16,
-                    color:
-                        _onlyLowStock ? PosColors.espresso : PosColors.danger,
+                    color: _onlyLowStock ? Colors.white : PosColors.danger,
                   ),
                   label: Text('Stok Menipis ($lowCount)'),
                   selected: _onlyLowStock,
@@ -1264,6 +1264,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
           ),
           const SizedBox(height: 6),
           SegmentedButton<InventoryCategory>(
+            showSelectedIcon: false,
             segments: const [
               ButtonSegment(
                 value: InventoryCategory.bahanBaku,
@@ -1578,17 +1579,20 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
     final selected = _activeTab == value;
     return Expanded(
       child: InkWell(
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(999),
         onTap: () => setState(() {
           _activeTab = value;
           _errorMsg = null;
         }),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
           decoration: BoxDecoration(
-            color: selected ? PosColors.surface : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-            border: selected ? Border.all(color: PosColors.border) : null,
+            color: selected ? PosColors.espresso : PosColors.surface,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected ? PosColors.espresso : PosColors.border,
+            ),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -1596,7 +1600,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
               Icon(
                 icon,
                 size: 16,
-                color: selected ? PosColors.caramel : PosColors.mutedText,
+                color: selected ? Colors.white : PosColors.espresso,
               ),
               const SizedBox(width: 6),
               Flexible(
@@ -1607,7 +1611,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                    color: selected ? PosColors.espresso : PosColors.mutedText,
+                    color: selected ? Colors.white : PosColors.espresso,
                   ),
                 ),
               ),

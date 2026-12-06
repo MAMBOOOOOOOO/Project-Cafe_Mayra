@@ -2167,15 +2167,13 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                 selected: selected,
                                 showCheckmark: false,
                                 selectedColor: PosColors.espresso,
-                                backgroundColor: const Color(0xFFFAF6F0),
+                                backgroundColor: Colors.white,
                                 side: BorderSide(
                                   color: selected
                                       ? PosColors.espresso
                                       : PosColors.border,
                                 ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
+                                shape: const StadiumBorder(),
                                 avatar: Icon(
                                   cat.iconData,
                                   size: 16,
@@ -2475,7 +2473,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                 foregroundColor: PosColors.caramel,
                                 side: const BorderSide(color: PosColors.border),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
                               ),
                               icon: const Icon(Icons.add_rounded, size: 17),

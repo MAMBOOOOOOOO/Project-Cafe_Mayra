@@ -46,17 +46,28 @@ ThemeData buildPosTheme() {
       backgroundColor: PosColors.surface,
       selectedColor: PosColors.espresso,
       secondarySelectedColor: PosColors.espresso,
+      color: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return PosColors.espresso;
+        }
+        return PosColors.surface;
+      }),
       showCheckmark: false,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: PosColors.border),
-      ),
-      side: const BorderSide(color: PosColors.border),
-      labelStyle: const TextStyle(
-        color: PosColors.espresso,
-        fontWeight: FontWeight.w600,
-        fontSize: 12.5,
-      ),
+      shape: const StadiumBorder(),
+      side: WidgetStateBorderSide.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return const BorderSide(color: PosColors.espresso);
+        }
+        return const BorderSide(color: PosColors.border);
+      }),
+      labelStyle: WidgetStateTextStyle.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return TextStyle(
+          color: selected ? Colors.white : PosColors.espresso,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+          fontSize: 12.5,
+        );
+      }),
       secondaryLabelStyle: const TextStyle(
         color: Colors.white,
         fontWeight: FontWeight.w700,
@@ -84,21 +95,34 @@ ThemeData buildPosTheme() {
       style: OutlinedButton.styleFrom(
         backgroundColor: PosColors.surface,
         foregroundColor: PosColors.espresso,
+        minimumSize: const Size(0, 42),
         side: const BorderSide(color: PosColors.border),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
         ),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: PosColors.caramel,
         foregroundColor: Colors.white,
-        minimumSize: const Size(0, 44),
+        minimumSize: const Size(0, 42),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
         ),
         textStyle: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: SegmentedButton.styleFrom(
+        backgroundColor: PosColors.surface,
+        foregroundColor: PosColors.espresso,
+        selectedBackgroundColor: PosColors.espresso,
+        selectedForegroundColor: Colors.white,
+        side: const BorderSide(color: PosColors.border),
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
       ),
     ),
     dialogTheme: DialogThemeData(

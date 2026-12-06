@@ -267,6 +267,7 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                 avatar: Icon(
                   _soundEnabled ? Icons.volume_up : Icons.volume_off,
                   size: 18,
+                  color: _soundEnabled ? Colors.white : PosColors.espresso,
                 ),
                 label: Text(_soundEnabled ? 'Suara Aktif' : 'Suara Muted'),
                 selected: _soundEnabled,

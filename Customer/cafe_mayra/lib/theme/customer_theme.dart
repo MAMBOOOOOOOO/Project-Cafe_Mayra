@@ -57,17 +57,28 @@ ThemeData buildCustomerTheme() {
       backgroundColor: CustomerColors.surface,
       selectedColor: CustomerColors.espresso,
       secondarySelectedColor: CustomerColors.espresso,
+      color: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return CustomerColors.espresso;
+        }
+        return CustomerColors.surface;
+      }),
       showCheckmark: false,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: CustomerColors.border),
-      ),
-      side: const BorderSide(color: CustomerColors.border),
-      labelStyle: const TextStyle(
-        color: CustomerColors.espresso,
-        fontWeight: FontWeight.w600,
-        fontSize: 12.5,
-      ),
+      shape: const StadiumBorder(),
+      side: WidgetStateBorderSide.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return const BorderSide(color: CustomerColors.espresso);
+        }
+        return const BorderSide(color: CustomerColors.border);
+      }),
+      labelStyle: WidgetStateTextStyle.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return TextStyle(
+          color: selected ? Colors.white : CustomerColors.espresso,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+          fontSize: 12.5,
+        );
+      }),
       secondaryLabelStyle: const TextStyle(
         color: Colors.white,
         fontWeight: FontWeight.w700,
@@ -119,9 +130,8 @@ ThemeData buildCustomerTheme() {
         selectedBackgroundColor: CustomerColors.espresso,
         selectedForegroundColor: Colors.white,
         side: const BorderSide(color: CustomerColors.border),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: const StadiumBorder(),
+        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
       ),
     ),
     dialogTheme: DialogThemeData(
