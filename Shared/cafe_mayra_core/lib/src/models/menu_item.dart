@@ -121,6 +121,12 @@ class MenuVariantOption {
     this.packagingInventoryItemId = '',
     this.packagingNamaBahan = '',
     this.packagingQty = 1,
+    this.dineInPackagingInventoryItemId = '',
+    this.dineInPackagingNamaBahan = '',
+    this.dineInPackagingQty = 1,
+    this.takeawayPackagingInventoryItemId = '',
+    this.takeawayPackagingNamaBahan = '',
+    this.takeawayPackagingQty = 1,
   });
 
   final String nama;
@@ -128,32 +134,165 @@ class MenuVariantOption {
   final String packagingInventoryItemId;
   final String packagingNamaBahan;
   final double packagingQty;
+  final String dineInPackagingInventoryItemId;
+  final String dineInPackagingNamaBahan;
+  final double dineInPackagingQty;
+  final String takeawayPackagingInventoryItemId;
+  final String takeawayPackagingNamaBahan;
+  final double takeawayPackagingQty;
+
+  bool get _hasExplicitServicePackaging =>
+      dineInPackagingInventoryItemId.trim().isNotEmpty ||
+      takeawayPackagingInventoryItemId.trim().isNotEmpty;
+
+  String get effectiveDineInPackagingId {
+    final explicit = dineInPackagingInventoryItemId.trim();
+    if (explicit.isNotEmpty) return explicit;
+    if (!_hasExplicitServicePackaging) {
+      return packagingInventoryItemId.trim();
+    }
+    return '';
+  }
+
+  String get effectiveDineInPackagingName {
+    final explicit = dineInPackagingInventoryItemId.trim();
+    if (explicit.isNotEmpty) return dineInPackagingNamaBahan.trim();
+    if (!_hasExplicitServicePackaging &&
+        packagingInventoryItemId.trim().isNotEmpty) {
+      return packagingNamaBahan.trim();
+    }
+    return '';
+  }
+
+  double get effectiveDineInPackagingQty {
+    if (dineInPackagingInventoryItemId.trim().isNotEmpty) {
+      return dineInPackagingQty > 0 ? dineInPackagingQty : 1;
+    }
+    if (!_hasExplicitServicePackaging &&
+        packagingInventoryItemId.trim().isNotEmpty) {
+      return packagingQty > 0 ? packagingQty : 1;
+    }
+    return 1;
+  }
+
+  String get effectiveTakeawayPackagingId {
+    final explicit = takeawayPackagingInventoryItemId.trim();
+    if (explicit.isNotEmpty) return explicit;
+    if (!_hasExplicitServicePackaging) {
+      return packagingInventoryItemId.trim();
+    }
+    return '';
+  }
+
+  String get effectiveTakeawayPackagingName {
+    final explicit = takeawayPackagingInventoryItemId.trim();
+    if (explicit.isNotEmpty) return takeawayPackagingNamaBahan.trim();
+    if (!_hasExplicitServicePackaging &&
+        packagingInventoryItemId.trim().isNotEmpty) {
+      return packagingNamaBahan.trim();
+    }
+    return '';
+  }
+
+  double get effectiveTakeawayPackagingQty {
+    if (takeawayPackagingInventoryItemId.trim().isNotEmpty) {
+      return takeawayPackagingQty > 0 ? takeawayPackagingQty : 1;
+    }
+    if (!_hasExplicitServicePackaging &&
+        packagingInventoryItemId.trim().isNotEmpty) {
+      return packagingQty > 0 ? packagingQty : 1;
+    }
+    return 1;
+  }
+
+  List<String> get referencedInventoryIds {
+    final ids = <String>{
+      if (packagingInventoryItemId.trim().isNotEmpty)
+        packagingInventoryItemId.trim(),
+      if (dineInPackagingInventoryItemId.trim().isNotEmpty)
+        dineInPackagingInventoryItemId.trim(),
+      if (takeawayPackagingInventoryItemId.trim().isNotEmpty)
+        takeawayPackagingInventoryItemId.trim(),
+    };
+    return ids.toList();
+  }
+
+  ({String inventoryItemId, String namaBahan, double qty})? packagingForService(
+    ServiceType serviceType,
+  ) {
+    if (serviceType == ServiceType.dineIn) {
+      final id = effectiveDineInPackagingId;
+      if (id.isEmpty) return null;
+      return (
+        inventoryItemId: id,
+        namaBahan: effectiveDineInPackagingName,
+        qty: effectiveDineInPackagingQty,
+      );
+    }
+    final id = effectiveTakeawayPackagingId;
+    if (id.isEmpty) return null;
+    return (
+      inventoryItemId: id,
+      namaBahan: effectiveTakeawayPackagingName,
+      qty: effectiveTakeawayPackagingQty,
+    );
+  }
 
   bool get hasPackaging =>
-      packagingInventoryItemId.trim().isNotEmpty && packagingQty > 0;
+      effectiveDineInPackagingId.isNotEmpty ||
+      effectiveTakeawayPackagingId.isNotEmpty;
+
+  bool hasPackagingForService(ServiceType? serviceType) {
+    if (serviceType == null) return hasPackaging;
+    return packagingForService(serviceType) != null;
+  }
 
   int? maxServingsFromInventory(
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
+    ServiceType? serviceType,
   }) {
-    if (!hasPackaging) return null;
-    final inv = inventoryById != null
-        ? inventoryById[packagingInventoryItemId]
-        : inventory.cast<InventoryItem?>().firstWhere(
-              (i) => i?.itemId == packagingInventoryItemId,
-              orElse: () => null,
-            );
-    if (inv == null) return 0;
-    return (inv.stokSaatIni / packagingQty).floor().clamp(0, 999999);
+    final specs = <({String id, double qty})>[];
+    if (serviceType != null) {
+      final p = packagingForService(serviceType);
+      if (p != null) specs.add((id: p.inventoryItemId, qty: p.qty));
+    } else {
+      final dine = packagingForService(ServiceType.dineIn);
+      if (dine != null) specs.add((id: dine.inventoryItemId, qty: dine.qty));
+      final take = packagingForService(ServiceType.takeaway);
+      if (take != null && take.inventoryItemId != dine?.inventoryItemId) {
+        specs.add((id: take.inventoryItemId, qty: take.qty));
+      }
+    }
+    if (specs.isEmpty) return null;
+
+    int? minPossible;
+    for (final spec in specs) {
+      final inv = inventoryById != null
+          ? inventoryById[spec.id]
+          : inventory.cast<InventoryItem?>().firstWhere(
+                (i) => i?.itemId == spec.id,
+                orElse: () => null,
+              );
+      if (inv == null) return 0;
+      final possible =
+          (inv.stokSaatIni / spec.qty).floor().clamp(0, 999999);
+      if (minPossible == null || possible < minPossible) {
+        minPossible = possible;
+      }
+    }
+    return minPossible;
   }
 
   bool isAvailableWithInventory(
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
+    ServiceType? serviceType,
   }) {
     final servings = maxServingsFromInventory(
       inventory,
       inventoryById: inventoryById,
+      serviceType: serviceType,
     );
     return servings == null || servings > 0;
   }
@@ -164,6 +303,12 @@ class MenuVariantOption {
     String? packagingInventoryItemId,
     String? packagingNamaBahan,
     double? packagingQty,
+    String? dineInPackagingInventoryItemId,
+    String? dineInPackagingNamaBahan,
+    double? dineInPackagingQty,
+    String? takeawayPackagingInventoryItemId,
+    String? takeawayPackagingNamaBahan,
+    double? takeawayPackagingQty,
   }) {
     return MenuVariantOption(
       nama: nama ?? this.nama,
@@ -172,31 +317,76 @@ class MenuVariantOption {
           packagingInventoryItemId ?? this.packagingInventoryItemId,
       packagingNamaBahan: packagingNamaBahan ?? this.packagingNamaBahan,
       packagingQty: packagingQty ?? this.packagingQty,
+      dineInPackagingInventoryItemId:
+          dineInPackagingInventoryItemId ?? this.dineInPackagingInventoryItemId,
+      dineInPackagingNamaBahan:
+          dineInPackagingNamaBahan ?? this.dineInPackagingNamaBahan,
+      dineInPackagingQty: dineInPackagingQty ?? this.dineInPackagingQty,
+      takeawayPackagingInventoryItemId:
+          takeawayPackagingInventoryItemId ??
+              this.takeawayPackagingInventoryItemId,
+      takeawayPackagingNamaBahan:
+          takeawayPackagingNamaBahan ?? this.takeawayPackagingNamaBahan,
+      takeawayPackagingQty: takeawayPackagingQty ?? this.takeawayPackagingQty,
     );
   }
 
   factory MenuVariantOption.fromMap(Map<String, dynamic> map) {
     final qty = ((map['packaging_qty'] as num?) ?? 1).toDouble();
+    final dineQty = ((map['dine_in_packaging_qty'] as num?) ?? 1).toDouble();
+    final takeQty = ((map['takeaway_packaging_qty'] as num?) ?? 1).toDouble();
+    final legacyId =
+        ((map['packaging_inventory_item_id'] as String?) ?? '').trim();
+    final legacyName = ((map['packaging_nama_bahan'] as String?) ?? '').trim();
+    final dineId =
+        ((map['dine_in_packaging_inventory_item_id'] as String?) ?? '').trim();
+    final dineName =
+        ((map['dine_in_packaging_nama_bahan'] as String?) ?? '').trim();
+    final takeId =
+        ((map['takeaway_packaging_inventory_item_id'] as String?) ?? '').trim();
+    final takeName =
+        ((map['takeaway_packaging_nama_bahan'] as String?) ?? '').trim();
     return MenuVariantOption(
       nama: ((map['nama'] as String?) ?? '').trim(),
       harga: ((map['harga'] as num?) ?? 0).toDouble(),
-      packagingInventoryItemId:
-          ((map['packaging_inventory_item_id'] as String?) ?? '').trim(),
-      packagingNamaBahan:
-          ((map['packaging_nama_bahan'] as String?) ?? '').trim(),
+      packagingInventoryItemId: legacyId,
+      packagingNamaBahan: legacyName,
       packagingQty: qty > 0 ? qty : 1,
+      dineInPackagingInventoryItemId: dineId,
+      dineInPackagingNamaBahan: dineName,
+      dineInPackagingQty: dineQty > 0 ? dineQty : 1,
+      takeawayPackagingInventoryItemId: takeId,
+      takeawayPackagingNamaBahan: takeName,
+      takeawayPackagingQty: takeQty > 0 ? takeQty : 1,
     );
   }
 
   Map<String, dynamic> toMap() {
+    final cleanDineId = dineInPackagingInventoryItemId.trim();
+    final cleanTakeId = takeawayPackagingInventoryItemId.trim();
+    final cleanLegacyId = packagingInventoryItemId.trim();
     return {
       'nama': nama,
       'harga': harga,
-      if (packagingInventoryItemId.trim().isNotEmpty) ...{
-        'packaging_inventory_item_id': packagingInventoryItemId.trim(),
+      if (cleanLegacyId.isNotEmpty) ...{
+        'packaging_inventory_item_id': cleanLegacyId,
         if (packagingNamaBahan.trim().isNotEmpty)
           'packaging_nama_bahan': packagingNamaBahan.trim(),
         'packaging_qty': packagingQty > 0 ? packagingQty : 1,
+      },
+      if (cleanDineId.isNotEmpty) ...{
+        'dine_in_packaging_inventory_item_id': cleanDineId,
+        if (dineInPackagingNamaBahan.trim().isNotEmpty)
+          'dine_in_packaging_nama_bahan': dineInPackagingNamaBahan.trim(),
+        'dine_in_packaging_qty':
+            dineInPackagingQty > 0 ? dineInPackagingQty : 1,
+      },
+      if (cleanTakeId.isNotEmpty) ...{
+        'takeaway_packaging_inventory_item_id': cleanTakeId,
+        if (takeawayPackagingNamaBahan.trim().isNotEmpty)
+          'takeaway_packaging_nama_bahan': takeawayPackagingNamaBahan.trim(),
+        'takeaway_packaging_qty':
+            takeawayPackagingQty > 0 ? takeawayPackagingQty : 1,
       },
     };
   }
@@ -423,7 +613,7 @@ class MenuItemModel {
     }
 
     final configuredVariants = variants ?? const <MenuVariantOption>[];
-    if (configuredVariants.any((v) => v.hasPackaging)) {
+    if (configuredVariants.any((v) => v.hasPackagingForService(serviceType))) {
       int variantServings;
       final cleanVariant = variantName?.trim() ?? '';
       if (cleanVariant.isNotEmpty) {
@@ -431,10 +621,11 @@ class MenuItemModel {
               (v) => v!.nama.toLowerCase() == cleanVariant.toLowerCase(),
               orElse: () => null,
             );
-        if (matched != null && matched.hasPackaging) {
+        if (matched != null && matched.hasPackagingForService(serviceType)) {
           variantServings = matched.maxServingsFromInventory(
                 inventory,
                 inventoryById: invById,
+                serviceType: serviceType,
               ) ??
               0;
         } else {
@@ -443,10 +634,11 @@ class MenuItemModel {
       } else {
         int bestVariantServings = 0;
         for (final v in configuredVariants) {
-          final vs = v.hasPackaging
+          final vs = v.hasPackagingForService(serviceType)
               ? (v.maxServingsFromInventory(
                     inventory,
                     inventoryById: invById,
+                    serviceType: serviceType,
                   ) ??
                   0)
               : (minServings ?? 999999);

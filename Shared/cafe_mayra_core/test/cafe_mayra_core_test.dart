@@ -2146,5 +2146,167 @@ void main() {
         greaterThan(15),
       );
     });
+
+    test('MenuVariantOption supports distinct Dine-In vs Takeaway packaging and round-trips', () {
+      final now = DateTime(2026, 12, 6);
+      final stock = [
+        InventoryItem(
+          itemId: 'inv_kopi',
+          namaBahan: 'Biji Kopi',
+          stokSaatIni: 500,
+          satuan: 'gram',
+          batasMinimum: 50,
+          updatedAt: now,
+        ),
+        InventoryItem(
+          itemId: 'inv_dine_cup',
+          namaBahan: 'Cup Gelas Dine-In',
+          kategori: InventoryCategory.kemasan,
+          stokSaatIni: 0,
+          satuan: 'pcs',
+          batasMinimum: 10,
+          updatedAt: now,
+        ),
+        InventoryItem(
+          itemId: 'inv_take_cup',
+          namaBahan: 'Cup PET Takeaway',
+          kategori: InventoryCategory.kemasan,
+          stokSaatIni: 25,
+          satuan: 'pcs',
+          batasMinimum: 10,
+          updatedAt: now,
+        ),
+      ];
+
+      const variant = MenuVariantOption(
+        nama: 'Regular',
+        harga: 25000,
+        dineInPackagingInventoryItemId: 'inv_dine_cup',
+        dineInPackagingNamaBahan: 'Cup Gelas Dine-In',
+        dineInPackagingQty: 1,
+        takeawayPackagingInventoryItemId: 'inv_take_cup',
+        takeawayPackagingNamaBahan: 'Cup PET Takeaway',
+        takeawayPackagingQty: 1,
+      );
+
+      final mapRoundTrip = MenuVariantOption.fromMap(variant.toMap());
+      expect(mapRoundTrip.effectiveDineInPackagingId, 'inv_dine_cup');
+      expect(mapRoundTrip.effectiveTakeawayPackagingId, 'inv_take_cup');
+
+      final menu = MenuItemModel(
+        menuId: 'm_split_pack',
+        nama: 'Latte Dual Cup',
+        kategori: 'Kopi',
+        harga: 25000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+        variants: [mapRoundTrip],
+        resep: const [
+          RecipeIngredient(
+            inventoryItemId: 'inv_kopi',
+            namaBahan: 'Biji Kopi',
+            jumlahPakai: 18,
+          ),
+        ],
+      );
+
+      // Dine-In packaging stock is 0 -> unavailable for Dine-In, available for Takeaway!
+      expect(
+        mapRoundTrip.isAvailableWithInventory(
+          stock,
+          serviceType: ServiceType.dineIn,
+        ),
+        isFalse,
+      );
+      expect(
+        mapRoundTrip.isAvailableWithInventory(
+          stock,
+          serviceType: ServiceType.takeaway,
+        ),
+        isTrue,
+      );
+      expect(
+        menu.isOrderableWithInventory(stock, serviceType: ServiceType.dineIn),
+        isFalse,
+      );
+      expect(
+        menu.isOrderableWithInventory(stock, serviceType: ServiceType.takeaway),
+        isTrue,
+      );
+
+      final orderDine = OrderModel(
+        orderId: 'o_d',
+        orderNumber: 'TRX-0612-2026-001',
+        customerId: 'c1',
+        customerName: 'Tamu',
+        kasirId: 'k1',
+        tipeOrder: OrderType.posWeb,
+        tipeLayanan: ServiceType.dineIn,
+        items: const [
+          OrderItem(
+            menuId: 'm_split_pack',
+            namaMenu: 'Latte Dual Cup',
+            cupSize: 'Regular',
+            hargaSatuan: 25000,
+            qty: 2,
+          ),
+        ],
+        subtotal: 50000,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: 50000,
+        metodeBayar: PaymentMethod.qris,
+        uangDiterima: 50000,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.selesai,
+        createdAt: now,
+      );
+      final usageDine = OrderRepository.computeInventoryUsage(orderDine, [menu]);
+      expect(usageDine['inv_dine_cup'], 2);
+      expect(usageDine.containsKey('inv_take_cup'), isFalse);
+
+      final orderTake = OrderModel(
+        orderId: 'o_t',
+        orderNumber: 'TRX-0612-2026-002',
+        customerId: 'c1',
+        customerName: 'Tamu',
+        kasirId: 'k1',
+        tipeOrder: OrderType.appAndroid,
+        tipeLayanan: ServiceType.takeaway,
+        items: orderDine.items,
+        subtotal: 50000,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: 50000,
+        metodeBayar: PaymentMethod.qris,
+        uangDiterima: 50000,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.selesai,
+        createdAt: now,
+      );
+      final usageTake = OrderRepository.computeInventoryUsage(orderTake, [menu]);
+      expect(usageTake['inv_take_cup'], 2);
+      expect(usageTake.containsKey('inv_dine_cup'), isFalse);
+
+      expect(
+        RelationGuards.checkInventoryDelete(
+          itemId: 'inv_dine_cup',
+          menus: [menu],
+        ).hasRelations,
+        isTrue,
+      );
+      expect(
+        RelationGuards.checkInventoryDelete(
+          itemId: 'inv_take_cup',
+          menus: [menu],
+        ).hasRelations,
+        isTrue,
+      );
+    });
   });
 }

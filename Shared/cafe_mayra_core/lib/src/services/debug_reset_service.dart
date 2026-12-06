@@ -839,41 +839,56 @@ class DebugResetService {
           MenuVariantOption(
             nama: 'Hot 12oz',
             harga: price,
-            packagingInventoryItemId: cupHot12?.itemId ?? '',
-            packagingNamaBahan: cupHot12?.namaBahan ?? '',
-            packagingQty: 1,
+            dineInPackagingInventoryItemId: cupHot12?.itemId ?? '',
+            dineInPackagingNamaBahan: cupHot12?.namaBahan ?? '',
+            dineInPackagingQty: 1,
+            takeawayPackagingInventoryItemId: cupHot12?.itemId ?? '',
+            takeawayPackagingNamaBahan: cupHot12?.namaBahan ?? '',
+            takeawayPackagingQty: 1,
           ),
           MenuVariantOption(
             nama: 'Large Hot',
             harga: price + upcharge,
-            packagingInventoryItemId: cupHot12?.itemId ?? '',
-            packagingNamaBahan: cupHot12?.namaBahan ?? '',
-            packagingQty: 1,
+            dineInPackagingInventoryItemId: cupHot12?.itemId ?? '',
+            dineInPackagingNamaBahan: cupHot12?.namaBahan ?? '',
+            dineInPackagingQty: 1,
+            takeawayPackagingInventoryItemId: cupHot12?.itemId ?? '',
+            takeawayPackagingNamaBahan: cupHot12?.namaBahan ?? '',
+            takeawayPackagingQty: 1,
           ),
         ];
       }
+      final largeCup = cupIced22 ?? cupIced16;
       return [
         MenuVariantOption(
           nama: 'Regular',
           harga: price,
-          packagingInventoryItemId: cupIced16?.itemId ?? '',
-          packagingNamaBahan: cupIced16?.namaBahan ?? '',
-          packagingQty: 1,
+          dineInPackagingInventoryItemId: cupIced16?.itemId ?? '',
+          dineInPackagingNamaBahan: cupIced16?.namaBahan ?? '',
+          dineInPackagingQty: 1,
+          takeawayPackagingInventoryItemId: cupIced16?.itemId ?? '',
+          takeawayPackagingNamaBahan: cupIced16?.namaBahan ?? '',
+          takeawayPackagingQty: 1,
         ),
         MenuVariantOption(
           nama: 'Hot 12oz',
           harga: price,
-          packagingInventoryItemId: cupHot12?.itemId ?? '',
-          packagingNamaBahan: cupHot12?.namaBahan ?? '',
-          packagingQty: 1,
+          dineInPackagingInventoryItemId: cupHot12?.itemId ?? '',
+          dineInPackagingNamaBahan: cupHot12?.namaBahan ?? '',
+          dineInPackagingQty: 1,
+          takeawayPackagingInventoryItemId: cupHot12?.itemId ?? '',
+          takeawayPackagingNamaBahan: cupHot12?.namaBahan ?? '',
+          takeawayPackagingQty: 1,
         ),
         MenuVariantOption(
           nama: 'Large',
           harga: price + upcharge,
-          packagingInventoryItemId: cupIced22?.itemId ?? cupIced16?.itemId ?? '',
-          packagingNamaBahan:
-              cupIced22?.namaBahan ?? cupIced16?.namaBahan ?? '',
-          packagingQty: 1,
+          dineInPackagingInventoryItemId: largeCup?.itemId ?? '',
+          dineInPackagingNamaBahan: largeCup?.namaBahan ?? '',
+          dineInPackagingQty: 1,
+          takeawayPackagingInventoryItemId: largeCup?.itemId ?? '',
+          takeawayPackagingNamaBahan: largeCup?.namaBahan ?? '',
+          takeawayPackagingQty: 1,
         ),
       ];
     }
@@ -1447,6 +1462,12 @@ class DebugResetService {
             (v) => v.copyWith(
               packagingInventoryItemId: idMap[v.packagingInventoryItemId] ??
                   v.packagingInventoryItemId,
+              dineInPackagingInventoryItemId:
+                  idMap[v.dineInPackagingInventoryItemId] ??
+                      v.dineInPackagingInventoryItemId,
+              takeawayPackagingInventoryItemId:
+                  idMap[v.takeawayPackagingInventoryItemId] ??
+                      v.takeawayPackagingInventoryItemId,
             ),
           )
           .toList();

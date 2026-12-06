@@ -42,7 +42,7 @@ class RelationGuards {
     final usedByMenus = menus.where((menu) {
       final inRecipe = menu.resep.any((ing) => ing.inventoryItemId == itemId);
       final inVariant = (menu.variants ?? const []).any(
-        (v) => v.packagingInventoryItemId == itemId,
+        (v) => v.referencedInventoryIds.contains(itemId),
       );
       final inTakeaway = menu.takeawayPackagingInventoryItemId == itemId;
       final inCustomAddon = (menu.customAddons ?? const []).any(

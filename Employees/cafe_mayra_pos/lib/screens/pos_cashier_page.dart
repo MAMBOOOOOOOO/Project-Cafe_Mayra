@@ -621,6 +621,7 @@ class _PosCashierPageState extends State<PosCashierPage>
           (v) => v!.isAvailableWithInventory(
             _branchInventory,
             inventoryById: invById,
+            serviceType: _serviceType,
           ),
           orElse: () => availableVariants.isNotEmpty ? availableVariants.first : null,
         );
@@ -1005,6 +1006,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         variant.isAvailableWithInventory(
                                       _branchInventory,
                                       inventoryById: invById,
+                                      serviceType: _serviceType,
                                     );
                                     final label = variantAvailable
                                         ? '${variant.nama} (${CurrencyFormatter.formatIdr(discountedVariantPrice)})'

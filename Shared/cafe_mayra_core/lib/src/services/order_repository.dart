@@ -292,10 +292,11 @@ class OrderRepository {
           }
         }
         matchedVariant ??= configuredVariants.first;
-        if (matchedVariant.hasPackaging) {
+        final variantPack = matchedVariant.packagingForService(order.tipeLayanan);
+        if (variantPack != null) {
           addUsage(
-            matchedVariant.packagingInventoryItemId,
-            matchedVariant.packagingQty * item.qty,
+            variantPack.inventoryItemId,
+            variantPack.qty * item.qty,
           );
         }
       }

@@ -4428,6 +4428,127 @@ void main() {
     expect(saved!.kategori, InventoryCategory.kemasan);
     expect(saved!.stokSaatIni, 150);
   });
+
+  testWidgets(
+      'MenuManagementPage keeps Ketersediaan Cabang visible on Global and saves Dine-In & Takeaway variant packaging',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime(2026, 12, 6);
+    MenuItemModel? savedMenu;
+    final inventory = [
+      InventoryItem(
+        itemId: 'inv_kopi',
+        namaBahan: 'Biji Kopi Arabica',
+        kategori: InventoryCategory.bahanBaku,
+        stokSaatIni: 1000,
+        satuan: 'gram',
+        batasMinimum: 100,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_cup_dine',
+        namaBahan: 'Cup Kaca Dine-In',
+        kategori: InventoryCategory.kemasan,
+        stokSaatIni: 40,
+        satuan: 'pcs',
+        batasMinimum: 5,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_cup_take',
+        namaBahan: 'Cup PET 16oz Takeaway',
+        kategori: InventoryCategory.kemasan,
+        stokSaatIni: 120,
+        satuan: 'pcs',
+        batasMinimum: 20,
+        updatedAt: now,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuManagementPage(
+            menus: const [],
+            inventory: inventory,
+            // Single branch configured -> switching to Global must NOT hide Ketersediaan Cabang!
+            settings: const CafeSettings(
+              branches: [
+                CafeBranch(branchId: 'cabang_utama', nama: 'Pusat', isOpen: true),
+              ],
+            ),
+            activeBranchId: 'cabang_utama',
+            onSaveMenu: (m) async => savedMenu = m,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Tambah Menu'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tambah Menu Baru'), findsOneWidget);
+    // Branch selector stays visible when selecting Global with 1 configured branch.
+    expect(find.text('KETERSEDIAAN CABANG'), findsOneWidget);
+    await tester.tap(find.text('Khusus: Pusat'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Semua Cabang (Global)').last);
+    await tester.pumpAndSettle();
+    expect(find.text('KETERSEDIAAN CABANG'), findsOneWidget);
+    expect(find.text('Semua Cabang (Global)'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Menu'),
+      'Es Kopi Kemasan Ganda',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga Normal (Rp)'),
+      '26000',
+    );
+
+    final dialogScrollable = find
+        .descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('Kemasan Dine-In'),
+      180,
+      scrollable: dialogScrollable,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kemasan Dine-In'), findsOneWidget);
+    expect(find.text('Kemasan Takeaway'), findsOneWidget);
+
+    await tester.tap(find.text('Tanpa Kemasan Dine-In'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cup Kaca Dine-In (pcs)').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Tanpa Kemasan Takeaway').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cup PET 16oz Takeaway (pcs)').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(savedMenu, isNotNull);
+    expect(savedMenu!.branchId, isEmpty);
+    expect(savedMenu!.variants, isNotNull);
+    expect(savedMenu!.variants!.length, 1);
+    expect(savedMenu!.variants!.first.effectiveDineInPackagingId, 'inv_cup_dine');
+    expect(
+      savedMenu!.variants!.first.effectiveTakeawayPackagingId,
+      'inv_cup_take',
+    );
+  });
 }
 
 OrderModel _buildSampleTestOrder({
