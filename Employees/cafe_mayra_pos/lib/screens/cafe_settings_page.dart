@@ -66,6 +66,9 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
   late final TextEditingController _addressCtrl;
   late final TextEditingController _headerCtrl;
   late final TextEditingController _footerCtrl;
+  late final TextEditingController _receiptPromoCtrl;
+  late final TextEditingController _wifiNameCtrl;
+  late final TextEditingController _wifiPasswordCtrl;
   late final TextEditingController _taxCtrl;
   late final TextEditingController _serviceCtrl;
   late final TextEditingController _qrisIdCtrl;
@@ -80,6 +83,11 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
   late String _selectedPrinterName;
   late int _paperMm;
   late bool _printLogo;
+  late bool _receiptShowSlogan;
+  late bool _receiptShowBranch;
+  late bool _receiptShowPhone;
+  late bool _receiptShowCustomizations;
+  late bool _receiptShowWifi;
   late bool _autoPrintReceipt;
   late bool _enableSecondDisplay;
   late bool _tunai;
@@ -109,6 +117,9 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     _addressCtrl = TextEditingController()..addListener(_onChanged);
     _headerCtrl = TextEditingController()..addListener(_onChanged);
     _footerCtrl = TextEditingController()..addListener(_onChanged);
+    _receiptPromoCtrl = TextEditingController()..addListener(_onChanged);
+    _wifiNameCtrl = TextEditingController()..addListener(_onChanged);
+    _wifiPasswordCtrl = TextEditingController()..addListener(_onChanged);
     _taxCtrl = TextEditingController()..addListener(_onChanged);
     _serviceCtrl = TextEditingController()..addListener(_onChanged);
     _qrisIdCtrl = TextEditingController()..addListener(_onChanged);
@@ -165,6 +176,9 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
       _addressCtrl.text = s.alamat;
       _headerCtrl.text = s.headerStruk;
       _footerCtrl.text = s.footerStruk;
+      _receiptPromoCtrl.text = s.receiptPromoText;
+      _wifiNameCtrl.text = s.receiptWifiName;
+      _wifiPasswordCtrl.text = s.receiptWifiPassword;
       _taxCtrl.text = s.pajakPersen.toString();
       _serviceCtrl.text = s.servicePersen.toString();
       _qrisIdCtrl.text = s.qrisMerchantId;
@@ -178,6 +192,11 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
       _selectedPrinterName = s.selectedPrinterName;
       _paperMm = s.paperSizeMm;
       _printLogo = s.printLogo;
+      _receiptShowSlogan = s.receiptShowSlogan;
+      _receiptShowBranch = s.receiptShowBranch;
+      _receiptShowPhone = s.receiptShowPhone;
+      _receiptShowCustomizations = s.receiptShowCustomizations;
+      _receiptShowWifi = s.receiptShowWifi;
       _autoPrintReceipt = s.autoPrintReceipt;
       _enableSecondDisplay = s.enableSecondDisplay;
       _tunai = s.tunaiEnabled;
@@ -202,6 +221,9 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     _addressCtrl.dispose();
     _headerCtrl.dispose();
     _footerCtrl.dispose();
+    _receiptPromoCtrl.dispose();
+    _wifiNameCtrl.dispose();
+    _wifiPasswordCtrl.dispose();
     _taxCtrl.dispose();
     _serviceCtrl.dispose();
     _qrisIdCtrl.dispose();
@@ -228,6 +250,9 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         telepon: _phoneCtrl.text.trim(),
         headerStruk: _headerCtrl.text.trim(),
         footerStruk: _footerCtrl.text.trim(),
+        receiptPromoText: _receiptPromoCtrl.text.trim(),
+        receiptWifiName: _wifiNameCtrl.text.trim(),
+        receiptWifiPassword: _wifiPasswordCtrl.text.trim(),
         pajakPersen:
             (double.tryParse(_taxCtrl.text.trim()) ?? 0).clamp(0.0, 100.0),
         servicePersen:
@@ -237,6 +262,11 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         selectedPrinterName: _selectedPrinterName,
         paperSizeMm: _paperMm,
         printLogo: _printLogo,
+        receiptShowSlogan: _receiptShowSlogan,
+        receiptShowBranch: _receiptShowBranch,
+        receiptShowPhone: _receiptShowPhone,
+        receiptShowCustomizations: _receiptShowCustomizations,
+        receiptShowWifi: _receiptShowWifi,
         autoPrintReceipt: _autoPrintReceipt,
         enableSecondDisplay: _enableSecondDisplay,
         tunaiEnabled: _tunai,
@@ -271,6 +301,9 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         d.telepon != b.telepon.trim() ||
         d.headerStruk != b.headerStruk.trim() ||
         d.footerStruk != b.footerStruk.trim() ||
+        d.receiptPromoText != b.receiptPromoText.trim() ||
+        d.receiptWifiName != b.receiptWifiName.trim() ||
+        d.receiptWifiPassword != b.receiptWifiPassword.trim() ||
         d.pajakPersen != b.pajakPersen ||
         d.servicePersen != b.servicePersen ||
         d.printMode != b.printMode ||
@@ -278,6 +311,11 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         d.selectedPrinterName != b.selectedPrinterName ||
         d.paperSizeMm != b.paperSizeMm ||
         d.printLogo != b.printLogo ||
+        d.receiptShowSlogan != b.receiptShowSlogan ||
+        d.receiptShowBranch != b.receiptShowBranch ||
+        d.receiptShowPhone != b.receiptShowPhone ||
+        d.receiptShowCustomizations != b.receiptShowCustomizations ||
+        d.receiptShowWifi != b.receiptShowWifi ||
         d.autoPrintReceipt != b.autoPrintReceipt ||
         d.enableSecondDisplay != b.enableSecondDisplay ||
         d.tunaiEnabled != b.tunaiEnabled ||
@@ -500,6 +538,8 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                 const SizedBox(height: 14),
                 _buildStoreProfileCard(),
                 const SizedBox(height: 14),
+                _buildCustomReceiptCard(),
+                const SizedBox(height: 14),
                 _buildPrinterCard(),
                 const SizedBox(height: 14),
                 _buildFeaturesVisibilityCard(),
@@ -705,25 +745,6 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
             ),
           ),
           const SizedBox(height: 12),
-          _fieldLabel('HEADER NOTA'),
-          TextField(
-            controller: _headerCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Header Struk',
-              floatingLabelBehavior: FloatingLabelBehavior.never,
-            ),
-          ),
-          const SizedBox(height: 12),
-          _fieldLabel('FOOTER NOTA'),
-          TextField(
-            controller: _footerCtrl,
-            maxLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'Footer Struk',
-              floatingLabelBehavior: FloatingLabelBehavior.never,
-            ),
-          ),
-          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
@@ -760,6 +781,420 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCustomReceiptCard() {
+    final draft = _draftSettings;
+    final toggleChips = <({String label, bool value, ValueChanged<bool> onChanged})>[
+      (
+        label: 'Logo Kafe',
+        value: _printLogo,
+        onChanged: (v) => setState(() => _printLogo = v),
+      ),
+      (
+        label: 'Slogan',
+        value: _receiptShowSlogan,
+        onChanged: (v) => setState(() => _receiptShowSlogan = v),
+      ),
+      (
+        label: 'Info Cabang',
+        value: _receiptShowBranch,
+        onChanged: (v) => setState(() => _receiptShowBranch = v),
+      ),
+      (
+        label: 'No. Telepon',
+        value: _receiptShowPhone,
+        onChanged: (v) => setState(() => _receiptShowPhone = v),
+      ),
+      (
+        label: 'Detail Varian & Add-On',
+        value: _receiptShowCustomizations,
+        onChanged: (v) => setState(() => _receiptShowCustomizations = v),
+      ),
+      (
+        label: 'Info Wi-Fi',
+        value: _receiptShowWifi,
+        onChanged: (v) => setState(() => _receiptShowWifi = v),
+      ),
+    ];
+
+    final editorPane = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _fieldLabel('ELEMEN YANG DITAMPILKAN'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: toggleChips
+              .map(
+                (t) => FilterChip(
+                  label: Text(t.label),
+                  selected: t.value,
+                  onSelected: t.onChanged,
+                ),
+              )
+              .toList(),
+        ),
+        const SizedBox(height: 14),
+        _fieldLabel('HEADER STRUK'),
+        TextField(
+          controller: _headerCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Header Struk',
+            floatingLabelBehavior: FloatingLabelBehavior.never,
+            hintText: 'Contoh: Selamat Datang di Cafe Mayra',
+          ),
+        ),
+        const SizedBox(height: 12),
+        _fieldLabel('FOOTER STRUK'),
+        TextField(
+          controller: _footerCtrl,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: 'Footer Struk',
+            floatingLabelBehavior: FloatingLabelBehavior.never,
+            hintText: 'Terima kasih telah berkunjung!',
+          ),
+        ),
+        const SizedBox(height: 12),
+        _fieldLabel('TEKS PROMO / CATATAN STRUK (OPSIONAL)'),
+        TextField(
+          controller: _receiptPromoCtrl,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: 'Promo / Catatan Struk',
+            floatingLabelBehavior: FloatingLabelBehavior.never,
+            hintText: 'Contoh: Tunjukkan struk untuk diskon 10% besok!',
+          ),
+        ),
+        if (_receiptShowWifi) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _fieldLabel('NAMA WI-FI (SSID)'),
+                    TextField(
+                      controller: _wifiNameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama Wi-Fi (SSID)',
+                        floatingLabelBehavior: FloatingLabelBehavior.never,
+                        hintText: 'CafeMayra_Guest',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _fieldLabel('PASSWORD WI-FI'),
+                    TextField(
+                      controller: _wifiPasswordCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Password Wi-Fi',
+                        floatingLabelBehavior: FloatingLabelBehavior.never,
+                        hintText: 'Opsional / Gratis',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+
+    final previewPane = _buildReceiptPreview(draft);
+
+    return _sectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Custom Struk',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: PosColors.espresso,
+                      ),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Atur tampilan logo, detail cabang, header/footer, info Wi-Fi, dan promo pada nota cetak maupun struk digital.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: PosColors.mutedText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                onPressed: _testingPrint ? null : _handleTestPrint,
+                icon: const Icon(Icons.receipt_long_rounded, size: 17),
+                label: Text(_testingPrint ? 'Membuat...' : 'Tes Struk'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          LayoutBuilder(
+            builder: (context, c) {
+              if (c.maxWidth >= 780) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 6, child: editorPane),
+                    const SizedBox(width: 18),
+                    Expanded(flex: 5, child: previewPane),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  editorPane,
+                  const SizedBox(height: 16),
+                  previewPane,
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReceiptPreview(CafeSettings draft) {
+    final cafeName = draft.namaKafe.trim().isEmpty
+        ? 'CAFE MAYRA'
+        : draft.namaKafe.trim().toUpperCase();
+    final initials = cafeName
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .take(2)
+        .map((w) => w[0])
+        .join();
+    final branch = draft.resolveBranchById(draft.primaryBranchId);
+    final branchAddress =
+        branch.alamat.trim().isNotEmpty ? branch.alamat.trim() : draft.alamat.trim();
+    final phone = branch.telepon.trim().isNotEmpty
+        ? branch.telepon.trim()
+        : draft.telepon.trim();
+    const monoStyle = TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 11,
+      color: PosColors.espresso,
+      height: 1.35,
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: PosColors.softCream,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: PosColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'PRATINJAU STRUK',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.9,
+                    color: PosColors.mutedText,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: PosColors.border),
+                ),
+                child: Text(
+                  '${draft.paperSizeMm} mm',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: PosColors.espresso,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFDF8),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: PosColors.border),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (draft.printLogo)
+                  Center(
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: PosColors.espresso, width: 1.2),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text(
+                        initials.isEmpty ? 'CM' : initials,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          color: PosColors.espresso,
+                        ),
+                      ),
+                    ),
+                  ),
+                Text(
+                  cafeName,
+                  textAlign: TextAlign.center,
+                  style: monoStyle.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                if (draft.receiptShowSlogan && draft.slogan.trim().isNotEmpty)
+                  Text(
+                    draft.slogan.trim(),
+                    textAlign: TextAlign.center,
+                    style: monoStyle.copyWith(
+                      fontSize: 10,
+                      color: PosColors.mutedText,
+                    ),
+                  ),
+                if (draft.receiptShowBranch && branch.nama.trim().isNotEmpty)
+                  Text(
+                    'Cabang: ${branch.nama.trim()}',
+                    textAlign: TextAlign.center,
+                    style: monoStyle,
+                  ),
+                if (draft.receiptShowBranch && branchAddress.isNotEmpty)
+                  Text(
+                    branchAddress,
+                    textAlign: TextAlign.center,
+                    style: monoStyle,
+                  ),
+                if (draft.receiptShowPhone && phone.isNotEmpty)
+                  Text(
+                    'Telp: $phone',
+                    textAlign: TextAlign.center,
+                    style: monoStyle,
+                  ),
+                if (draft.headerStruk.trim().isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      draft.headerStruk.trim(),
+                      textAlign: TextAlign.center,
+                      style: monoStyle,
+                    ),
+                  ),
+                const Divider(height: 14, thickness: 0.7),
+                Text('Order   : TRX-20261206-001', style: monoStyle),
+                Text('Layanan : Dine In', style: monoStyle),
+                const Divider(height: 14, thickness: 0.7),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '1x Kopi Susu Senja',
+                      style: monoStyle.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    Text('Rp 22.000', style: monoStyle),
+                  ],
+                ),
+                if (draft.receiptShowCustomizations)
+                  Text(
+                    '  Regular | Less Sugar | Normal Ice',
+                    style: monoStyle.copyWith(
+                      fontSize: 10,
+                      color: PosColors.mutedText,
+                    ),
+                  ),
+                const Divider(height: 14, thickness: 0.7),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'TOTAL',
+                      style: monoStyle.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      'Rp 22.000',
+                      style: monoStyle.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                  ],
+                ),
+                if (draft.receiptShowWifi &&
+                    draft.receiptWifiName.trim().isNotEmpty) ...[
+                  const Divider(height: 14, thickness: 0.7),
+                  Text(
+                    draft.receiptWifiPassword.trim().isNotEmpty
+                        ? 'Wi-Fi: ${draft.receiptWifiName.trim()} | Pass: ${draft.receiptWifiPassword.trim()}'
+                        : 'Wi-Fi: ${draft.receiptWifiName.trim()}',
+                    textAlign: TextAlign.center,
+                    style: monoStyle.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ],
+                if (draft.receiptPromoText.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    draft.receiptPromoText.trim(),
+                    textAlign: TextAlign.center,
+                    style: monoStyle.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ],
+                if (draft.footerStruk.trim().isNotEmpty) ...[
+                  const Divider(height: 14, thickness: 0.7),
+                  Text(
+                    draft.footerStruk.trim(),
+                    textAlign: TextAlign.center,
+                    style: monoStyle,
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
       ),
@@ -966,9 +1401,10 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                   ),
                   const SizedBox(width: 10),
                   SizedBox(
-                    width: 132,
+                    width: 148,
                     child: DropdownButtonFormField<int>(
                       initialValue: _paperMm,
+                      isExpanded: true,
                       isDense: true,
                       decoration: const InputDecoration(
                         contentPadding: EdgeInsets.symmetric(

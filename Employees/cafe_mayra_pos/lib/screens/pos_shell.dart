@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../services/window_launcher.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/debug_reset_dialog.dart';
+import '../widgets/operational_hours_field.dart';
 import '../widgets/relation_blocked_dialog.dart';
 import 'barista_queue_page.dart';
 import 'cafe_settings_page.dart';
@@ -335,9 +336,9 @@ class _PosShellState extends State<PosShell> {
     final nameCtrl = TextEditingController(text: existing?.nama ?? '');
     final addressCtrl = TextEditingController(text: existing?.alamat ?? '');
     final phoneCtrl = TextEditingController(text: existing?.telepon ?? '');
-    final hoursCtrl = TextEditingController(
-      text: existing?.jamOperasional ?? '08.00 - 22.00 WIB',
-    );
+    var hours = existing?.jamOperasional.trim().isNotEmpty == true
+        ? existing!.jamOperasional.trim()
+        : '08.00 - 22.00 WIB';
     var isOpen = existing?.isOpen ?? true;
     String? error;
 
@@ -348,56 +349,55 @@ class _PosShellState extends State<PosShell> {
           title: Text(existing == null ? 'Tambah Cabang Baru' : 'Edit Cabang'),
           content: SizedBox(
             width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Nama Cabang',
-                    hintText: 'Contoh: Cafe Mayra - Kemang',
-                    errorText: error,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Nama Cabang',
+                      hintText: 'Contoh: Cafe Mayra - Kemang',
+                      errorText: error,
+                    ),
+                    onChanged: (_) {
+                      if (error != null) setDlg(() => error = null);
+                    },
                   ),
-                  onChanged: (_) {
-                    if (error != null) setDlg(() => error = null);
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: addressCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Alamat Cabang',
-                    hintText: 'Alamat singkat cabang',
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: addressCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Alamat Cabang',
+                      hintText: 'Alamat singkat cabang',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: phoneCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'No. Telepon / WhatsApp Cabang',
-                    hintText: 'Mis. 0812-xxxx-xxxx',
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: phoneCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'No. Telepon / WhatsApp Cabang',
+                      hintText: 'Mis. 0812-xxxx-xxxx',
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: hoursCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Jam Operasional',
-                    hintText: 'Mis. 08.00 - 22.00 WIB',
+                  const SizedBox(height: 10),
+                  OperationalHoursField(
+                    value: hours,
+                    onChanged: (v) => setDlg(() => hours = v),
                   ),
-                ),
-                const SizedBox(height: 10),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: isOpen,
-                  onChanged: (v) => setDlg(() => isOpen = v),
-                  title: const Text(
-                    'Status Cabang Buka',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                  const SizedBox(height: 10),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: isOpen,
+                    onChanged: (v) => setDlg(() => isOpen = v),
+                    title: const Text(
+                      'Status Cabang Buka',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           actions: [
@@ -422,9 +422,9 @@ class _PosShellState extends State<PosShell> {
                     nama: cleanName,
                     alamat: addressCtrl.text.trim(),
                     telepon: phoneCtrl.text.trim(),
-                    jamOperasional: hoursCtrl.text.trim().isEmpty
+                    jamOperasional: hours.trim().isEmpty
                         ? '08.00 - 22.00 WIB'
-                        : hoursCtrl.text.trim(),
+                        : hours.trim(),
                     isOpen: isOpen,
                   ),
                 );
@@ -438,7 +438,6 @@ class _PosShellState extends State<PosShell> {
     nameCtrl.dispose();
     addressCtrl.dispose();
     phoneCtrl.dispose();
-    hoursCtrl.dispose();
     return saved;
   }
 

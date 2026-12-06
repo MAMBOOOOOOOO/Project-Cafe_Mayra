@@ -108,6 +108,44 @@ class _OrdersTabState extends State<OrdersTab> {
                     order: o,
                     onTap: () => _showDigitalReceipt(context, o),
                   )),
+              if (settings.receiptShowWifi &&
+                  settings.receiptWifiName.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  settings.receiptWifiPassword.trim().isNotEmpty
+                      ? 'Wi-Fi: ${settings.receiptWifiName.trim()} • Pass: ${settings.receiptWifiPassword.trim()}'
+                      : 'Wi-Fi: ${settings.receiptWifiName.trim()}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: CustomerColors.espresso,
+                  ),
+                ),
+              ],
+              if (settings.receiptPromoText.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  settings.receiptPromoText.trim(),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: CustomerColors.caramel,
+                  ),
+                ),
+              ],
+              if (settings.footerStruk.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  settings.footerStruk.trim(),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: CustomerColors.mutedText,
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
             ],
             if (historyOrders.isNotEmpty) ...[
@@ -188,18 +226,50 @@ class _OrdersTabState extends State<OrdersTab> {
                   fontWeight: FontWeight.w800,
                 ),
               ),
-              Text(
-                '${settings.alamat} • ${settings.telepon}',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: CustomerColors.mutedText,
+              if (settings.receiptShowSlogan &&
+                  settings.slogan.trim().isNotEmpty)
+                Text(
+                  settings.slogan.trim(),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: CustomerColors.mutedText,
+                  ),
                 ),
-              ),
+              if (settings.receiptShowBranch || settings.receiptShowPhone)
+                Text(
+                  [
+                    if (settings.receiptShowBranch &&
+                        settings.alamat.trim().isNotEmpty)
+                      settings.alamat.trim(),
+                    if (settings.receiptShowPhone &&
+                        settings.telepon.trim().isNotEmpty)
+                      settings.telepon.trim(),
+                  ].join(' • '),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: CustomerColors.mutedText,
+                  ),
+                ),
+              if (settings.headerStruk.trim().isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    settings.headerStruk.trim(),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: CustomerColors.espresso,
+                    ),
+                  ),
+                ),
               const SizedBox(height: 12),
               _infoRow('No. Pesanan', order.orderNumber),
-              if (order.branchId.trim().isNotEmpty ||
-                  settings.resolveBranches().length > 1)
+              if (settings.receiptShowBranch &&
+                  (order.branchId.trim().isNotEmpty ||
+                      settings.resolveBranches().length > 1))
                 _infoRow(
                   'Cabang',
                   settings.resolveBranchById(order.branchId).nama,
@@ -232,13 +302,14 @@ class _OrdersTabState extends State<OrdersTab> {
                           Text(CurrencyFormatter.formatIdr(item.subtotal)),
                         ],
                       ),
-                      Text(
-                        item.customizationSummary,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: CustomerColors.mutedText,
+                      if (settings.receiptShowCustomizations)
+                        Text(
+                          item.customizationSummary,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: CustomerColors.mutedText,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -278,6 +349,44 @@ class _OrdersTabState extends State<OrdersTab> {
                   'Kembalian',
                   CurrencyFormatter.formatIdr(order.kembalian),
                   bold: true,
+                ),
+              ],
+              if (settings.receiptShowWifi &&
+                  settings.receiptWifiName.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  settings.receiptWifiPassword.trim().isNotEmpty
+                      ? 'Wi-Fi: ${settings.receiptWifiName.trim()} • Pass: ${settings.receiptWifiPassword.trim()}'
+                      : 'Wi-Fi: ${settings.receiptWifiName.trim()}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: CustomerColors.espresso,
+                  ),
+                ),
+              ],
+              if (settings.receiptPromoText.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  settings.receiptPromoText.trim(),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: CustomerColors.caramel,
+                  ),
+                ),
+              ],
+              if (settings.footerStruk.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  settings.footerStruk.trim(),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: CustomerColors.mutedText,
+                  ),
                 ),
               ],
               const SizedBox(height: 16),

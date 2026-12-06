@@ -2362,5 +2362,37 @@ void main() {
         isTrue,
       );
     });
+
+    test('CafeSettings custom receipt options round-trip via toMap and fromMap', () {
+      const settings = CafeSettings(
+        headerStruk: 'Halo Pelanggan Setia',
+        footerStruk: 'Sampai jumpa lagi!',
+        printLogo: false,
+        receiptShowSlogan: false,
+        receiptShowBranch: false,
+        receiptShowPhone: false,
+        receiptShowCustomizations: false,
+        receiptShowWifi: true,
+        receiptWifiName: 'CafeMayra_5G',
+        receiptWifiPassword: 'kopienak123',
+        receiptPromoText: 'Tunjukkan struk ini untuk diskon 10% besok!',
+      );
+
+      final rt = CafeSettings.fromMap(settings.toMap());
+      expect(rt.headerStruk, 'Halo Pelanggan Setia');
+      expect(rt.footerStruk, 'Sampai jumpa lagi!');
+      expect(rt.printLogo, isFalse);
+      expect(rt.receiptShowSlogan, isFalse);
+      expect(rt.receiptShowBranch, isFalse);
+      expect(rt.receiptShowPhone, isFalse);
+      expect(rt.receiptShowCustomizations, isFalse);
+      expect(rt.receiptShowWifi, isTrue);
+      expect(rt.receiptWifiName, 'CafeMayra_5G');
+      expect(rt.receiptWifiPassword, 'kopienak123');
+      expect(
+        rt.receiptPromoText,
+        'Tunjukkan struk ini untuk diskon 10% besok!',
+      );
+    });
   });
 }

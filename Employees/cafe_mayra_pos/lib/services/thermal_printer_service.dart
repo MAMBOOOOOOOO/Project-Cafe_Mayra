@@ -79,13 +79,28 @@ class ThermalPrinterService {
       0x1B, 0x45, 0x01, // bold on
     ];
     final branch = settings.resolveBranchById(order.branchId);
+    final branchAddress = branch.alamat.trim().isNotEmpty
+        ? branch.alamat.trim()
+        : settings.alamat.trim();
+    final phone = branch.telepon.trim().isNotEmpty
+        ? branch.telepon.trim()
+        : settings.telepon.trim();
     _appendEscPosText(out, settings.namaKafe.toUpperCase());
     out.addAll([0x1B, 0x45, 0x00]); // bold off
-    if (branch.nama.isNotEmpty && settings.resolveBranches().length > 1) {
+    if (settings.receiptShowSlogan && settings.slogan.trim().isNotEmpty) {
+      _appendEscPosText(out, settings.slogan.trim());
+    }
+    if (settings.receiptShowBranch &&
+        branch.nama.isNotEmpty &&
+        settings.resolveBranches().length > 1) {
       _appendEscPosText(out, 'Cabang: ${branch.nama}');
     }
-    if (branch.alamat.isNotEmpty) _appendEscPosText(out, branch.alamat);
-    if (branch.telepon.isNotEmpty) _appendEscPosText(out, branch.telepon);
+    if (settings.receiptShowBranch && branchAddress.isNotEmpty) {
+      _appendEscPosText(out, branchAddress);
+    }
+    if (settings.receiptShowPhone && phone.isNotEmpty) {
+      _appendEscPosText(out, 'Telp: $phone');
+    }
     if (settings.headerStruk.trim().isNotEmpty) {
       _appendEscPosText(out, settings.headerStruk.trim());
     }
@@ -108,7 +123,9 @@ class ThermalPrinterService {
           width,
         ),
       );
-      _appendEscPosText(out, '  ${item.customizationSummary}');
+      if (settings.receiptShowCustomizations) {
+        _appendEscPosText(out, '  ${item.customizationSummary}');
+      }
     }
 
     _appendEscPosText(out, divider);
@@ -158,6 +175,21 @@ class ThermalPrinterService {
         out,
         _padColumns('Kembali', CurrencyFormatter.formatIdr(order.kembalian), width),
       );
+    }
+    if (settings.receiptShowWifi &&
+        settings.receiptWifiName.trim().isNotEmpty) {
+      _appendEscPosText(out, divider);
+      out.addAll([0x1B, 0x61, 0x01]);
+      final wifiLine = settings.receiptWifiPassword.trim().isNotEmpty
+          ? 'Wi-Fi: ${settings.receiptWifiName.trim()} | Pass: ${settings.receiptWifiPassword.trim()}'
+          : 'Wi-Fi: ${settings.receiptWifiName.trim()}';
+      _appendEscPosText(out, wifiLine);
+      out.addAll([0x1B, 0x61, 0x00]);
+    }
+    if (settings.receiptPromoText.trim().isNotEmpty) {
+      out.addAll([0x1B, 0x61, 0x01]);
+      _appendEscPosText(out, settings.receiptPromoText.trim());
+      out.addAll([0x1B, 0x61, 0x00]);
     }
     if (settings.footerStruk.trim().isNotEmpty) {
       _appendEscPosText(out, divider);
@@ -367,6 +399,13 @@ class ThermalPrinterService {
   ) {
     final is58 = settings.paperSizeMm <= 58;
     final fs = is58 ? 8.0 : 9.0;
+    final branch = settings.resolveBranchById(order.branchId);
+    final branchAddress = branch.alamat.trim().isNotEmpty
+        ? branch.alamat.trim()
+        : settings.alamat.trim();
+    final phone = branch.telepon.trim().isNotEmpty
+        ? branch.telepon.trim()
+        : settings.telepon.trim();
 
     doc.addPage(
       pw.Page(
@@ -410,17 +449,30 @@ class ThermalPrinterService {
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
-                  if (settings.slogan.trim().isNotEmpty)
+                  if (settings.receiptShowSlogan &&
+                      settings.slogan.trim().isNotEmpty)
                     pw.Text(
                       settings.slogan,
                       style: pw.TextStyle(fontSize: fs - 0.5),
                       textAlign: pw.TextAlign.center,
                     ),
-                  pw.Text(settings.alamat,
+                  if (settings.receiptShowBranch &&
+                      branch.nama.isNotEmpty &&
+                      settings.resolveBranches().length > 1)
+                    pw.Text(
+                      'Cabang: ${branch.nama}',
                       style: pw.TextStyle(fontSize: fs),
-                      textAlign: pw.TextAlign.center),
-                  pw.Text('Telp: ${settings.telepon}',
-                      style: pw.TextStyle(fontSize: fs)),
+                      textAlign: pw.TextAlign.center,
+                    ),
+                  if (settings.receiptShowBranch && branchAddress.isNotEmpty)
+                    pw.Text(
+                      branchAddress,
+                      style: pw.TextStyle(fontSize: fs),
+                      textAlign: pw.TextAlign.center,
+                    ),
+                  if (settings.receiptShowPhone && phone.isNotEmpty)
+                    pw.Text('Telp: $phone',
+                        style: pw.TextStyle(fontSize: fs)),
                   if (settings.headerStruk.trim().isNotEmpty)
                     pw.Padding(
                       padding: const pw.EdgeInsets.only(top: 3),
@@ -469,10 +521,11 @@ class ThermalPrinterService {
                         ),
                       ],
                     ),
-                    pw.Text(
-                      '  ${item.customizationSummary.replaceAll(' • ', ' | ')}',
-                      style: pw.TextStyle(fontSize: fs - 1),
-                    ),
+                    if (settings.receiptShowCustomizations)
+                      pw.Text(
+                        '  ${item.customizationSummary.replaceAll(' • ', ' | ')}',
+                        style: pw.TextStyle(fontSize: fs - 1),
+                      ),
                   ],
                 ),
               ),
@@ -534,14 +587,45 @@ class ThermalPrinterService {
                   ),
                 ),
               ),
-            pw.Divider(thickness: 0.6),
-            pw.Center(
-              child: pw.Text(
-                settings.footerStruk,
-                style: pw.TextStyle(fontSize: fs),
-                textAlign: pw.TextAlign.center,
+            if (settings.receiptShowWifi &&
+                settings.receiptWifiName.trim().isNotEmpty) ...[
+              pw.Divider(thickness: 0.6),
+              pw.Center(
+                child: pw.Text(
+                  settings.receiptWifiPassword.trim().isNotEmpty
+                      ? 'Wi-Fi: ${settings.receiptWifiName.trim()} | Pass: ${settings.receiptWifiPassword.trim()}'
+                      : 'Wi-Fi: ${settings.receiptWifiName.trim()}',
+                  style: pw.TextStyle(
+                    fontSize: fs,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                  textAlign: pw.TextAlign.center,
+                ),
               ),
-            ),
+            ],
+            if (settings.receiptPromoText.trim().isNotEmpty) ...[
+              pw.SizedBox(height: 3),
+              pw.Center(
+                child: pw.Text(
+                  settings.receiptPromoText.trim(),
+                  style: pw.TextStyle(
+                    fontSize: fs,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                  textAlign: pw.TextAlign.center,
+                ),
+              ),
+            ],
+            if (settings.footerStruk.trim().isNotEmpty) ...[
+              pw.Divider(thickness: 0.6),
+              pw.Center(
+                child: pw.Text(
+                  settings.footerStruk,
+                  style: pw.TextStyle(fontSize: fs),
+                  textAlign: pw.TextAlign.center,
+                ),
+              ),
+            ],
           ],
         ),
       ),

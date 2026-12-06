@@ -1901,6 +1901,72 @@ void main() {
     expect(find.byType(PromoCarousel), findsNothing);
     expect(find.text('Promo Bundling Kopi Pagi'), findsNothing);
   });
+
+  testWidgets('OrdersTab digital receipt renders custom header, Wi-Fi, promo, and footer', (tester) async {
+    final order = OrderModel(
+      orderId: 'ord_cust_rcpt',
+      orderNumber: 'TRX-0612-2026-099',
+      customerId: 'cust_1',
+      customerName: 'Raja',
+      kasirId: 'k1',
+      tipeOrder: OrderType.appAndroid,
+      tipeLayanan: ServiceType.dineIn,
+      items: const [
+        OrderItem(
+          menuId: 'm1',
+          namaMenu: 'Es Kopi Susu Mayra',
+          hargaSatuan: 22000,
+          qty: 1,
+          cupSize: 'Large',
+        ),
+      ],
+      subtotal: 22000,
+      diskon: 0,
+      pajak: 0,
+      biayaLayanan: 0,
+      totalHarga: 22000,
+      metodeBayar: PaymentMethod.qris,
+      uangDiterima: 22000,
+      kembalian: 0,
+      statusBayar: PaymentStatus.lunas,
+      statusPesanan: OrderStatus.selesai,
+      createdAt: DateTime(2026, 12, 6, 12, 0),
+    );
+
+    const customSettings = CafeSettings(
+      headerStruk: 'Nikmati Hari Indah Bersama Kopi',
+      footerStruk: 'Terima kasih banyak!',
+      receiptShowSlogan: false,
+      receiptShowCustomizations: false,
+      receiptShowWifi: true,
+      receiptWifiName: 'MayraCoffee_Free',
+      receiptWifiPassword: 'freewifi',
+      receiptPromoText: 'Diskon 15% untuk kunjungan ke-2!',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: OrdersTab(
+            orders: [order],
+            settings: customSettings,
+            isLoading: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Lihat Struk →'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Nikmati Hari Indah Bersama Kopi'), findsOneWidget);
+    expect(find.text('Wi-Fi: MayraCoffee_Free • Pass: freewifi'), findsOneWidget);
+    expect(find.text('Diskon 15% untuk kunjungan ke-2!'), findsOneWidget);
+    expect(find.text('Terima kasih banyak!'), findsOneWidget);
+    expect(find.text('Ngopi santai, cerita panjang'), findsNothing);
+  });
 }
 
 class _FakeCustomerInventoryRepository implements InventoryRepository {

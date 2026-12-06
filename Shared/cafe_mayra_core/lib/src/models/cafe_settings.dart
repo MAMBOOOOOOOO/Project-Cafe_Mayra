@@ -475,6 +475,14 @@ class CafeSettings {
     this.serialBaudRate = 9600,
     this.selectedPrinterName = '',
     this.printLogo = true,
+    this.receiptShowSlogan = true,
+    this.receiptShowBranch = true,
+    this.receiptShowPhone = true,
+    this.receiptShowCustomizations = true,
+    this.receiptShowWifi = false,
+    this.receiptWifiName = '',
+    this.receiptWifiPassword = '',
+    this.receiptPromoText = '',
     this.autoPrintReceipt = true,
     this.enableSecondDisplay = true,
     this.managerVoidPin = '123456',
@@ -535,6 +543,14 @@ class CafeSettings {
   final int serialBaudRate;
   final String selectedPrinterName;
   final bool printLogo;
+  final bool receiptShowSlogan;
+  final bool receiptShowBranch;
+  final bool receiptShowPhone;
+  final bool receiptShowCustomizations;
+  final bool receiptShowWifi;
+  final String receiptWifiName;
+  final String receiptWifiPassword;
+  final String receiptPromoText;
   final bool autoPrintReceipt;
   final bool enableSecondDisplay;
   final String managerVoidPin;
@@ -932,6 +948,15 @@ class CafeSettings {
       serialBaudRate: ((map['serial_baud_rate'] as num?) ?? 9600).toInt(),
       selectedPrinterName: (map['selected_printer_name'] as String?) ?? '',
       printLogo: (map['print_logo'] as bool?) ?? true,
+      receiptShowSlogan: (map['receipt_show_slogan'] as bool?) ?? true,
+      receiptShowBranch: (map['receipt_show_branch'] as bool?) ?? true,
+      receiptShowPhone: (map['receipt_show_phone'] as bool?) ?? true,
+      receiptShowCustomizations:
+          (map['receipt_show_customizations'] as bool?) ?? true,
+      receiptShowWifi: (map['receipt_show_wifi'] as bool?) ?? false,
+      receiptWifiName: (map['receipt_wifi_name'] as String?) ?? '',
+      receiptWifiPassword: (map['receipt_wifi_password'] as String?) ?? '',
+      receiptPromoText: (map['receipt_promo_text'] as String?) ?? '',
       autoPrintReceipt: (map['auto_print_receipt'] as bool?) ?? true,
       enableSecondDisplay: (map['enable_second_display'] as bool?) ?? true,
       managerVoidPin: (map['manager_void_pin'] as String?) ?? '123456',
@@ -1047,6 +1072,14 @@ class CafeSettings {
       'serial_baud_rate': serialBaudRate,
       'selected_printer_name': selectedPrinterName,
       'print_logo': printLogo,
+      'receipt_show_slogan': receiptShowSlogan,
+      'receipt_show_branch': receiptShowBranch,
+      'receipt_show_phone': receiptShowPhone,
+      'receipt_show_customizations': receiptShowCustomizations,
+      'receipt_show_wifi': receiptShowWifi,
+      'receipt_wifi_name': receiptWifiName,
+      'receipt_wifi_password': receiptWifiPassword,
+      'receipt_promo_text': receiptPromoText,
       'auto_print_receipt': autoPrintReceipt,
       'enable_second_display': enableSecondDisplay,
       'manager_void_pin': managerVoidPin,
@@ -1106,6 +1139,14 @@ class CafeSettings {
     int? serialBaudRate,
     String? selectedPrinterName,
     bool? printLogo,
+    bool? receiptShowSlogan,
+    bool? receiptShowBranch,
+    bool? receiptShowPhone,
+    bool? receiptShowCustomizations,
+    bool? receiptShowWifi,
+    String? receiptWifiName,
+    String? receiptWifiPassword,
+    String? receiptPromoText,
     bool? autoPrintReceipt,
     bool? enableSecondDisplay,
     String? managerVoidPin,
@@ -1160,6 +1201,15 @@ class CafeSettings {
       serialBaudRate: serialBaudRate ?? this.serialBaudRate,
       selectedPrinterName: selectedPrinterName ?? this.selectedPrinterName,
       printLogo: printLogo ?? this.printLogo,
+      receiptShowSlogan: receiptShowSlogan ?? this.receiptShowSlogan,
+      receiptShowBranch: receiptShowBranch ?? this.receiptShowBranch,
+      receiptShowPhone: receiptShowPhone ?? this.receiptShowPhone,
+      receiptShowCustomizations:
+          receiptShowCustomizations ?? this.receiptShowCustomizations,
+      receiptShowWifi: receiptShowWifi ?? this.receiptShowWifi,
+      receiptWifiName: receiptWifiName ?? this.receiptWifiName,
+      receiptWifiPassword: receiptWifiPassword ?? this.receiptWifiPassword,
+      receiptPromoText: receiptPromoText ?? this.receiptPromoText,
       autoPrintReceipt: autoPrintReceipt ?? this.autoPrintReceipt,
       enableSecondDisplay: enableSecondDisplay ?? this.enableSecondDisplay,
       managerVoidPin: managerVoidPin ?? this.managerVoidPin,

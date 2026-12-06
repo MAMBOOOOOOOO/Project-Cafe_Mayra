@@ -20,6 +20,7 @@ import 'package:cafe_mayra_pos/theme/pos_theme.dart';
 import 'package:cafe_mayra_pos/widgets/debug_reset_dialog.dart';
 import 'package:cafe_mayra_pos/widgets/hover_data_row.dart';
 import 'package:cafe_mayra_pos/widgets/media_gallery_dialog.dart';
+import 'package:cafe_mayra_pos/widgets/operational_hours_field.dart';
 import 'package:cafe_mayra_pos/widgets/pos_showcase_carousel.dart';
 import 'package:cafe_mayra_pos/widgets/unsaved_settings_bar.dart';
 import 'package:flutter/gestures.dart';
@@ -4764,6 +4765,166 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(savedSettings!.customerShowBanner, isFalse);
+  });
+
+  testWidgets(
+      'Tambah Cabang Baru uses Time picker for Jam Operasional and formats range',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final parsed = OperationalHoursField.parseHours('09.30 - 21.45 WITA');
+    expect(parsed.open, const TimeOfDay(hour: 9, minute: 30));
+    expect(parsed.close, const TimeOfDay(hour: 21, minute: 45));
+    expect(parsed.zone, 'WITA');
+
+    CafeSettings? savedSettings;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildPosTheme(),
+        home: Scaffold(
+          body: CustomerAppConfigPage(
+            settings: const CafeSettings(),
+            menus: const [],
+            onSaveSettings: (s) async => savedSettings = s,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Tambah Cabang'));
+    await tester.tap(find.text('Tambah Cabang'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tambah Cabang Baru'), findsOneWidget);
+    expect(find.byType(OperationalHoursField), findsOneWidget);
+    expect(find.text('08.00'), findsOneWidget);
+    expect(find.text('22.00'), findsOneWidget);
+
+    // Open TimePickerDialog for opening hours and confirm.
+    await tester.tap(find.byTooltip('Pilih jam buka'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pilih Jam Buka Cabang'), findsOneWidget);
+    // Switch to keyboard input mode and enter 09:30.
+    await tester.tap(find.byIcon(Icons.keyboard_outlined));
+    await tester.pumpAndSettle();
+    final timeInputs = find.byType(TextFormField);
+    await tester.enterText(timeInputs.at(0), '09');
+    await tester.enterText(timeInputs.at(1), '30');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pilih'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('09.30'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Cabang'),
+      'Cafe Mayra - Bandung',
+    );
+    await tester.tap(find.text('Simpan Cabang'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Simpan pengaturan ini'));
+    await tester.tap(find.text('Simpan pengaturan ini'));
+    await tester.pumpAndSettle();
+
+    expect(savedSettings, isNotNull);
+    expect(savedSettings!.branches.last.nama, 'Cafe Mayra - Bandung');
+    expect(
+      savedSettings!.branches.last.jamOperasional,
+      '09.30 - 22.00 WIB',
+    );
+  });
+
+  testWidgets(
+      'CafeSettingsPage Custom Struk updates preview, saves options, and builds ESC/POS receipt',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    CafeSettings? saved;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildPosTheme(),
+        home: Scaffold(
+          body: CafeSettingsPage(
+            settings: const CafeSettings(),
+            onSaveSettings: (updated) async => saved = updated,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final listScrollable = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      find.text('Custom Struk'),
+      200,
+      scrollable: listScrollable,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('PRATINJAU STRUK'), findsOneWidget);
+
+    // Enable Wi-Fi info and disable item customization details.
+    await Scrollable.ensureVisible(
+      tester.element(find.text('Detail Varian & Add-On')),
+      alignment: 0.35,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Detail Varian & Add-On'));
+    await tester.pumpAndSettle();
+    await Scrollable.ensureVisible(
+      tester.element(find.text('Info Wi-Fi')),
+      alignment: 0.35,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Info Wi-Fi'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.widgetWithText(TextField, 'Nama Wi-Fi (SSID)'),
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Wi-Fi (SSID)'),
+      'CafeMayra_5G',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Password Wi-Fi'),
+      'kopi2026',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Promo / Catatan Struk'),
+      'Kumpulkan 5 struk dapat 1 gratis!',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Wi-Fi: CafeMayra_5G'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Simpan pengaturan ini'));
+    await tester.tap(find.text('Simpan pengaturan ini'));
+    await tester.pumpAndSettle();
+
+    expect(saved, isNotNull);
+    expect(saved!.receiptShowWifi, isTrue);
+    expect(saved!.receiptShowCustomizations, isFalse);
+    expect(saved!.receiptWifiName, 'CafeMayra_5G');
+    expect(saved!.receiptWifiPassword, 'kopi2026');
+    expect(saved!.receiptPromoText, 'Kumpulkan 5 struk dapat 1 gratis!');
+
+    final sampleOrder = _buildSampleTestOrder(
+      idx: 11,
+      createdAt: DateTime(2026, 12, 6, 14, 0),
+    );
+    final escPosText = String.fromCharCodes(
+      ThermalPrinterService.buildEscPosCustomerReceipt(sampleOrder, saved!),
+    );
+    expect(escPosText, contains('Wi-Fi: CafeMayra_5G | Pass: kopi2026'));
+    expect(escPosText, contains('Kumpulkan 5 struk dapat 1 gratis!'));
+    expect(escPosText, isNot(contains('Normal Sugar')));
   });
 }
 

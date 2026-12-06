@@ -2,6 +2,7 @@ import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/media_gallery_dialog.dart';
+import '../widgets/operational_hours_field.dart';
 import '../widgets/relation_blocked_dialog.dart';
 import '../widgets/unsaved_settings_bar.dart';
 
@@ -1518,9 +1519,10 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
       TextEditingController(text: widget.existing?.alamat ?? '');
   late final _phoneCtrl =
       TextEditingController(text: widget.existing?.telepon ?? '');
-  late final _hoursCtrl = TextEditingController(
-    text: widget.existing?.jamOperasional ?? '08.00 - 22.00 WIB',
-  );
+  late String _hours =
+      widget.existing?.jamOperasional.trim().isNotEmpty == true
+          ? widget.existing!.jamOperasional.trim()
+          : '08.00 - 22.00 WIB';
   late bool _isOpen = widget.existing?.isOpen ?? true;
   String? _error;
 
@@ -1529,7 +1531,6 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
     _nameCtrl.dispose();
     _addrCtrl.dispose();
     _phoneCtrl.dispose();
-    _hoursCtrl.dispose();
     super.dispose();
   }
 
@@ -1567,12 +1568,9 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
                 ),
               ),
               const SizedBox(height: 10),
-              TextField(
-                controller: _hoursCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Jam Operasional',
-                  hintText: 'Contoh: 08.00 - 22.00 WIB',
-                ),
+              OperationalHoursField(
+                value: _hours,
+                onChanged: (v) => setState(() => _hours = v),
               ),
               const SizedBox(height: 8),
               SwitchListTile(
@@ -1618,7 +1616,7 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
                 nama: cleanName,
                 alamat: _addrCtrl.text.trim(),
                 telepon: _phoneCtrl.text.trim(),
-                jamOperasional: _hoursCtrl.text.trim(),
+                jamOperasional: _hours.trim(),
                 isOpen: _isOpen,
               ),
             );
