@@ -265,6 +265,15 @@ class RelationGuards {
       );
     }
 
+    final linkedCustomerBanners = settings.customerBanners
+        .where((s) => s.imageUrl.trim() == cleanUrl)
+        .toList();
+    if (linkedCustomerBanners.isNotEmpty) {
+      reasons.add(
+        '• Masih dipakai di ${linkedCustomerBanners.length} banner Beranda Customer (${_formatPreview(linkedCustomerBanners.map((s) => s.title.trim().isNotEmpty ? s.title : 'Banner').toList())}).',
+      );
+    }
+
     if (reasons.isEmpty) return const RelationCheckResult();
     final label = imageName.trim().isNotEmpty ? '"$imageName"' : 'ini';
     return RelationCheckResult(

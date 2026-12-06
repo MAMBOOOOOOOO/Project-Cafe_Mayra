@@ -735,18 +735,18 @@ void main() {
     await tester.pumpAndSettle();
 
     // Toggle off shelf 1 ("Rekomendasi Manager")
-    final toggleShelf1 = find.byType(Switch).first;
+    final toggleShelf1 = find.byTooltip('Nonaktifkan rak').first;
     await tester.ensureVisible(toggleShelf1);
     await tester.tap(toggleShelf1);
     await tester.pumpAndSettle();
     expect(find.text('Nonaktif'), findsOneWidget);
 
     await tester.scrollUntilVisible(
-      find.text('1 Rak Aktif • 1 Cabang'),
+      find.textContaining('1 Rak Aktif • 1 Cabang'),
       -300,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('1 Rak Aktif • 1 Cabang'), findsOneWidget);
+    expect(find.textContaining('1 Rak Aktif • 1 Cabang'), findsOneWidget);
 
     final saveBtn = find.text('Simpan pengaturan ini');
     expect(saveBtn, findsOneWidget);
@@ -4683,6 +4683,87 @@ void main() {
     expect(saved!.namaBrand, 'StarSide');
     expect(saved!.kategori, InventoryCategory.kemasan);
     expect(saved!.hargaPerSatuan, 750);
+  });
+
+  testWidgets(
+      'CustomerAppConfigPage adds banner with gallery picker, toggles visibility, and saves customerBanners',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    CafeSettings? savedSettings;
+    const tinyPngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildPosTheme(),
+        home: Scaffold(
+          body: CustomerAppConfigPage(
+            settings: const CafeSettings(),
+            menus: const [],
+            initialMedia: [
+              MediaImageItem(
+                imageId: 'img_banner_1',
+                nama: 'Foto Banner Cafe',
+                url: tinyPngDataUri,
+                createdAt: DateTime(2026, 12, 6),
+              ),
+            ],
+            onSaveSettings: (s) async => savedSettings = s,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Banner Beranda Customer'), findsOneWidget);
+    expect(find.text('Tambah Banner'), findsOneWidget);
+
+    await tester.tap(find.text('Tambah Banner'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Judul Banner (Opsional jika pakai foto)'),
+      'Promo Spesial Akhir Pekan',
+    );
+    await tester.tap(find.text('Ubah Foto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Foto Banner Cafe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Simpan Banner'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Promo Spesial Akhir Pekan'), findsOneWidget);
+    expect(find.text('Banner: Promo Spesial Akhir Pekan'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Simpan pengaturan ini'));
+    await tester.tap(find.text('Simpan pengaturan ini'));
+    await tester.pumpAndSettle();
+
+    expect(savedSettings, isNotNull);
+    expect(savedSettings!.customerShowBanner, isTrue);
+    expect(savedSettings!.customerBanners.length, 1);
+    expect(
+      savedSettings!.customerBanners.first.title,
+      'Promo Spesial Akhir Pekan',
+    );
+    expect(savedSettings!.customerBanners.first.imageUrl, tinyPngDataUri);
+
+    // Let the save SnackBar dismiss so the second UnsavedSettingsBar tap isn't obscured.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    // Turning off customerShowBanner triggers save prompt and saves false.
+    await tester.ensureVisible(find.text('Tampilkan Banner di Beranda Customer'));
+    await tester.tap(find.text('Tampilkan Banner di Beranda Customer'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Simpan pengaturan ini'));
+    await tester.tap(find.text('Simpan pengaturan ini'));
+    await tester.pumpAndSettle();
+
+    expect(savedSettings!.customerShowBanner, isFalse);
   });
 }
 

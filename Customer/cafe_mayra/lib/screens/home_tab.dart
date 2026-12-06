@@ -156,26 +156,27 @@ class _HomeTabState extends State<HomeTab> {
                         ),
                       ),
                     ),
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          wide ? 16 : 0,
-                          6,
-                          wide ? 16 : 0,
-                          0,
-                        ),
-                        child: PromoCarousel(
-                          settings: widget.settings,
-                          height: wide ? 210 : 176,
-                          borderRadius: wide ? 16 : 0,
-                          onTapSlide: () {
-                            widget.onSelectCategory(
-                              hasDiscount ? 'Diskon' : 'Semua',
-                            );
-                          },
+                    if (widget.settings.customerShowBanner)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            wide ? 16 : 0,
+                            6,
+                            wide ? 16 : 0,
+                            0,
+                          ),
+                          child: PromoCarousel(
+                            settings: widget.settings,
+                            height: wide ? 210 : 176,
+                            borderRadius: wide ? 16 : 0,
+                            onTapSlide: () {
+                              widget.onSelectCategory(
+                                hasDiscount ? 'Diskon' : 'Semua',
+                              );
+                            },
+                          ),
                         ),
                       ),
-                    ),
                     if (latestOrder != null)
                       SliverToBoxAdapter(
                         child: Padding(

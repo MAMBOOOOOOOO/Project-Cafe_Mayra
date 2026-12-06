@@ -2308,5 +2308,59 @@ void main() {
         isTrue,
       );
     });
+
+    test('CafeSettings customerShowBanner and customerBanners round-trip and block media deletion', () {
+      const settings = CafeSettings(
+        customerShowBanner: false,
+        displayCustomSlides: [
+          DisplayCustomSlide(
+            id: 'legacy_1',
+            badge: 'LAMA',
+            title: 'Banner Layar Kasir',
+            imageUrl: 'https://example.com/legacy.jpg',
+          ),
+        ],
+        customerBanners: [
+          DisplayCustomSlide(
+            id: 'cust_1',
+            badge: 'PROMO',
+            title: 'Bundling Kopi Hemat',
+            subtitle: 'Diskon 20% pagi hari',
+            imageUrl: 'https://example.com/banner1.jpg',
+            isActive: true,
+          ),
+          DisplayCustomSlide(
+            id: 'cust_2',
+            badge: 'OFF',
+            title: 'Banner Nonaktif',
+            imageUrl: 'https://example.com/banner2.jpg',
+            isActive: false,
+          ),
+        ],
+      );
+
+      final roundTrip = CafeSettings.fromMap(settings.toMap());
+      expect(roundTrip.customerShowBanner, isFalse);
+      expect(roundTrip.customerBanners.length, 2);
+      expect(roundTrip.customerBanners.first.title, 'Bundling Kopi Hemat');
+
+      final activeOnly = roundTrip.resolveCustomerBanners();
+      expect(activeOnly.length, 1);
+      expect(activeOnly.first.id, 'cust_1');
+
+      // Fallback to displayCustomSlides when customerBanners is empty.
+      final legacyFallback = roundTrip.copyWith(customerBanners: const []);
+      expect(legacyFallback.resolveCustomerBanners().length, 1);
+      expect(legacyFallback.resolveCustomerBanners().first.id, 'legacy_1');
+
+      // RelationGuards blocks deleting images used by customerBanners.
+      expect(
+        RelationGuards.checkMediaDelete(
+          imageUrl: 'https://example.com/banner1.jpg',
+          settings: roundTrip,
+        ).hasRelations,
+        isTrue,
+      );
+    });
   });
 }

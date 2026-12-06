@@ -929,6 +929,7 @@ class _PosShellState extends State<PosShell> {
           menus: _menus,
           inventory: _inventory,
           orders: _orders,
+          activeBranchId: _activeBranchId,
           settingsRepo: _settingsRepo,
         );
       case _NavId.secondDisplayConfig:

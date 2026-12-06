@@ -490,6 +490,8 @@ class CafeSettings {
     this.displayShowQrisConfirmButton = true,
     this.displayPromoteApp = true,
     this.displayCustomSlides = const [],
+    this.customerShowBanner = true,
+    this.customerBanners = const [],
     this.catalogCategories = CatalogCategoryConfig.defaults,
     this.branches = const [],
     this.customerSpecialTitle = 'Spesial Hari Ini',
@@ -547,6 +549,8 @@ class CafeSettings {
   final bool displayShowQrisConfirmButton;
   final bool displayPromoteApp;
   final List<DisplayCustomSlide> displayCustomSlides;
+  final bool customerShowBanner;
+  final List<DisplayCustomSlide> customerBanners;
   final List<CatalogCategoryConfig> catalogCategories;
   final List<CafeBranch> branches;
   final String customerSpecialTitle;
@@ -734,6 +738,21 @@ class CafeSettings {
     return combined.take(8).toList();
   }
 
+  /// Mengembalikan daftar banner aktif untuk Beranda Aplikasi Customer.
+  /// Menggunakan [customerBanners] jika diatur, atau fallback ke [displayCustomSlides].
+  List<DisplayCustomSlide> resolveCustomerBanners({bool activeOnly = true}) {
+    final source =
+        customerBanners.isNotEmpty ? customerBanners : displayCustomSlides;
+    if (!activeOnly) return source;
+    return source
+        .where(
+          (s) =>
+              s.isActive &&
+              (s.title.trim().isNotEmpty || s.imageUrl.trim().isNotEmpty),
+        )
+        .toList();
+  }
+
   /// Mengembalikan daftar cabang aktif perusahaan. Secara default berawal dari 1 cabang utama.
   List<CafeBranch> resolveBranches() {
     if (branches.isNotEmpty) return branches;
@@ -831,6 +850,8 @@ class CafeSettings {
 
   factory CafeSettings.fromMap(Map<String, dynamic> map) {
     final rawSlides = map['display_custom_slides'] as List<dynamic>? ?? const [];
+    final rawCustomerBanners =
+        map['customer_banners'] as List<dynamic>? ?? const [];
     final rawCategories = map['catalog_categories'] as List<dynamic>?;
     final parsedCategories = rawCategories
             ?.whereType<Map<String, dynamic>>()
@@ -936,6 +957,11 @@ class CafeSettings {
           .whereType<Map<String, dynamic>>()
           .map(DisplayCustomSlide.fromMap)
           .toList(),
+      customerShowBanner: (map['customer_show_banner'] as bool?) ?? true,
+      customerBanners: rawCustomerBanners
+          .whereType<Map<String, dynamic>>()
+          .map(DisplayCustomSlide.fromMap)
+          .toList(),
       catalogCategories: parsedCategories.isEmpty
           ? CatalogCategoryConfig.defaults
           : parsedCategories,
@@ -1036,6 +1062,8 @@ class CafeSettings {
       'display_promote_app': displayPromoteApp,
       'display_custom_slides':
           displayCustomSlides.map((s) => s.toMap()).toList(),
+      'customer_show_banner': customerShowBanner,
+      'customer_banners': customerBanners.map((s) => s.toMap()).toList(),
       'catalog_categories':
           catalogCategories.map((c) => c.toMap()).toList(),
       'branches': branches.map((b) => b.toMap()).toList(),
@@ -1092,6 +1120,8 @@ class CafeSettings {
     bool? displayShowQrisConfirmButton,
     bool? displayPromoteApp,
     List<DisplayCustomSlide>? displayCustomSlides,
+    bool? customerShowBanner,
+    List<DisplayCustomSlide>? customerBanners,
     List<CatalogCategoryConfig>? catalogCategories,
     List<CafeBranch>? branches,
     String? customerSpecialTitle,
@@ -1148,6 +1178,8 @@ class CafeSettings {
           displayShowQrisConfirmButton ?? this.displayShowQrisConfirmButton,
       displayPromoteApp: displayPromoteApp ?? this.displayPromoteApp,
       displayCustomSlides: displayCustomSlides ?? this.displayCustomSlides,
+      customerShowBanner: customerShowBanner ?? this.customerShowBanner,
+      customerBanners: customerBanners ?? this.customerBanners,
       catalogCategories: catalogCategories ?? this.catalogCategories,
       branches: branches ?? this.branches,
       customerSpecialTitle: customerSpecialTitle ?? this.customerSpecialTitle,

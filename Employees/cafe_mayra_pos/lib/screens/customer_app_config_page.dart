@@ -1,10 +1,11 @@
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import '../theme/pos_theme.dart';
+import '../widgets/media_gallery_dialog.dart';
 import '../widgets/relation_blocked_dialog.dart';
 import '../widgets/unsaved_settings_bar.dart';
 
-/// Halaman pengaturan tampilan Beranda Aplikasi Customer (judul & daftar menu
+/// Halaman pengaturan tampilan Beranda Aplikasi Customer (banner promo, judul & daftar menu
 /// rak spesial/baru) serta daftar cabang perusahaan bagi Manager & Admin.
 class CustomerAppConfigPage extends StatefulWidget {
   const CustomerAppConfigPage({
@@ -13,7 +14,11 @@ class CustomerAppConfigPage extends StatefulWidget {
     required this.menus,
     this.inventory = const [],
     this.orders = const [],
+    this.activeBranchId = '',
     this.settingsRepo,
+    this.mediaRepo,
+    this.initialMedia,
+    this.onPickImage,
     this.onSaveSettings,
   });
 
@@ -21,7 +26,11 @@ class CustomerAppConfigPage extends StatefulWidget {
   final List<MenuItemModel> menus;
   final List<InventoryItem> inventory;
   final List<OrderModel> orders;
+  final String activeBranchId;
   final SettingsRepository? settingsRepo;
+  final MediaRepository? mediaRepo;
+  final List<MediaImageItem>? initialMedia;
+  final Future<String?> Function()? onPickImage;
   final Future<void> Function(CafeSettings updated)? onSaveSettings;
 
   @override
@@ -60,6 +69,8 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
 
   late CafeSettings _baseline;
   late List<CafeBranch> _branches;
+  late bool _customerShowBanner;
+  late List<DisplayCustomSlide> _customerBanners;
   late bool _customizedShelves;
   int _nextShelfSeq = 1;
   bool _saving = false;
@@ -90,6 +101,8 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
   void _syncFromWidget(CafeSettings s) {
     _disposeShelfControllers();
     _baseline = s;
+    _customerShowBanner = s.customerShowBanner;
+    _customerBanners = List<DisplayCustomSlide>.from(s.customerBanners);
     _customizedShelves = s.customerHomeShelvesCustomized;
     for (final shelf in s.resolveCustomerHomeShelves()) {
       final id = shelf.shelfId.isNotEmpty
@@ -135,8 +148,28 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
           shelves.length > 1 ? shelves[1].title : _baseline.customerNewTitle,
       customerNewMenuIds:
           shelves.length > 1 ? shelves[1].menuIds : const <String>[],
+      customerShowBanner: _customerShowBanner,
+      customerBanners: List<DisplayCustomSlide>.from(_customerBanners),
       branches: List<CafeBranch>.from(_branches),
     );
+  }
+
+  bool _bannersDiffer(
+    List<DisplayCustomSlide> a,
+    List<DisplayCustomSlide> b,
+  ) {
+    if (a.length != b.length) return true;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id ||
+          a[i].badge != b[i].badge ||
+          a[i].title != b[i].title ||
+          a[i].subtitle != b[i].subtitle ||
+          a[i].imageUrl != b[i].imageUrl ||
+          a[i].isActive != b[i].isActive) {
+        return true;
+      }
+    }
+    return false;
   }
 
   bool _stringListDiffer(List<String> a, List<String> b) {
@@ -179,13 +212,46 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
   bool get _hasChanges {
     final d = _draftSettings;
     final b = _baseline;
-    return d.customerHomeShelvesCustomized !=
+    return d.customerShowBanner != b.customerShowBanner ||
+        _bannersDiffer(d.customerBanners, b.customerBanners) ||
+        d.customerHomeShelvesCustomized !=
             b.customerHomeShelvesCustomized ||
         _shelvesDiffer(
           d.resolveCustomerHomeShelves(),
           b.resolveCustomerHomeShelves(),
         ) ||
         _branchesDiffer(d.branches, b.resolveBranches());
+  }
+
+  Future<void> _openBannerEditor([int? editIndex]) async {
+    final existing = editIndex != null ? _customerBanners[editIndex] : null;
+    final saved = await showDialog<DisplayCustomSlide>(
+      context: context,
+      builder: (_) => _CustomerBannerEditorDialog(
+        existing: existing,
+        settings: _draftSettings,
+        menus: widget.menus,
+        mediaRepo: widget.mediaRepo,
+        initialMedia: widget.initialMedia,
+        activeBranchId: widget.activeBranchId,
+        onPickImage: widget.onPickImage,
+      ),
+    );
+    if (!mounted || saved == null) return;
+    setState(() {
+      if (editIndex != null) {
+        _customerBanners[editIndex] = saved;
+      } else {
+        _customerBanners.add(saved);
+      }
+    });
+  }
+
+  void _moveBanner(int from, int to) {
+    setState(() {
+      final item = _customerBanners.removeAt(from);
+      _customerBanners.insert(to, item);
+    });
   }
 
   void _addShelf() {
@@ -308,9 +374,11 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
 
     return Stack(
       children: [
-        ListView(
+        SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(20, 20, 20, _hasChanges ? 108 : 24),
-          children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             const Text(
               'PENGATURAN APLIKASI CUSTOMER',
               style: TextStyle(
@@ -322,11 +390,13 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
             ),
             const SizedBox(height: 4),
             const Text(
-              'Tambah, hapus, atau atur urutan & menu rak Beranda di aplikasi mobile Customer serta daftar cabang perusahaan.',
+              'Atur banner promo, urutan & menu rak Beranda aplikasi Customer serta daftar cabang perusahaan.',
               style: TextStyle(fontSize: 12.5, color: PosColors.mutedText),
             ),
             const SizedBox(height: 16),
-            _buildPreviewCard(previewRows),
+            _buildPreviewCard(previewRows, draft),
+            const SizedBox(height: 16),
+            _buildBannerConfigCard(),
             const SizedBox(height: 16),
             Row(
               children: [
@@ -617,6 +687,7 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
             ),
           ],
         ),
+        ),
         UnsavedSettingsBar(
           visible: _hasChanges,
           saving: _saving,
@@ -627,9 +698,257 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
     );
   }
 
+  Widget _buildBannerConfigCard() {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.view_carousel_outlined,
+                  color: PosColors.caramel,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Banner Beranda Customer',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: PosColors.espresso,
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Kelola slide gambar & teks promo yang tampil di bagian atas Beranda Customer.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: PosColors.mutedText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                FilledButton.icon(
+                  onPressed: () => _openBannerEditor(),
+                  icon: const Icon(
+                    Icons.add_photo_alternate_rounded,
+                    size: 18,
+                  ),
+                  label: const Text('Tambah Banner'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Material(
+              color: PosColors.softCream,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: PosColors.border),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 2,
+                ),
+                title: const Text(
+                  'Tampilkan Banner di Beranda Customer',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: PosColors.espresso,
+                  ),
+                ),
+                subtitle: Text(
+                  _customerShowBanner
+                      ? (_customerBanners.isEmpty
+                          ? 'Aktif • Menggunakan banner default kafe bila belum ada banner kustom.'
+                          : '${_customerBanners.where((b) => b.isActive).length} dari ${_customerBanners.length} banner aktif.')
+                      : 'Disembunyikan • Banner promo tidak muncul di Beranda Customer.',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: PosColors.mutedText,
+                  ),
+                ),
+                activeTrackColor: PosColors.caramel,
+                value: _customerShowBanner,
+                onChanged: (v) => setState(() => _customerShowBanner = v),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (_customerBanners.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: PosColors.canvas,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: PosColors.border),
+                ),
+                child: const Text(
+                  'Belum ada banner kustom Customer. Klik "Tambah Banner" untuk memilih gambar dari Galeri Database atau mengatur promo khusus.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: PosColors.mutedText,
+                  ),
+                ),
+              )
+            else
+              ...List.generate(_customerBanners.length, (i) {
+                final banner = _customerBanners[i];
+                final titleText = banner.title.trim().isNotEmpty
+                    ? banner.title.trim()
+                    : '(Banner Foto)';
+                final badgeText = banner.badge.trim();
+                return Container(
+                  margin: EdgeInsets.only(
+                    bottom: i < _customerBanners.length - 1 ? 8 : 0,
+                  ),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: PosColors.canvas,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: PosColors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          width: 72,
+                          height: 48,
+                          color: PosColors.softCream,
+                          child: banner.imageUrl.trim().isNotEmpty
+                              ? CafeImageView(
+                                  source: banner.imageUrl.trim(),
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 200,
+                                  fallback: const Icon(
+                                    Icons.image_outlined,
+                                    color: PosColors.caramel,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.image_outlined,
+                                  color: PosColors.caramel,
+                                ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (badgeText.isNotEmpty)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: PosColors.caramel
+                                          .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      badgeText,
+                                      style: const TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: PosColors.caramel,
+                                      ),
+                                    ),
+                                  ),
+                                Text(
+                                  titleText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13.5,
+                                    color: PosColors.espresso,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (banner.subtitle.trim().isNotEmpty)
+                              Text(
+                                banner.subtitle.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: PosColors.mutedText,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: banner.isActive,
+                        activeTrackColor: PosColors.caramel,
+                        onChanged: (v) => setState(() {
+                          _customerBanners[i] = banner.copyWith(isActive: v);
+                        }),
+                      ),
+                      IconButton(
+                        tooltip: 'Geser banner ke atas',
+                        onPressed: i > 0 ? () => _moveBanner(i, i - 1) : null,
+                        icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                      ),
+                      IconButton(
+                        tooltip: 'Geser banner ke bawah',
+                        onPressed: i < _customerBanners.length - 1
+                            ? () => _moveBanner(i, i + 1)
+                            : null,
+                        icon:
+                            const Icon(Icons.arrow_downward_rounded, size: 18),
+                      ),
+                      IconButton(
+                        tooltip: 'Edit banner',
+                        onPressed: () => _openBannerEditor(i),
+                        icon: const Icon(Icons.edit_outlined, size: 19),
+                      ),
+                      IconButton(
+                        tooltip: 'Hapus banner',
+                        onPressed: () =>
+                            setState(() => _customerBanners.removeAt(i)),
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          color: PosColors.danger,
+                          size: 19,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildPreviewCard(
     List<({CustomerHomeShelf shelf, List<MenuItemModel> items})> previewRows,
+    CafeSettings draft,
   ) {
+    final activeBanners = draft.resolveCustomerBanners();
     return Card(
       margin: EdgeInsets.zero,
       color: PosColors.softCream,
@@ -657,7 +976,7 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
                   ),
                 ),
                 Text(
-                  '${previewRows.length} Rak Aktif • ${_branches.length} Cabang',
+                  '${_customerShowBanner ? activeBanners.length : 0} Banner • ${previewRows.length} Rak Aktif • ${_branches.length} Cabang',
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -667,6 +986,51 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
               ],
             ),
             const SizedBox(height: 10),
+            if (!_customerShowBanner)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: PosColors.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: PosColors.border),
+                ),
+                child: const Text(
+                  'Banner promo dinonaktifkan',
+                  style: TextStyle(fontSize: 11.5, color: PosColors.mutedText),
+                ),
+              )
+            else if (activeBanners.isNotEmpty)
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: activeBanners.map((b) {
+                  final lbl = b.title.trim().isNotEmpty
+                      ? b.title.trim()
+                      : 'Banner Foto';
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: PosColors.surface,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: PosColors.border),
+                    ),
+                    child: Text(
+                      'Banner: $lbl',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: PosColors.espresso,
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            if (previewRows.isNotEmpty || _customerShowBanner)
+              const SizedBox(height: 8),
             if (previewRows.isEmpty)
               const Text(
                 'Tidak ada rak Beranda tampil di aplikasi Customer.',
@@ -1260,6 +1624,256 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
             );
           },
           child: const Text('Simpan Cabang'),
+        ),
+      ],
+    );
+  }
+}
+
+class _CustomerBannerEditorDialog extends StatefulWidget {
+  const _CustomerBannerEditorDialog({
+    this.existing,
+    required this.settings,
+    required this.menus,
+    this.mediaRepo,
+    this.initialMedia,
+    this.activeBranchId = '',
+    this.onPickImage,
+  });
+
+  final DisplayCustomSlide? existing;
+  final CafeSettings settings;
+  final List<MenuItemModel> menus;
+  final MediaRepository? mediaRepo;
+  final List<MediaImageItem>? initialMedia;
+  final String activeBranchId;
+  final Future<String?> Function()? onPickImage;
+
+  @override
+  State<_CustomerBannerEditorDialog> createState() =>
+      _CustomerBannerEditorDialogState();
+}
+
+class _CustomerBannerEditorDialogState
+    extends State<_CustomerBannerEditorDialog> {
+  late final TextEditingController _badgeCtrl;
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _subtitleCtrl;
+  late final TextEditingController _imageCtrl;
+  late bool _active;
+  String? _errorMsg;
+
+  @override
+  void initState() {
+    super.initState();
+    _badgeCtrl = TextEditingController(text: widget.existing?.badge ?? 'PROMO');
+    _titleCtrl = TextEditingController(text: widget.existing?.title ?? '');
+    _subtitleCtrl = TextEditingController(
+      text: widget.existing?.subtitle ?? '',
+    );
+    _imageCtrl = TextEditingController(text: widget.existing?.imageUrl ?? '');
+    _active = widget.existing?.isActive ?? true;
+  }
+
+  @override
+  void dispose() {
+    _badgeCtrl.dispose();
+    _titleCtrl.dispose();
+    _subtitleCtrl.dispose();
+    _imageCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final previewSrc = widget.settings.resolveMediaImageUrl(_imageCtrl.text);
+    return AlertDialog(
+      title: Text(
+        widget.existing == null ? 'Tambah Banner Customer' : 'Edit Banner Customer',
+      ),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _badgeCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Label Badge (Opsional)',
+                  hintText: 'Mis. PROMO, BARU, SIGNATURE',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _titleCtrl,
+                onChanged: (_) {
+                  if (_errorMsg != null) setState(() => _errorMsg = null);
+                },
+                decoration: const InputDecoration(
+                  labelText: 'Judul Banner (Opsional jika pakai foto)',
+                  hintText: 'Mis. Promo Kopi Susu Gula Aren Hemat 20%',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _subtitleCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Subjudul Banner (Opsional)',
+                  hintText: 'Mis. Berlaku untuk pemesanan Dine-In & Takeaway',
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: PosColors.canvas,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: PosColors.border),
+                ),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        width: 96,
+                        height: 64,
+                        color: PosColors.softCream,
+                        child: previewSrc.isNotEmpty
+                            ? CafeImageView(
+                                source: previewSrc,
+                                fit: BoxFit.cover,
+                                cacheWidth: 260,
+                                fallback: const Icon(
+                                  Icons.broken_image_outlined,
+                                  color: PosColors.mutedText,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.view_carousel_outlined,
+                                size: 30,
+                                color: PosColors.caramel,
+                              ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Foto Banner',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Pilih atau upload foto dari Galeri Database untuk tampilan Beranda Customer.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: PosColors.mutedText,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              FilledButton.tonal(
+                                onPressed: () async {
+                                  final picked = await showMediaGalleryDialog(
+                                    context,
+                                    settings: widget.settings,
+                                    menus: widget.menus,
+                                    mediaRepo: widget.mediaRepo,
+                                    initialMedia: widget.initialMedia,
+                                    activeBranchId: widget.activeBranchId,
+                                    pickerMode: true,
+                                    onPickImage: widget.onPickImage,
+                                  );
+                                  if (picked != null && mounted) {
+                                    setState(() {
+                                      _imageCtrl.text = picked;
+                                      _errorMsg = null;
+                                    });
+                                  }
+                                },
+                                child: const Text('Ubah Foto'),
+                              ),
+                              if (_imageCtrl.text.trim().isNotEmpty)
+                                OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: PosColors.danger,
+                                  ),
+                                  onPressed: () =>
+                                      setState(() => _imageCtrl.clear()),
+                                  child: const Text('Hapus'),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeTrackColor: PosColors.caramel,
+                title: const Text('Aktifkan Banner Ini'),
+                value: _active,
+                onChanged: (v) => setState(() => _active = v),
+              ),
+              if (_errorMsg != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _errorMsg!,
+                  style: const TextStyle(
+                    color: PosColors.danger,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final title = _titleCtrl.text.trim();
+            final imageUrl =
+                widget.settings.resolveMediaImageUrl(_imageCtrl.text);
+            if (title.isEmpty && imageUrl.isEmpty) {
+              setState(
+                () => _errorMsg =
+                    'Isi Judul Banner atau pilih Foto Banner terlebih dahulu.',
+              );
+              return;
+            }
+            Navigator.pop(
+              context,
+              DisplayCustomSlide(
+                id: widget.existing?.id ??
+                    'cust_banner_${DateTime.now().microsecondsSinceEpoch}',
+                badge: _badgeCtrl.text.trim(),
+                title: title,
+                subtitle: _subtitleCtrl.text.trim(),
+                imageUrl: imageUrl,
+                isActive: _active,
+              ),
+            );
+          },
+          child: const Text('Simpan Banner'),
         ),
       ],
     );

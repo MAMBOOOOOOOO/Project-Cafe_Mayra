@@ -1819,6 +1819,88 @@ void main() {
     expect(find.text('Oat Milk (Habis)'), findsOneWidget);
     expect(find.textContaining('Tambah •'), findsOneWidget);
   });
+
+  testWidgets('HomeTab renders custom customerBanners and hides PromoCarousel when customerShowBanner is false', (tester) async {
+    const tinyPngDataUri =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    final cart = CartController();
+    addTearDown(cart.dispose);
+
+    const menus = [
+      MenuItemModel(
+        menuId: 'm1',
+        nama: 'Es Kopi Mayra',
+        kategori: 'Kopi',
+        harga: 20000,
+        deskripsi: '',
+        gambarUrl: tinyPngDataUri,
+        isAvailable: true,
+      ),
+    ];
+
+    const customSettings = CafeSettings(
+      customerShowBanner: true,
+      customerBanners: [
+        DisplayCustomSlide(
+          id: 'cb1',
+          badge: 'HEMAT 20%',
+          title: 'Promo Bundling Kopi Pagi',
+          subtitle: 'Khusus aplikasi Customer',
+          imageUrl: tinyPngDataUri,
+          isActive: true,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: HomeTab(
+            user: null,
+            cart: cart,
+            menus: menus,
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: customSettings,
+            onSelectCategory: (_) {},
+            onOpenMenuTab: () {},
+            onOpenOrders: () {},
+            onOpenLogin: () {},
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PromoCarousel), findsOneWidget);
+    expect(find.text('Promo Bundling Kopi Pagi'), findsOneWidget);
+    expect(find.text('HEMAT 20%'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: HomeTab(
+            user: null,
+            cart: cart,
+            menus: menus,
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: customSettings.copyWith(customerShowBanner: false),
+            onSelectCategory: (_) {},
+            onOpenMenuTab: () {},
+            onOpenOrders: () {},
+            onOpenLogin: () {},
+            onOrderPlaced: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PromoCarousel), findsNothing);
+    expect(find.text('Promo Bundling Kopi Pagi'), findsNothing);
+  });
 }
 
 class _FakeCustomerInventoryRepository implements InventoryRepository {

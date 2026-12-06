@@ -48,11 +48,11 @@ class _PromoCarouselState extends State<PromoCarousel> {
 
   List<ShowcaseSlideItem> get _slides {
     if (widget.slides.isNotEmpty) return widget.slides;
-    final configured = widget.settings.displayCustomSlides
-        .where((s) => s.isActive && s.title.trim().isNotEmpty)
+    final configured = widget.settings
+        .resolveCustomerBanners()
         .map(
           (s) => ShowcaseSlideItem(
-            badge: s.badge.trim().isNotEmpty ? s.badge.trim() : 'HIGHLIGHT',
+            badge: s.badge.trim(),
             title: s.title.trim(),
             subtitle: s.subtitle.trim(),
             imageUrl: s.imageUrl.trim(),
@@ -85,15 +85,10 @@ class _PromoCarouselState extends State<PromoCarousel> {
   @override
   void didUpdateWidget(covariant PromoCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final oldConfigured = oldWidget.settings.resolveCustomerBanners();
     final oldCount = oldWidget.slides.isNotEmpty
         ? oldWidget.slides.length
-        : (oldWidget.settings.displayCustomSlides
-                .where((s) => s.isActive && s.title.trim().isNotEmpty)
-                .isNotEmpty
-            ? oldWidget.settings.displayCustomSlides
-                .where((s) => s.isActive && s.title.trim().isNotEmpty)
-                .length
-            : 1);
+        : (oldConfigured.isNotEmpty ? oldConfigured.length : 1);
     final newCount = _slides.length;
     if (oldCount != newCount) {
       _index = 0;
@@ -219,6 +214,9 @@ class _ShowcaseSlideCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasTextOverlay = slide.badge.trim().isNotEmpty ||
+        slide.title.trim().isNotEmpty ||
+        slide.subtitle.trim().isNotEmpty;
     return GestureDetector(
       onTap: onTap,
       child: Stack(
@@ -237,71 +235,75 @@ class _ShowcaseSlideCard extends StatelessWidget {
               ),
             ),
           ),
-          Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withValues(alpha: 0.12),
-                  Colors.black.withValues(alpha: 0.72),
+          if (hasTextOverlay) ...[
+            Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.12),
+                    Colors.black.withValues(alpha: 0.72),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (slide.badge.trim().isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: CustomerColors.caramel,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        slide.badge,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  if (slide.title.trim().isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      slide.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        height: 1.15,
+                      ),
+                    ),
+                  ],
+                  if (slide.subtitle.trim().isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      slide.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFFF3E5D8),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (slide.badge.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: CustomerColors.caramel,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      slide.badge,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 6),
-                Text(
-                  slide.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    height: 1.15,
-                  ),
-                ),
-                if (slide.subtitle.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    slide.subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFFF3E5D8),
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+          ],
         ],
       ),
     );
