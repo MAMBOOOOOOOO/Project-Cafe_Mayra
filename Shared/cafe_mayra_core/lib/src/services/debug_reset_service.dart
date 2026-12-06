@@ -656,7 +656,6 @@ class DebugResetService {
           role: UserRole.customer,
           whatsapp: phone,
           customerSegment: seg,
-          photoUrl: AppUser.pickRandomPhotoUrl('$name-$numSuffix'),
           isActive: true,
           isGuest: false,
           createdAt: createdAt,

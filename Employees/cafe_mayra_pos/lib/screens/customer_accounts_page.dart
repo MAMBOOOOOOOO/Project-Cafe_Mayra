@@ -267,8 +267,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
           segment: accountLabel,
           isAppUser: user != null && !user.isGuest,
           uid: user?.uid,
-          photoUrl:
-              user?.effectivePhotoUrl ?? AppUser.pickRandomPhotoUrl(name),
+          photoUrl: user?.effectivePhotoUrl ?? '',
           orderCount: orders.length,
           itemCount: itemCount,
           totalSpend: spend,

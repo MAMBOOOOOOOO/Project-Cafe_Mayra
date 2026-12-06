@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import '../models/app_user.dart';
 
-/// Circular account avatar showing a random portrait photo with automatic
-/// fallback to user initials when offline or during headless tests.
+/// Circular account avatar showing a user's stored custom photo with automatic
+/// fallback to user initials.
 class UserProfileAvatar extends StatelessWidget {
   const UserProfileAvatar({
     super.key,
@@ -39,9 +39,9 @@ class UserProfileAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = radius * 2;
-    final effectiveUrl = photoUrl.trim().isNotEmpty
-        ? photoUrl.trim()
-        : AppUser.pickRandomPhotoUrl(name);
+    final rawUrl = photoUrl.trim();
+    final effectiveUrl =
+        AppUser.isLegacyRandomUserUrl(rawUrl) ? '' : rawUrl;
     final initials = _resolveInitials();
 
     final fallback = CircleAvatar(
@@ -57,22 +57,24 @@ class UserProfileAvatar extends StatelessWidget {
       ),
     );
 
-    Widget avatar = SizedBox(
-      width: size,
-      height: size,
-      child: ClipOval(
-        child: Image.network(
-          effectiveUrl,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          cacheWidth: (size * 2).round().clamp(64, 240),
-          filterQuality: FilterQuality.low,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => fallback,
-        ),
-      ),
-    );
+    Widget avatar = effectiveUrl.isEmpty
+        ? fallback
+        : SizedBox(
+            width: size,
+            height: size,
+            child: ClipOval(
+              child: Image.network(
+                effectiveUrl,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                cacheWidth: (size * 2).round().clamp(64, 240),
+                filterQuality: FilterQuality.low,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => fallback,
+              ),
+            ),
+          );
 
     if (borderColor != null) {
       avatar = Container(

@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'enums.dart';
 
@@ -23,19 +22,8 @@ class AppUser {
     this.isGuest = false,
   });
 
-  static final math.Random _rng = math.Random();
-
-  /// Generates a random portrait photo URL. When [seed] is provided and
-  /// non-empty, picks deterministically from 180 portrait variants so accounts
-  /// without a stored photo_url keep a consistent avatar across renders.
-  static String pickRandomPhotoUrl([String? seed]) {
-    final slot = (seed != null && seed.trim().isNotEmpty)
-        ? seed.trim().hashCode.abs() % 180
-        : _rng.nextInt(180);
-    final gender = slot.isEven ? 'women' : 'men';
-    final num = (slot ~/ 2) + 1; // 1..90
-    return 'https://randomuser.me/api/portraits/med/$gender/$num.jpg';
-  }
+  static bool isLegacyRandomUserUrl(String raw) =>
+      raw.trim().toLowerCase().contains('randomuser.me');
 
   final String uid;
   final String nama;
@@ -49,11 +37,9 @@ class AppUser {
   final bool isGuest;
 
   String get effectivePhotoUrl {
-    if (photoUrl.trim().isNotEmpty) return photoUrl.trim();
-    final seed = uid.isNotEmpty
-        ? uid
-        : (email.isNotEmpty ? email : nama);
-    return pickRandomPhotoUrl(seed);
+    final clean = photoUrl.trim();
+    if (clean.isEmpty || isLegacyRandomUserUrl(clean)) return '';
+    return clean;
   }
 
   factory AppUser.fromMap(Map<String, dynamic> map, {String? id}) {
@@ -68,13 +54,7 @@ class AppUser {
       role: UserRole.fromValue(map['role'] as String?),
       whatsapp: (map['whatsapp'] as String?) ?? '',
       customerSegment: (map['customer_segment'] as String?) ?? 'Individu',
-      photoUrl: rawPhoto.isNotEmpty
-          ? rawPhoto
-          : pickRandomPhotoUrl(
-              resolvedUid.isNotEmpty
-                  ? resolvedUid
-                  : (resolvedEmail.isNotEmpty ? resolvedEmail : resolvedName),
-            ),
+      photoUrl: isLegacyRandomUserUrl(rawPhoto) ? '' : rawPhoto,
       isActive: (map['is_active'] as bool?) ?? true,
       isGuest: (map['is_guest'] as bool?) ?? false,
       createdAt: parseFirestoreDate(map['created_at']),

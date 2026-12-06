@@ -409,7 +409,7 @@ void main() {
             u.role == UserRole.customer &&
             !u.isGuest &&
             u.whatsapp.startsWith('08') &&
-            u.photoUrl.isNotEmpty),
+            u.photoUrl.isEmpty),
         isTrue,
       );
       expect(customers.map((u) => u.email).toSet().length, 100);
@@ -1113,25 +1113,38 @@ void main() {
     });
   });
 
-  group('AppUser random photo profile', () {
-    test('provides random/deterministic photoUrl and round-trips photo_url', () {
-      final urlA = AppUser.pickRandomPhotoUrl('uid_alpha');
-      final urlB = AppUser.pickRandomPhotoUrl('uid_beta');
-      expect(urlA, startsWith('https://randomuser.me/api/portraits/med/'));
-      expect(urlB, startsWith('https://randomuser.me/api/portraits/med/'));
-      expect(urlA, equals(AppUser.pickRandomPhotoUrl('uid_alpha')));
-
-      final user = AppUser(
+  group('AppUser photo profile', () {
+    test('strips legacy randomuser URLs and round-trips custom photo_url', () {
+      final bareUser = AppUser(
         uid: 'u_photo_1',
         nama: 'Rina Marlina',
         email: 'rina@example.com',
         role: UserRole.customer,
         createdAt: DateTime(2026, 11, 29),
       );
-      expect(user.effectivePhotoUrl, isNotEmpty);
+      expect(bareUser.effectivePhotoUrl, isEmpty);
 
-      final parsed = AppUser.fromMap(user.toMap(), id: user.uid);
-      expect(parsed.photoUrl, user.effectivePhotoUrl);
+      final legacyParsed = AppUser.fromMap({
+        'uid': 'u_legacy',
+        'nama': 'Budi',
+        'email': 'budi@example.com',
+        'role': 'customer',
+        'photo_url': 'https://randomuser.me/api/portraits/med/men/12.jpg',
+        'created_at': DateTime(2026, 11, 29),
+      });
+      expect(legacyParsed.photoUrl, isEmpty);
+      expect(legacyParsed.effectivePhotoUrl, isEmpty);
+
+      final customUser = AppUser(
+        uid: 'u_photo_2',
+        nama: 'Sari',
+        email: 'sari@example.com',
+        role: UserRole.customer,
+        photoUrl: 'https://rajaantawijaya.my.id/project/cafe_mayra/demo/images/sari.jpg',
+        createdAt: DateTime(2026, 11, 29),
+      );
+      final parsed = AppUser.fromMap(customUser.toMap(), id: customUser.uid);
+      expect(parsed.photoUrl, customUser.effectivePhotoUrl);
     });
   });
 
