@@ -3710,7 +3710,12 @@ void main() {
     await tester.tap(find.text('Pindah'));
     await tester.pumpAndSettle();
     expect(find.text('Pindah & Kelola Cabang'), findsOneWidget);
-    await tester.tap(find.text('Cabang Kemang'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Cabang Kemang'),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Cabang Kemang'), findsWidgets);
 
@@ -5254,6 +5259,114 @@ void main() {
       find.textContaining('disalin ke cabang lain (stok awal 0)'),
       findsOneWidget,
     );
+  });
+
+  testWidgets(
+      'ReportsPage switches cleanly between Global, Cabang Utama, and Cabang 2 with per-branch breakdown',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime.now();
+    const settings = CafeSettings(
+      branches: [
+        CafeBranch(branchId: 'cabang_utama', nama: 'Cabang Utama'),
+        CafeBranch(branchId: 'cabang_2', nama: 'Cabang 2'),
+      ],
+    );
+
+    final orders = [
+      OrderModel(
+        orderId: 'o_c1',
+        orderNumber: 'TRX-C1-001',
+        customerId: 'c1',
+        customerName: 'Pelanggan C1',
+        kasirId: 'k1',
+        branchId: 'cabang_utama',
+        tipeOrder: OrderType.posWeb,
+        tipeLayanan: ServiceType.dineIn,
+        items: const [
+          OrderItem(
+            menuId: 'm1',
+            namaMenu: 'Americano',
+            hargaSatuan: 25000,
+            qty: 2,
+          ),
+        ],
+        subtotal: 50000,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: 50000,
+        metodeBayar: PaymentMethod.tunai,
+        uangDiterima: 50000,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.selesai,
+        createdAt: now,
+      ),
+      OrderModel(
+        orderId: 'o_c2',
+        orderNumber: 'TRX-C2-001',
+        customerId: 'c2',
+        customerName: 'Pelanggan C2',
+        kasirId: 'k2',
+        branchId: 'cabang_2',
+        tipeOrder: OrderType.posWeb,
+        tipeLayanan: ServiceType.takeaway,
+        items: const [
+          OrderItem(
+            menuId: 'm2',
+            namaMenu: 'Matcha Latte',
+            hargaSatuan: 30000,
+            qty: 1,
+          ),
+        ],
+        subtotal: 30000,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: 30000,
+        metodeBayar: PaymentMethod.qris,
+        uangDiterima: 30000,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.selesai,
+        createdAt: now,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReportsPage(
+            orders: orders,
+            settings: settings,
+            activeBranchId: '', // Starts in Global view
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Global view shows combined Rp 80.000 + Ringkasan Per Cabang card
+    expect(find.text('Global (Semua Cabang)'), findsOneWidget);
+    expect(find.text('RINGKASAN PER CABANG (KLIK UNTUK FILTER)'), findsOneWidget);
+    expect(find.text('Rp 80.000'), findsAtLeastNWidgets(1));
+
+    // Switch to Cabang Utama -> Rp 50.000 only, hides global breakdown card
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Cabang Utama'));
+    await tester.pumpAndSettle();
+    expect(find.text('RINGKASAN PER CABANG (KLIK UNTUK FILTER)'), findsNothing);
+    expect(find.text('Rp 50.000'), findsAtLeastNWidgets(1));
+    expect(find.text('Rp 80.000'), findsNothing);
+
+    // Switch to Cabang 2 -> Rp 30.000 only
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Cabang 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rp 30.000'), findsAtLeastNWidgets(1));
+    expect(find.text('Rp 50.000'), findsNothing);
   });
 }
 

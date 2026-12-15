@@ -84,6 +84,24 @@ class _ChartBucket {
   final double total;
 }
 
+class _BranchReportSummary {
+  const _BranchReportSummary({
+    required this.branch,
+    required this.orderCount,
+    required this.itemsSold,
+    required this.omzet,
+    required this.hppTotal,
+    required this.labaKotor,
+  });
+
+  final CafeBranch branch;
+  final int orderCount;
+  final int itemsSold;
+  final double omzet;
+  final double hppTotal;
+  final double labaKotor;
+}
+
 class _ReportComputedSnapshot {
   const _ReportComputedSnapshot({
     required this.filteredOrders,
@@ -107,6 +125,7 @@ class _ReportComputedSnapshot {
     required this.profitRows,
     required this.discountedOrders,
     required this.chartBuckets,
+    required this.branchSummaries,
   });
 
   final List<OrderModel> filteredOrders;
@@ -130,6 +149,7 @@ class _ReportComputedSnapshot {
   final List<_MenuProfitSummary> profitRows;
   final List<OrderModel> discountedOrders;
   final List<_ChartBucket> chartBuckets;
+  final List<_BranchReportSummary> branchSummaries;
 }
 
 class _ReportsPageState extends State<ReportsPage> {
@@ -137,6 +157,8 @@ class _ReportsPageState extends State<ReportsPage> {
 
   _ReportPeriodPreset _period = _ReportPeriodPreset.thisMonth;
   _ReportChannelFilter _channel = _ReportChannelFilter.all;
+  /// `''` = Global (Semua Cabang), or specific `CafeBranch.branchId`.
+  String _selectedBranchScope = '';
   int _detailTab = 0; // 0 = Detail penjualan, 1 = Rekap per produk & HPP, 2 = Diskon
   int _tableDisplayLimit = _tablePageStep;
   Timer? _tableLazyTimer;
@@ -151,9 +173,35 @@ class _ReportsPageState extends State<ReportsPage> {
   final ScrollController _pageFallbackCtrl = SmoothScrollController();
   double? _chartTargetOffset;
 
+  List<CafeBranch> get _configuredBranches => widget.settings.resolveBranches();
+
+  String get _activeScopeLabel {
+    final clean = _selectedBranchScope.trim();
+    if (clean.isEmpty) return 'Global (Semua Cabang)';
+    return widget.settings.resolveBranchById(clean).nama;
+  }
+
+  void _selectBranchScope(String branchId) {
+    final clean = branchId.trim();
+    if (_selectedBranchScope == clean) return;
+    _tableLazyTimer?.cancel();
+    setState(() {
+      _selectedBranchScope = clean;
+      _tableLazyLoading = false;
+      _tableDisplayLimit = _tablePageStep;
+      _snapshot = _computeSnapshot();
+    });
+  }
+
   @override
   void initState() {
     super.initState();
+    final initialBranch = widget.activeBranchId.trim();
+    final branches = _configuredBranches;
+    _selectedBranchScope =
+        initialBranch.isNotEmpty && branches.any((b) => b.branchId == initialBranch)
+            ? initialBranch
+            : '';
     _applyPreset(_ReportPeriodPreset.thisMonth, notify: false);
     _snapshot = _computeSnapshot();
   }
@@ -161,13 +209,26 @@ class _ReportsPageState extends State<ReportsPage> {
   @override
   void didUpdateWidget(covariant ReportsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final branchPropChanged = oldWidget.activeBranchId != widget.activeBranchId;
+    final branches = _configuredBranches;
+    if (branchPropChanged) {
+      final incoming = widget.activeBranchId.trim();
+      _selectedBranchScope =
+          incoming.isNotEmpty && branches.any((b) => b.branchId == incoming)
+              ? incoming
+              : '';
+    } else if (_selectedBranchScope.isNotEmpty &&
+        !branches.any((b) => b.branchId == _selectedBranchScope)) {
+      _selectedBranchScope = '';
+    }
     if (!identical(oldWidget.orders, widget.orders) ||
         oldWidget.orders.length != widget.orders.length ||
         !identical(oldWidget.menus, widget.menus) ||
         oldWidget.menus.length != widget.menus.length ||
         !identical(oldWidget.inventory, widget.inventory) ||
         oldWidget.inventory.length != widget.inventory.length ||
-        oldWidget.activeBranchId != widget.activeBranchId) {
+        oldWidget.settings.branches.length != widget.settings.branches.length ||
+        branchPropChanged) {
       if (_period != _ReportPeriodPreset.custom) {
         _applyPreset(_period, notify: false);
       }
@@ -366,8 +427,9 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   _ReportComputedSnapshot _computeSnapshot() {
-    final branchId = widget.activeBranchId.trim();
+    final branchId = _selectedBranchScope.trim();
     final defaultBranchId = widget.settings.primaryBranchId;
+    final configuredBranches = _configuredBranches;
     final periodOrders = widget.orders.where((o) {
       if (branchId.isNotEmpty &&
           !o.belongsToBranch(branchId, defaultBranchId: defaultBranchId)) {
@@ -420,6 +482,18 @@ class _ReportsPageState extends State<ReportsPage> {
             .where((i) => i.belongsToBranch(branchId, defaultBranchId: defaultBranchId))
             .toList();
     final invById = InventoryItem.buildLookupMap(branchInventory);
+    final invByBranch = <String, ({List<InventoryItem> list, Map<String, InventoryItem> map})>{};
+    if (branchId.isEmpty) {
+      for (final b in configuredBranches) {
+        final list = widget.inventory
+            .where((i) => i.belongsToBranch(b.branchId, defaultBranchId: defaultBranchId))
+            .toList();
+        invByBranch[b.branchId] = (
+          list: list,
+          map: InventoryItem.buildLookupMap(list),
+        );
+      }
+    }
     final menuById = <String, MenuItemModel>{};
     final menuByName = <String, MenuItemModel>{};
     for (final m in branchMenus) {
@@ -428,22 +502,42 @@ class _ReportsPageState extends State<ReportsPage> {
       if (nameKey.isNotEmpty) menuByName.putIfAbsent(nameKey, () => m);
     }
     final profitMap = <String, _MenuProfitSummary>{};
+    final branchOrderCount = <String, int>{};
+    final branchItemsSold = <String, int>{};
+    final branchOmzet = <String, double>{};
+    final branchNetSales = <String, double>{};
+    final branchHpp = <String, double>{};
     double totalHpp = 0;
     for (final order in paidOrders) {
+      final resolvedOrderBranchId = order.branchId.trim().isNotEmpty
+          ? order.branchId.trim()
+          : defaultBranchId;
+      final orderInvBucket = invByBranch[resolvedOrderBranchId];
+      final orderInvList =
+          (orderInvBucket != null && orderInvBucket.list.isNotEmpty)
+              ? orderInvBucket.list
+              : branchInventory;
+      final orderInvMap =
+          (orderInvBucket != null && orderInvBucket.list.isNotEmpty)
+              ? orderInvBucket.map
+              : invById;
+
       final orderGross =
           order.items.fold<double>(0, (sum, item) => sum + item.subtotal);
       final orderDisc = order.diskon.clamp(0.0, orderGross);
+      double orderHpp = 0;
       for (final item in order.items) {
         final matchedMenu = menuById[item.menuId] ??
             menuByName[item.namaMenu.trim().toLowerCase()];
         final unitHpp = matchedMenu?.calculateHpp(
-              branchInventory,
-              inventoryById: invById,
+              orderInvList,
+              inventoryById: orderInvMap,
               variantName: item.cupSize,
             ) ??
             0;
         final lineHpp = unitHpp * item.qty;
         totalHpp += lineHpp;
+        orderHpp += lineHpp;
         final itemShare = orderGross > 0 ? (item.subtotal / orderGross) : 0.0;
         final netItemRevenue =
             (item.subtotal - orderDisc * itemShare).clamp(0.0, double.infinity);
@@ -456,11 +550,40 @@ class _ReportsPageState extends State<ReportsPage> {
         row.revenue += netItemRevenue;
         row.hppTotal += lineHpp;
       }
+      if (branchId.isEmpty) {
+        branchOrderCount[resolvedOrderBranchId] =
+            (branchOrderCount[resolvedOrderBranchId] ?? 0) + 1;
+        branchItemsSold[resolvedOrderBranchId] =
+            (branchItemsSold[resolvedOrderBranchId] ?? 0) +
+                order.totalItemsCount;
+        branchOmzet[resolvedOrderBranchId] =
+            (branchOmzet[resolvedOrderBranchId] ?? 0) + order.totalHarga;
+        branchNetSales[resolvedOrderBranchId] =
+            (branchNetSales[resolvedOrderBranchId] ?? 0) +
+                (order.subtotal - order.diskon).clamp(0.0, double.infinity);
+        branchHpp[resolvedOrderBranchId] =
+            (branchHpp[resolvedOrderBranchId] ?? 0) + orderHpp;
+      }
     }
     final labaKotor = penjualanBersih - totalHpp;
     final marginPersen =
         penjualanBersih > 0 ? ((labaKotor / penjualanBersih) * 100) : 0.0;
     final showZeroHppHint = paidOrders.isNotEmpty && totalHpp == 0;
+
+    final branchSummaries = branchId.isEmpty
+        ? configuredBranches.map((b) {
+            final net = branchNetSales[b.branchId] ?? 0;
+            final hpp = branchHpp[b.branchId] ?? 0;
+            return _BranchReportSummary(
+              branch: b,
+              orderCount: branchOrderCount[b.branchId] ?? 0,
+              itemsSold: branchItemsSold[b.branchId] ?? 0,
+              omzet: branchOmzet[b.branchId] ?? 0,
+              hppTotal: hpp,
+              labaKotor: net - hpp,
+            );
+          }).toList()
+        : const <_BranchReportSummary>[];
 
     final topProducts = profitMap.values.toList()
       ..sort((a, b) => b.qtySold.compareTo(a.qtySold));
@@ -512,12 +635,15 @@ class _ReportsPageState extends State<ReportsPage> {
       profitRows: profitRows,
       discountedOrders: discountedOrders,
       chartBuckets: chartBuckets,
+      branchSummaries: branchSummaries,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final snap = _snapshot;
+    final configuredBranches = _configuredBranches;
+    final isGlobalView = _selectedBranchScope.trim().isEmpty;
     final filteredOrders = snap.filteredOrders;
     final paidOrders = snap.paidOrders;
     final totalOmzet = snap.totalOmzet;
@@ -538,6 +664,7 @@ class _ReportsPageState extends State<ReportsPage> {
     final profitRows = snap.profitRows;
     final discountedOrders = snap.discountedOrders;
     final chartBuckets = snap.chartBuckets;
+    final branchSummaries = snap.branchSummaries;
 
     return LayoutBuilder(
       builder: (context, viewport) {
@@ -578,6 +705,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                   orders: filteredOrders,
                                   startDate: _startDate,
                                   endDate: _endDate,
+                                  branchLabel: _activeScopeLabel,
                                 );
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
@@ -607,6 +735,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                   orders: filteredOrders,
                                   startDate: _startDate,
                                   endDate: _endDate,
+                                  branchLabel: _activeScopeLabel,
                                 );
                               } finally {
                                 if (mounted) setState(() => _exporting = false);
@@ -618,6 +747,61 @@ class _ReportsPageState extends State<ReportsPage> {
                   ],
                 ),
               ],
+            ),
+            const SizedBox(height: 10),
+
+            // Branch Scope Filter Bar (Global + per cabang)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: PosColors.border),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.store_mall_directory_outlined,
+                        size: 16,
+                        color: PosColors.caramel,
+                      ),
+                      SizedBox(width: 6),
+                      Text(
+                        'CAKUPAN CABANG',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.6,
+                          color: PosColors.mutedText,
+                        ),
+                      ),
+                    ],
+                  ),
+                  _branchScopeChip(
+                    label: 'Global (Semua Cabang)',
+                    branchId: '',
+                    icon: Icons.public_rounded,
+                  ),
+                  for (int i = 0; i < configuredBranches.length; i++)
+                    _branchScopeChip(
+                      label: i == 0 &&
+                              !configuredBranches[i]
+                                  .nama
+                                  .toLowerCase()
+                                  .contains('utama')
+                          ? '${configuredBranches[i].nama} (Utama)'
+                          : configuredBranches[i].nama,
+                      branchId: configuredBranches[i].branchId,
+                      icon: Icons.storefront_outlined,
+                    ),
+                ],
+              ),
             ),
             const SizedBox(height: 10),
 
@@ -860,6 +1044,14 @@ class _ReportsPageState extends State<ReportsPage> {
               ),
             ),
 
+            if (isGlobalView && branchSummaries.length > 1) ...[
+              const SizedBox(height: 10),
+              _buildBranchBreakdownCard(
+                summaries: branchSummaries,
+                totalOmzet: totalOmzet,
+              ),
+            ],
+
             if (showZeroHppHint) ...[
               const SizedBox(height: 8),
               Container(
@@ -1000,6 +1192,191 @@ class _ReportsPageState extends State<ReportsPage> {
           ],
         );
       },
+    );
+  }
+
+  Widget _branchScopeChip({
+    required String label,
+    required String branchId,
+    required IconData icon,
+  }) {
+    final selected = _selectedBranchScope.trim() == branchId.trim();
+    return ChoiceChip(
+      avatar: Icon(
+        icon,
+        size: 15,
+        color: selected ? Colors.white : PosColors.caramel,
+      ),
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+          color: selected ? Colors.white : PosColors.espresso,
+        ),
+      ),
+      selected: selected,
+      showCheckmark: false,
+      selectedColor: PosColors.espresso,
+      backgroundColor: PosColors.softCream,
+      shape: const StadiumBorder(),
+      side: BorderSide(
+        color: selected ? PosColors.espresso : PosColors.border,
+      ),
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) => _selectBranchScope(branchId),
+    );
+  }
+
+  Widget _buildBranchBreakdownCard({
+    required List<_BranchReportSummary> summaries,
+    required double totalOmzet,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: PosColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Row(
+            children: [
+              Icon(
+                Icons.bar_chart_rounded,
+                size: 16,
+                color: PosColors.caramel,
+              ),
+              SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'RINGKASAN PER CABANG (KLIK UNTUK FILTER)',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.6,
+                    color: PosColors.mutedText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          LayoutBuilder(
+            builder: (context, c) {
+              final cols = c.maxWidth >= 780
+                  ? math.min(summaries.length, 3)
+                  : c.maxWidth >= 460
+                      ? 2
+                      : 1;
+              const gap = 10.0;
+              final itemW = (c.maxWidth - gap * (cols - 1)) / cols;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: summaries.map((s) {
+                  final share = totalOmzet > 0
+                      ? (s.omzet / totalOmzet).clamp(0.0, 1.0)
+                      : 0.0;
+                  final sharePct = (share * 100).toStringAsFixed(0);
+                  return SizedBox(
+                    width: itemW,
+                    child: Material(
+                      color: PosColors.softCream,
+                      borderRadius: BorderRadius.circular(12),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => _selectBranchScope(s.branch.branchId),
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: PosColors.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      s.branch.nama,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: PosColors.espresso,
+                                      ),
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: PosColors.caramel
+                                          .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      '$sharePct%',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: PosColors.caramel,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                CurrencyFormatter.formatIdr(s.omzet),
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w900,
+                                  color: PosColors.espresso,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${s.orderCount} transaksi • ${s.itemsSold} item • Laba ${CurrencyFormatter.formatIdr(s.labaKotor)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: PosColors.mutedText,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: LinearProgressIndicator(
+                                  value: share,
+                                  minHeight: 5,
+                                  backgroundColor: PosColors.border,
+                                  valueColor: const AlwaysStoppedAnimation(
+                                    PosColors.caramel,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 

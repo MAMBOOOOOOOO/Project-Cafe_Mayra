@@ -13,6 +13,7 @@ class ReportExporter {
     required List<OrderModel> orders,
     required DateTime startDate,
     required DateTime endDate,
+    String branchLabel = '',
   }) async {
     final doc = pw.Document();
     final paidOrders =
@@ -23,6 +24,7 @@ class ReportExporter {
         .where((o) => o.metodeBayar == PaymentMethod.tunai)
         .fold<double>(0, (s, o) => s + o.totalHarga);
     final totalNonCash = totalRevenue - totalCash;
+    final cleanBranch = branchLabel.trim();
 
     doc.addPage(
       pw.MultiPage(
@@ -35,7 +37,10 @@ class ReportExporter {
           ),
           pw.SizedBox(height: 4),
           pw.Text(
-            'Periode: ${DateFormatter.dateOnly(startDate)} s/d ${DateFormatter.dateOnly(endDate)}',
+            [
+              'Periode: ${DateFormatter.dateOnly(startDate)} s/d ${DateFormatter.dateOnly(endDate)}',
+              if (cleanBranch.isNotEmpty) 'Cakupan: $cleanBranch',
+            ].join('  •  '),
             style: const pw.TextStyle(fontSize: 10),
           ),
           pw.SizedBox(height: 12),
@@ -72,6 +77,7 @@ class ReportExporter {
             cellStyle: const pw.TextStyle(fontSize: 8.5),
             headers: [
               'No. Order',
+              'Cabang',
               'Waktu',
               'Sumber',
               'Pelanggan',
@@ -82,6 +88,7 @@ class ReportExporter {
             data: orders
                 .map((o) => [
                       o.orderNumber,
+                      settings.resolveBranchById(o.branchId).nama,
                       DateFormatter.dateTime(o.createdAt),
                       o.tipeOrder.label,
                       o.customerName,
@@ -108,18 +115,25 @@ class ReportExporter {
     required List<OrderModel> orders,
     required DateTime startDate,
     required DateTime endDate,
+    String branchLabel = '',
   }) async {
     final excel = Excel.createExcel();
     final txSheet = excel['Transaksi'];
     excel.delete('Sheet1');
+    final cleanBranch = branchLabel.trim();
 
     txSheet.appendRow([
-      TextCellValue('${settings.namaKafe} - Laporan Penjualan'),
+      TextCellValue(
+        cleanBranch.isNotEmpty
+            ? '${settings.namaKafe} - Laporan Penjualan ($cleanBranch)'
+            : '${settings.namaKafe} - Laporan Penjualan',
+      ),
       TextCellValue(
           '${DateFormatter.dateOnly(startDate)} s/d ${DateFormatter.dateOnly(endDate)}'),
     ]);
     txSheet.appendRow([
       TextCellValue('No. Order'),
+      TextCellValue('Cabang'),
       TextCellValue('Waktu'),
       TextCellValue('Sumber'),
       TextCellValue('Layanan'),
@@ -135,6 +149,7 @@ class ReportExporter {
     for (final o in orders) {
       txSheet.appendRow([
         TextCellValue(o.orderNumber),
+        TextCellValue(settings.resolveBranchById(o.branchId).nama),
         TextCellValue(DateFormatter.dateTime(o.createdAt)),
         TextCellValue(o.tipeOrder.label),
         TextCellValue(o.tipeLayanan.label),
