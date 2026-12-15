@@ -475,12 +475,18 @@ class _InventoryPageState extends State<InventoryPage> {
                   onSelected: (_) => setState(() => _onlyLowStock = false),
                 ),
                 ChoiceChip(
-                  avatar: Icon(
-                    Icons.warning_amber_rounded,
-                    size: 16,
-                    color: _onlyLowStock ? Colors.white : PosColors.danger,
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: _onlyLowStock ? Colors.white : PosColors.danger,
+                      ),
+                      const SizedBox(width: 6),
+                      Text('Stok Menipis ($lowCount)'),
+                    ],
                   ),
-                  label: Text('Stok Menipis ($lowCount)'),
                   selected: _onlyLowStock,
                   onSelected: (_) => setState(() => _onlyLowStock = true),
                 ),

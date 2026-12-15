@@ -2609,22 +2609,28 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                       : PosColors.border,
                                 ),
                                 shape: const StadiumBorder(),
-                                avatar: Icon(
-                                  cat.iconData,
-                                  size: 16,
-                                  color: selected ? Colors.white : accent,
-                                ),
-                                label: Text(
-                                  cat.nama,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: selected
-                                        ? FontWeight.w700
-                                        : FontWeight.w600,
-                                    color: selected
-                                        ? Colors.white
-                                        : PosColors.espresso,
-                                  ),
+                                label: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      cat.iconData,
+                                      size: 16,
+                                      color: selected ? Colors.white : accent,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      cat.nama,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w600,
+                                        color: selected
+                                            ? Colors.white
+                                            : PosColors.espresso,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                                 onSelected: (next) {
                                   setState(() {

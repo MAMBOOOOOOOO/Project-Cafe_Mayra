@@ -1202,23 +1202,29 @@ class _ReportsPageState extends State<ReportsPage> {
   }) {
     final selected = _selectedBranchScope.trim() == branchId.trim();
     return ChoiceChip(
-      avatar: Icon(
-        icon,
-        size: 15,
-        color: selected ? Colors.white : PosColors.caramel,
-      ),
-      label: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12.5,
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-          color: selected ? Colors.white : PosColors.espresso,
-        ),
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            size: 15,
+            color: selected ? Colors.white : PosColors.caramel,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              color: selected ? Colors.white : PosColors.espresso,
+            ),
+          ),
+        ],
       ),
       selected: selected,
       showCheckmark: false,
       selectedColor: PosColors.espresso,
-      backgroundColor: PosColors.softCream,
+      backgroundColor: Colors.white,
       shape: const StadiumBorder(),
       side: BorderSide(
         color: selected ? PosColors.espresso : PosColors.border,
