@@ -614,15 +614,37 @@ class CafeSettings {
     return result;
   }
 
+  /// Mengembalikan `true` jika [menu] boleh menampilkan opsi khusus minuman
+  /// (Level Gula, Level Es/Suhu, dan Preset Add-On Minuman).
+  /// Jika salah satu kategori menu adalah non-minuman (mis. `Makanan Berat`,
+  /// `Snack & Pastry`, `Rice Bowl`), menu tetap dianggap makanan walau juga
+  /// masuk kategori sorotan seperti `Signature Mayra`.
+  bool menuUsesDrinkOptions(MenuItemModel menu) {
+    final cats = menu.resolvedCategories;
+    if (cats.isEmpty) return true;
+    if (cats.any((c) => !categoryUsesDrinkOptions(c))) {
+      return false;
+    }
+    return cats.any(categoryUsesDrinkOptions);
+  }
+
   /// Mengembalikan daftar Add-On efektif untuk [menu] dengan memprioritaskan
   /// customAddons milik menu lalu preset global kafe sesuai kategori.
   List<MenuAddonOption> resolveAddonsForMenu(MenuItemModel menu) {
     if (menu.customAddons != null) return menu.customAddons!;
+    if (menuUsesDrinkOptions(menu)) return presetDrinkAddons;
     final cats = menu.resolvedCategories;
-    if (cats.any(categoryUsesDrinkOptions)) return presetDrinkAddons;
     if (cats.any((c) {
       final lower = c.toLowerCase();
-      return lower.contains('makan') || lower.contains('bowl');
+      return lower.contains('makan') ||
+          lower.contains('bowl') ||
+          lower.contains('bento') ||
+          lower.contains('mentai') ||
+          lower.contains('nasi') ||
+          lower.contains('rice') ||
+          lower.contains('pasta') ||
+          lower.contains('mie') ||
+          lower.contains('food');
     })) {
       return presetFoodAddons;
     }
@@ -863,7 +885,24 @@ class CafeSettings {
         target.contains('pastry') ||
         target.contains('roti') ||
         target.contains('kue') ||
-        target.contains('food'));
+        target.contains('food') ||
+        target.contains('bowl') ||
+        target.contains('bento') ||
+        target.contains('mentai') ||
+        target.contains('nasi') ||
+        target.contains('rice') ||
+        target.contains('pasta') ||
+        target.contains('mie') ||
+        target.contains('cemilan') ||
+        target.contains('dessert') ||
+        target.contains('waffle') ||
+        target.contains('sandwich') ||
+        target.contains('burger') ||
+        target.contains('donburi') ||
+        target.contains('toast') ||
+        target.contains('cake') ||
+        target.contains('salad') ||
+        target.contains('steak'));
   }
 
   factory CafeSettings.fromMap(Map<String, dynamic> map) {

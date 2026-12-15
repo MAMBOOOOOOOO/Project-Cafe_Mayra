@@ -515,8 +515,8 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
                             branchInventory,
                             inventoryById: invById,
                           );
-                          final isDrink = m.resolvedCategories
-                              .any(widget.settings.categoryUsesDrinkOptions);
+                          final isDrink =
+                              widget.settings.menuUsesDrinkOptions(m);
                           final addons =
                               widget.settings.resolveAddonsForMenu(m);
                           final variants =
@@ -1566,6 +1566,9 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
 
   bool _anySelectedCategoryIsDrink() {
     if (_selectedCategories.isEmpty) return true;
+    if (_selectedCategories.any((c) => !_categoryIsDrink(c))) {
+      return false;
+    }
     return _selectedCategories.any(_categoryIsDrink);
   }
 

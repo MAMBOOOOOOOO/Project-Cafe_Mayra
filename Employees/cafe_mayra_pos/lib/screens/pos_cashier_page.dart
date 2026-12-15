@@ -611,8 +611,7 @@ class _PosCashierPageState extends State<PosCashierPage>
         ? 'Normal'
         : (iceOptions.isNotEmpty ? iceOptions.first : '-');
     final noteCtrl = TextEditingController();
-    final isDrink =
-        menu.resolvedCategories.any(widget.settings.categoryUsesDrinkOptions);
+    final isDrink = widget.settings.menuUsesDrinkOptions(menu);
     final isFood = !isDrink;
     final availableVariants = menu.effectiveVariants(isDrink: isDrink);
     final availableAddons = widget.settings.resolveAddonsForMenu(menu);

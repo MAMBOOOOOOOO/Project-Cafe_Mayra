@@ -1362,7 +1362,41 @@ void main() {
       expect(roundTrip.categoriesLabel, 'Snack & Pastry • Signature Mayra');
 
       const settings = CafeSettings();
-      expect(settings.resolveAddonsForMenu(roundTrip), isNotEmpty);
+      // Food/Pastry tagged with Signature Mayra must NOT get drink options or drink add-ons.
+      expect(settings.menuUsesDrinkOptions(roundTrip), isFalse);
+      expect(settings.resolveAddonsForMenu(roundTrip), isEmpty);
+
+      const sigFood = MenuItemModel(
+        menuId: 'm_sig_food',
+        nama: 'Signature Beef Donburi',
+        kategori: 'Makanan Berat',
+        kategoriList: ['Makanan Berat', 'Signature Mayra'],
+        harga: 42000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+      );
+      expect(settings.menuUsesDrinkOptions(sigFood), isFalse);
+      expect(
+        settings.resolveAddonsForMenu(sigFood).map((a) => a.nama).toList(),
+        MenuAddonOption.defaultFoodAddons.map((a) => a.nama).toList(),
+      );
+
+      const sigDrink = MenuItemModel(
+        menuId: 'm_sig_drink',
+        nama: 'Signature Butterscotch Latte',
+        kategori: 'Kopi Klasik',
+        kategoriList: ['Kopi Klasik', 'Signature Mayra'],
+        harga: 28000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+      );
+      expect(settings.menuUsesDrinkOptions(sigDrink), isTrue);
+      expect(
+        settings.resolveAddonsForMenu(sigDrink).map((a) => a.nama).toList(),
+        MenuAddonOption.defaultDrinkAddons.map((a) => a.nama).toList(),
+      );
     });
 
     test('RelationGuards blocks delete when inventory, menu, order, or promo has active relations', () {

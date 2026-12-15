@@ -603,8 +603,8 @@ class _BaristaOrderCard extends StatelessWidget {
   String _itemDescriptionText(OrderItem item) {
     final menu = _findMenu(item);
     final custom = item.customizationSummary;
-    final isNonDrink = (menu != null &&
-            !menu.resolvedCategories.any(settings.categoryUsesDrinkOptions)) ||
+    final isNonDrink =
+        (menu != null && !settings.menuUsesDrinkOptions(menu)) ||
         (item.sugarLevel == '-' && item.iceLevel == '-');
     if (!isNonDrink) {
       return custom;

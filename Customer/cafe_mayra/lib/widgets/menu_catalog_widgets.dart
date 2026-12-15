@@ -213,8 +213,7 @@ Future<void> showCustomizeMenuSheet({
         settings: settings,
         inventory: inventory,
         serviceType: serviceType ?? cart.serviceType,
-        useDrinkOptions:
-            menu.resolvedCategories.any(settings.categoryUsesDrinkOptions),
+        useDrinkOptions: settings.menuUsesDrinkOptions(menu),
         isOrderable: isOrderable,
         maxServings: maxServings,
         onAdd: (orderItem) {
