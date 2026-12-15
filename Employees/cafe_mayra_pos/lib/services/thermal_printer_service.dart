@@ -373,10 +373,12 @@ class ThermalPrinterService {
         menu ??= m;
       }
     }
-    if (menu == null || menu.resep.isEmpty) return const [];
+    if (menu == null) return const [];
+    final effectiveRecipe = menu.effectiveRecipeForVariant(item.cupSize);
+    if (effectiveRecipe.isEmpty) return const [];
 
     final unitByInvId = {for (final inv in inventory) inv.itemId: inv.satuan};
-    return menu.resep.map((ing) {
+    return effectiveRecipe.map((ing) {
       final unit = unitByInvId[ing.inventoryItemId] ?? '';
       final unitSuffix = unit.isNotEmpty ? ' $unit' : '';
       final totalAmount = ing.jumlahPakai * item.qty;

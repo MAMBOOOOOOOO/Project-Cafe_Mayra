@@ -622,6 +622,7 @@ class _PosCashierPageState extends State<PosCashierPage>
             _branchInventory,
             inventoryById: invById,
             serviceType: _serviceType,
+            baseResep: menu.resep,
           ),
           orElse: () => availableVariants.isNotEmpty ? availableVariants.first : null,
         );
@@ -1006,6 +1007,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                       _branchInventory,
                                       inventoryById: invById,
                                       serviceType: _serviceType,
+                                      baseResep: menu.resep,
                                     );
                                     final label = variantAvailable
                                         ? '${variant.nama} (${CurrencyFormatter.formatIdr(discountedVariantPrice)})'

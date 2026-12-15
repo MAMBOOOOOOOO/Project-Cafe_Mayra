@@ -412,13 +412,12 @@ class _ReportsPageState extends State<ReportsPage> {
             .where((i) => i.belongsToBranch(branchId, defaultBranchId: defaultBranchId))
             .toList();
     final invById = {for (final i in branchInventory) i.itemId: i};
-    final hppByMenuId = <String, double>{};
-    final hppByMenuName = <String, double>{};
+    final menuById = <String, MenuItemModel>{};
+    final menuByName = <String, MenuItemModel>{};
     for (final m in branchMenus) {
-      final unitHpp = m.calculateHpp(branchInventory, inventoryById: invById);
-      if (m.menuId.isNotEmpty) hppByMenuId[m.menuId] = unitHpp;
+      if (m.menuId.isNotEmpty) menuById[m.menuId] = m;
       final nameKey = m.nama.trim().toLowerCase();
-      if (nameKey.isNotEmpty) hppByMenuName.putIfAbsent(nameKey, () => unitHpp);
+      if (nameKey.isNotEmpty) menuByName.putIfAbsent(nameKey, () => m);
     }
     final profitMap = <String, _MenuProfitSummary>{};
     double totalHpp = 0;
@@ -427,8 +426,13 @@ class _ReportsPageState extends State<ReportsPage> {
           order.items.fold<double>(0, (sum, item) => sum + item.subtotal);
       final orderDisc = order.diskon.clamp(0.0, orderGross);
       for (final item in order.items) {
-        final unitHpp = hppByMenuId[item.menuId] ??
-            hppByMenuName[item.namaMenu.trim().toLowerCase()] ??
+        final matchedMenu = menuById[item.menuId] ??
+            menuByName[item.namaMenu.trim().toLowerCase()];
+        final unitHpp = matchedMenu?.calculateHpp(
+              branchInventory,
+              inventoryById: invById,
+              variantName: item.cupSize,
+            ) ??
             0;
         final lineHpp = unitHpp * item.qty;
         totalHpp += lineHpp;

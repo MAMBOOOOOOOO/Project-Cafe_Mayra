@@ -273,26 +273,25 @@ class OrderRepository {
       final menu = menuById[item.menuId];
       if (menu == null || item.qty <= 0) continue;
 
-      // 1) Base recipe ingredients
-      for (final ing in menu.resep) {
+      // 1) Resolve selected variant (for additive variant recipe & packaging)
+      final configuredVariants = menu.variants ?? const <MenuVariantOption>[];
+      MenuVariantOption? matchedVariant;
+      if (configuredVariants.isNotEmpty) {
+        matchedVariant =
+            menu.resolveVariantByName(item.cupSize) ?? configuredVariants.first;
+      }
+
+      // 2) Base recipe + variant extra recipe ingredients
+      final effectiveRecipe =
+          menu.effectiveRecipeForVariant(matchedVariant?.nama);
+      for (final ing in effectiveRecipe) {
         addUsage(ing.inventoryItemId, ing.jumlahPakai * item.qty);
       }
 
-      // 2) Cup / variant packaging (applies to both Dine-In and Takeaway)
-      final configuredVariants = menu.variants ?? const <MenuVariantOption>[];
-      if (configuredVariants.isNotEmpty) {
-        final chosenName = item.cupSize.trim().toLowerCase();
-        MenuVariantOption? matchedVariant;
-        if (chosenName.isNotEmpty) {
-          for (final v in configuredVariants) {
-            if (v.nama.trim().toLowerCase() == chosenName) {
-              matchedVariant = v;
-              break;
-            }
-          }
-        }
-        matchedVariant ??= configuredVariants.first;
-        final variantPack = matchedVariant.packagingForService(order.tipeLayanan);
+      // 3) Cup / variant packaging (applies per service type)
+      if (matchedVariant != null) {
+        final variantPack =
+            matchedVariant.packagingForService(order.tipeLayanan);
         if (variantPack != null) {
           addUsage(
             variantPack.inventoryItemId,

@@ -1467,6 +1467,16 @@ class DebugResetService {
               takeawayPackagingInventoryItemId:
                   idMap[v.takeawayPackagingInventoryItemId] ??
                       v.takeawayPackagingInventoryItemId,
+              extraResep: v.extraResep
+                  .map(
+                    (ing) => RecipeIngredient(
+                      inventoryItemId:
+                          idMap[ing.inventoryItemId] ?? ing.inventoryItemId,
+                      namaBahan: ing.namaBahan,
+                      jumlahPakai: ing.jumlahPakai,
+                    ),
+                  )
+                  .toList(),
             ),
           )
           .toList();

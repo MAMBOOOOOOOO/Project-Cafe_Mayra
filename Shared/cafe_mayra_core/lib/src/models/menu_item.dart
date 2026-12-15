@@ -127,6 +127,7 @@ class MenuVariantOption {
     this.takeawayPackagingInventoryItemId = '',
     this.takeawayPackagingNamaBahan = '',
     this.takeawayPackagingQty = 1,
+    this.extraResep = const [],
   });
 
   final String nama;
@@ -140,6 +141,13 @@ class MenuVariantOption {
   final String takeawayPackagingInventoryItemId;
   final String takeawayPackagingNamaBahan;
   final double takeawayPackagingQty;
+  /// Additional ingredients added ON TOP OF the menu's base/normal recipe when
+  /// this variant is ordered (e.g. +4 gram Biji Kopi for Medium Americano).
+  final List<RecipeIngredient> extraResep;
+
+  bool get hasExtraResep => extraResep.any(
+        (ing) => ing.inventoryItemId.trim().isNotEmpty && ing.jumlahPakai > 0,
+      );
 
   bool get _hasExplicitServicePackaging =>
       dineInPackagingInventoryItemId.trim().isNotEmpty ||
@@ -213,6 +221,9 @@ class MenuVariantOption {
         dineInPackagingInventoryItemId.trim(),
       if (takeawayPackagingInventoryItemId.trim().isNotEmpty)
         takeawayPackagingInventoryItemId.trim(),
+      for (final ing in extraResep)
+        if (ing.inventoryItemId.trim().isNotEmpty && ing.jumlahPakai > 0)
+          ing.inventoryItemId.trim(),
     };
     return ids.toList();
   }
@@ -251,32 +262,49 @@ class MenuVariantOption {
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
     ServiceType? serviceType,
+    List<RecipeIngredient> baseResep = const [],
   }) {
-    final specs = <({String id, double qty})>[];
+    final requiredById = <String, double>{};
+    void addReq(String id, double qty) {
+      final clean = id.trim();
+      if (clean.isEmpty || qty <= 0) return;
+      requiredById[clean] = (requiredById[clean] ?? 0) + qty;
+    }
+
     if (serviceType != null) {
       final p = packagingForService(serviceType);
-      if (p != null) specs.add((id: p.inventoryItemId, qty: p.qty));
+      if (p != null) addReq(p.inventoryItemId, p.qty);
     } else {
       final dine = packagingForService(ServiceType.dineIn);
-      if (dine != null) specs.add((id: dine.inventoryItemId, qty: dine.qty));
+      if (dine != null) addReq(dine.inventoryItemId, dine.qty);
       final take = packagingForService(ServiceType.takeaway);
       if (take != null && take.inventoryItemId != dine?.inventoryItemId) {
-        specs.add((id: take.inventoryItemId, qty: take.qty));
+        addReq(take.inventoryItemId, take.qty);
       }
     }
-    if (specs.isEmpty) return null;
+
+    if (hasExtraResep) {
+      for (final ing in baseResep) {
+        addReq(ing.inventoryItemId, ing.jumlahPakai);
+      }
+      for (final ing in extraResep) {
+        addReq(ing.inventoryItemId, ing.jumlahPakai);
+      }
+    }
+
+    if (requiredById.isEmpty) return null;
 
     int? minPossible;
-    for (final spec in specs) {
+    for (final entry in requiredById.entries) {
       final inv = inventoryById != null
-          ? inventoryById[spec.id]
+          ? inventoryById[entry.key]
           : inventory.cast<InventoryItem?>().firstWhere(
-                (i) => i?.itemId == spec.id,
+                (i) => i?.itemId == entry.key,
                 orElse: () => null,
               );
       if (inv == null) return 0;
       final possible =
-          (inv.stokSaatIni / spec.qty).floor().clamp(0, 999999);
+          (inv.stokSaatIni / entry.value).floor().clamp(0, 999999);
       if (minPossible == null || possible < minPossible) {
         minPossible = possible;
       }
@@ -288,11 +316,13 @@ class MenuVariantOption {
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
     ServiceType? serviceType,
+    List<RecipeIngredient> baseResep = const [],
   }) {
     final servings = maxServingsFromInventory(
       inventory,
       inventoryById: inventoryById,
       serviceType: serviceType,
+      baseResep: baseResep,
     );
     return servings == null || servings > 0;
   }
@@ -309,6 +339,7 @@ class MenuVariantOption {
     String? takeawayPackagingInventoryItemId,
     String? takeawayPackagingNamaBahan,
     double? takeawayPackagingQty,
+    List<RecipeIngredient>? extraResep,
   }) {
     return MenuVariantOption(
       nama: nama ?? this.nama,
@@ -328,6 +359,7 @@ class MenuVariantOption {
       takeawayPackagingNamaBahan:
           takeawayPackagingNamaBahan ?? this.takeawayPackagingNamaBahan,
       takeawayPackagingQty: takeawayPackagingQty ?? this.takeawayPackagingQty,
+      extraResep: extraResep ?? this.extraResep,
     );
   }
 
@@ -346,6 +378,7 @@ class MenuVariantOption {
         ((map['takeaway_packaging_inventory_item_id'] as String?) ?? '').trim();
     final takeName =
         ((map['takeaway_packaging_nama_bahan'] as String?) ?? '').trim();
+    final rawExtraResep = map['extra_resep'] as List<dynamic>? ?? const [];
     return MenuVariantOption(
       nama: ((map['nama'] as String?) ?? '').trim(),
       harga: ((map['harga'] as num?) ?? 0).toDouble(),
@@ -358,6 +391,12 @@ class MenuVariantOption {
       takeawayPackagingInventoryItemId: takeId,
       takeawayPackagingNamaBahan: takeName,
       takeawayPackagingQty: takeQty > 0 ? takeQty : 1,
+      extraResep: rawExtraResep
+          .whereType<Map<String, dynamic>>()
+          .map(RecipeIngredient.fromMap)
+          .where((ing) =>
+              ing.inventoryItemId.trim().isNotEmpty && ing.jumlahPakai > 0)
+          .toList(),
     );
   }
 
@@ -365,6 +404,10 @@ class MenuVariantOption {
     final cleanDineId = dineInPackagingInventoryItemId.trim();
     final cleanTakeId = takeawayPackagingInventoryItemId.trim();
     final cleanLegacyId = packagingInventoryItemId.trim();
+    final cleanExtraResep = extraResep
+        .where((ing) =>
+            ing.inventoryItemId.trim().isNotEmpty && ing.jumlahPakai > 0)
+        .toList();
     return {
       'nama': nama,
       'harga': harga,
@@ -388,6 +431,8 @@ class MenuVariantOption {
         'takeaway_packaging_qty':
             takeawayPackagingQty > 0 ? takeawayPackagingQty : 1,
       },
+      if (cleanExtraResep.isNotEmpty)
+        'extra_resep': cleanExtraResep.map((r) => r.toMap()).toList(),
     };
   }
 }
@@ -563,16 +608,73 @@ class MenuItemModel {
     return const [];
   }
 
-  /// Calculates estimated HPP (COGS) per single serving from [resep] and
+  MenuVariantOption? resolveVariantByName(String? variantName) {
+    final configuredVariants = variants ?? const <MenuVariantOption>[];
+    if (configuredVariants.isEmpty) return null;
+    final clean = variantName?.trim().toLowerCase() ?? '';
+    if (clean.isEmpty) return null;
+    for (final v in configuredVariants) {
+      if (v.nama.trim().toLowerCase() == clean) return v;
+    }
+    return null;
+  }
+
+  /// Returns the combined recipe for [variantName] by merging base [resep]
+  /// with that variant's additive [MenuVariantOption.extraResep].
+  List<RecipeIngredient> effectiveRecipeForVariant(String? variantName) {
+    final matched = resolveVariantByName(variantName);
+    if (matched == null || !matched.hasExtraResep) {
+      return resep;
+    }
+    final merged = <String, RecipeIngredient>{};
+    final order = <String>[];
+    void addIng(RecipeIngredient ing) {
+      final id = ing.inventoryItemId.trim();
+      if (id.isEmpty || ing.jumlahPakai <= 0) return;
+      final existing = merged[id];
+      if (existing == null) {
+        order.add(id);
+        merged[id] = RecipeIngredient(
+          inventoryItemId: id,
+          namaBahan: ing.namaBahan,
+          jumlahPakai: ing.jumlahPakai,
+        );
+      } else {
+        merged[id] = RecipeIngredient(
+          inventoryItemId: id,
+          namaBahan: existing.namaBahan.isNotEmpty
+              ? existing.namaBahan
+              : ing.namaBahan,
+          jumlahPakai: existing.jumlahPakai + ing.jumlahPakai,
+        );
+      }
+    }
+
+    for (final ing in resep) {
+      addIng(ing);
+    }
+    for (final ing in matched.extraResep) {
+      addIng(ing);
+    }
+    return order.map((id) => merged[id]!).toList();
+  }
+
+  /// Calculates estimated HPP (COGS) per single serving from [resep] (plus any
+  /// variant [MenuVariantOption.extraResep] when [variantName] is given) and
   /// [inventory] unit purchase prices.
   double calculateHpp(
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
+    String? variantName,
   }) {
-    if (resep.isEmpty || (inventory.isEmpty && inventoryById == null)) return 0;
+    final effectiveRecipe = effectiveRecipeForVariant(variantName);
+    if (effectiveRecipe.isEmpty ||
+        (inventory.isEmpty && inventoryById == null)) {
+      return 0;
+    }
     final invById = inventoryById ?? {for (final i in inventory) i.itemId: i};
     double cost = 0;
-    for (final ing in resep) {
+    for (final ing in effectiveRecipe) {
       final inv = invById[ing.inventoryItemId];
       if (inv != null && ing.jumlahPakai > 0 && inv.hargaPerSatuan > 0) {
         cost += ing.jumlahPakai * inv.hargaPerSatuan;
@@ -587,9 +689,9 @@ class MenuItemModel {
       );
 
   /// Calculates how many servings can be prepared from current [inventory]
-  /// based on [resep], variant Cup packaging (always required when linked on a
-  /// variant), and [takeawayPackagingInventoryItemId] (checked only when
-  /// [serviceType] is [ServiceType.takeaway]).
+  /// based on [resep], variant additive [MenuVariantOption.extraResep],
+  /// variant Cup packaging, and [takeawayPackagingInventoryItemId] (checked
+  /// only when [serviceType] is [ServiceType.takeaway]).
   int? maxServingsFromInventory(
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
@@ -600,70 +702,71 @@ class MenuItemModel {
       return null;
     }
     final invById = inventoryById ?? {for (final i in inventory) i.itemId: i};
-    int? minServings;
-    for (final ing in resep) {
-      if (ing.inventoryItemId.trim().isEmpty || ing.jumlahPakai <= 0) continue;
-      final inv = invById[ing.inventoryItemId];
-      if (inv == null) return 0;
-      final possible =
-          (inv.stokSaatIni / ing.jumlahPakai).floor().clamp(0, 999999);
-      if (minServings == null || possible < minServings) {
-        minServings = possible;
+
+    int computeForCombo(
+      List<RecipeIngredient> recipe,
+      MenuVariantOption? variant,
+    ) {
+      final requiredById = <String, double>{};
+      void addReq(String id, double qty) {
+        final clean = id.trim();
+        if (clean.isEmpty || qty <= 0) return;
+        requiredById[clean] = (requiredById[clean] ?? 0) + qty;
       }
+
+      for (final ing in recipe) {
+        addReq(ing.inventoryItemId, ing.jumlahPakai);
+      }
+
+      if (variant != null) {
+        if (serviceType != null) {
+          final p = variant.packagingForService(serviceType);
+          if (p != null) addReq(p.inventoryItemId, p.qty);
+        } else {
+          final dine = variant.packagingForService(ServiceType.dineIn);
+          if (dine != null) addReq(dine.inventoryItemId, dine.qty);
+          final take = variant.packagingForService(ServiceType.takeaway);
+          if (take != null && take.inventoryItemId != dine?.inventoryItemId) {
+            addReq(take.inventoryItemId, take.qty);
+          }
+        }
+      }
+
+      if (serviceType == ServiceType.takeaway && hasTakeawayPackaging) {
+        addReq(takeawayPackagingInventoryItemId, takeawayPackagingQty);
+      }
+
+      if (requiredById.isEmpty) return 0;
+      int? minServings;
+      for (final entry in requiredById.entries) {
+        final inv = invById[entry.key];
+        if (inv == null) return 0;
+        final possible =
+            (inv.stokSaatIni / entry.value).floor().clamp(0, 999999);
+        if (minServings == null || possible < minServings) {
+          minServings = possible;
+        }
+      }
+      return minServings ?? 0;
     }
 
     final configuredVariants = variants ?? const <MenuVariantOption>[];
-    if (configuredVariants.any((v) => v.hasPackagingForService(serviceType))) {
-      int variantServings;
-      final cleanVariant = variantName?.trim() ?? '';
-      if (cleanVariant.isNotEmpty) {
-        final matched = configuredVariants.cast<MenuVariantOption?>().firstWhere(
-              (v) => v!.nama.toLowerCase() == cleanVariant.toLowerCase(),
-              orElse: () => null,
-            );
-        if (matched != null && matched.hasPackagingForService(serviceType)) {
-          variantServings = matched.maxServingsFromInventory(
-                inventory,
-                inventoryById: invById,
-                serviceType: serviceType,
-              ) ??
-              0;
-        } else {
-          variantServings = minServings ?? 999999;
-        }
-      } else {
-        int bestVariantServings = 0;
-        for (final v in configuredVariants) {
-          final vs = v.hasPackagingForService(serviceType)
-              ? (v.maxServingsFromInventory(
-                    inventory,
-                    inventoryById: invById,
-                    serviceType: serviceType,
-                  ) ??
-                  0)
-              : (minServings ?? 999999);
-          if (vs > bestVariantServings) {
-            bestVariantServings = vs;
-          }
-        }
-        variantServings = bestVariantServings;
-      }
-      if (minServings == null || variantServings < minServings) {
-        minServings = variantServings;
-      }
+    final cleanVariant = variantName?.trim() ?? '';
+    if (cleanVariant.isNotEmpty) {
+      final matched = resolveVariantByName(cleanVariant);
+      return computeForCombo(effectiveRecipeForVariant(cleanVariant), matched);
     }
 
-    if (serviceType == ServiceType.takeaway && hasTakeawayPackaging) {
-      final inv = invById[takeawayPackagingInventoryItemId.trim()];
-      if (inv == null) return 0;
-      final packServings =
-          (inv.stokSaatIni / takeawayPackagingQty).floor().clamp(0, 999999);
-      if (minServings == null || packServings < minServings) {
-        minServings = packServings;
+    if (configuredVariants.isNotEmpty) {
+      int best = 0;
+      for (final v in configuredVariants) {
+        final s = computeForCombo(effectiveRecipeForVariant(v.nama), v);
+        if (s > best) best = s;
       }
+      return best;
     }
 
-    return minServings;
+    return computeForCombo(resep, null);
   }
 
   bool isOutOfIngredients(

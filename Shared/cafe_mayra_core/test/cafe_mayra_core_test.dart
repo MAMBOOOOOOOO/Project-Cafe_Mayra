@@ -2409,5 +2409,146 @@ void main() {
         'Tunjukkan struk ini untuk diskon 10% besok!',
       );
     });
+
+    test(
+        'MenuVariantOption extraResep merges with base recipe for stock, HPP, order usage, and RelationGuards',
+        () {
+      final now = DateTime(2026, 12, 15);
+      final inventory = [
+        InventoryItem(
+          itemId: 'inv_kopi',
+          namaBahan: 'Biji Kopi Arabica',
+          kategori: InventoryCategory.bahanBaku,
+          stokSaatIni: 16, // enough for Regular (14g) but NOT Medium (18g)
+          satuan: 'gram',
+          batasMinimum: 5,
+          hargaPerSatuan: 300,
+          updatedAt: now,
+        ),
+        InventoryItem(
+          itemId: 'inv_sirup',
+          namaBahan: 'Sirup Vanilla',
+          kategori: InventoryCategory.bahanBaku,
+          stokSaatIni: 200,
+          satuan: 'ml',
+          batasMinimum: 20,
+          hargaPerSatuan: 50,
+          updatedAt: now,
+        ),
+      ];
+
+      const americano = MenuItemModel(
+        menuId: 'm_ame',
+        nama: 'Americano',
+        kategori: 'Kopi',
+        harga: 22000,
+        deskripsi: 'Espresso + air',
+        gambarUrl: '',
+        isAvailable: true,
+        resep: [
+          RecipeIngredient(
+            inventoryItemId: 'inv_kopi',
+            namaBahan: 'Biji Kopi Arabica',
+            jumlahPakai: 14,
+          ),
+        ],
+        variants: [
+          MenuVariantOption(nama: 'Regular', harga: 22000),
+          MenuVariantOption(
+            nama: 'Medium',
+            harga: 26000,
+            extraResep: [
+              RecipeIngredient(
+                inventoryItemId: 'inv_kopi',
+                namaBahan: 'Biji Kopi Arabica',
+                jumlahPakai: 4,
+              ),
+              RecipeIngredient(
+                inventoryItemId: 'inv_sirup',
+                namaBahan: 'Sirup Vanilla',
+                jumlahPakai: 10,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final roundTrip = MenuItemModel.fromMap(americano.toMap(), id: 'm_ame');
+      expect(roundTrip.variants![1].extraResep.length, 2);
+
+      final mediumRecipe = roundTrip.effectiveRecipeForVariant('Medium');
+      expect(mediumRecipe.length, 2);
+      expect(mediumRecipe[0].jumlahPakai, 18); // 14 + 4
+      expect(mediumRecipe[1].jumlahPakai, 10);
+
+      // HPP reflects base (14*300 = 4200) vs Medium (18*300 + 10*50 = 5900).
+      expect(roundTrip.calculateHpp(inventory, variantName: 'Regular'), 4200);
+      expect(roundTrip.calculateHpp(inventory, variantName: 'Medium'), 5900);
+
+      // With 16g stock: Regular (14g) has 1 serving; Medium (18g) is 0 (Habis).
+      expect(
+        roundTrip.maxServingsFromInventory(inventory, variantName: 'Regular'),
+        1,
+      );
+      expect(
+        roundTrip.maxServingsFromInventory(inventory, variantName: 'Medium'),
+        0,
+      );
+      expect(
+        roundTrip.variants![1].isAvailableWithInventory(
+          inventory,
+          baseResep: roundTrip.resep,
+        ),
+        isFalse,
+      );
+      // Overall menu still shows 1 serving because Regular is still orderable.
+      expect(roundTrip.maxServingsFromInventory(inventory), 1);
+
+      // Order deduction uses 18g Biji Kopi + 10ml Sirup Vanilla for Medium.
+      final mediumOrder = OrderModel(
+        orderId: 'o_med',
+        orderNumber: 'TRX-1512-2026-001',
+        customerId: 'c1',
+        customerName: 'Budi',
+        kasirId: 'k1',
+        tipeOrder: OrderType.posWeb,
+        tipeLayanan: ServiceType.dineIn,
+        items: const [
+          OrderItem(
+            menuId: 'm_ame',
+            namaMenu: 'Americano',
+            hargaSatuan: 26000,
+            qty: 2,
+            cupSize: 'Medium',
+          ),
+        ],
+        subtotal: 52000,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: 52000,
+        metodeBayar: PaymentMethod.tunai,
+        uangDiterima: 60000,
+        kembalian: 8000,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.menunggu,
+        createdAt: now,
+      );
+      final usage = OrderRepository.computeInventoryUsage(
+        mediumOrder,
+        [roundTrip],
+      );
+      expect(usage['inv_kopi'], 36); // (14 + 4) * 2
+      expect(usage['inv_sirup'], 20); // 10 * 2
+
+      // RelationGuards blocks deleting Sirup Vanilla used only in Medium extraResep.
+      expect(
+        RelationGuards.checkInventoryDelete(
+          itemId: 'inv_sirup',
+          menus: [roundTrip],
+        ).hasRelations,
+        isTrue,
+      );
+    });
   });
 }

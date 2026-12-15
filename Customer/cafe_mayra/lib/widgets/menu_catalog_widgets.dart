@@ -480,6 +480,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
             widget.inventory,
             inventoryById: invById,
             serviceType: widget.serviceType,
+            baseResep: widget.menu.resep,
           ),
           orElse: () => variants.isNotEmpty ? variants.first : null,
         );
@@ -882,6 +883,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                     widget.inventory,
                                     inventoryById: invById,
                                     serviceType: widget.serviceType,
+                                    baseResep: widget.menu.resep,
                                   );
                                   final isSelected =
                                       variantAvailable && _cupSize == variant.nama;

@@ -4935,6 +4935,143 @@ void main() {
     expect(escPosText, contains('Kumpulkan 5 struk dapat 1 gratis!'));
     expect(escPosText, isNot(contains('Normal Sugar')));
   });
+
+  testWidgets(
+      'MenuManagementPage filters Kemasan dropdown strictly and saves additive extraResep per variant',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime(2026, 12, 15);
+    final inventory = [
+      InventoryItem(
+        itemId: 'inv_kopi',
+        namaBahan: 'Biji Kopi Arabica',
+        kategori: InventoryCategory.bahanBaku,
+        stokSaatIni: 500,
+        satuan: 'gram',
+        batasMinimum: 50,
+        hargaPerSatuan: 300,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_cup16',
+        namaBahan: 'Cup Iced PET 16oz + Lid',
+        kategori: InventoryCategory.kemasan,
+        stokSaatIni: 100,
+        satuan: 'pcs',
+        batasMinimum: 20,
+        hargaPerSatuan: 900,
+        updatedAt: now,
+      ),
+    ];
+
+    const americano = MenuItemModel(
+      menuId: 'm_ame',
+      nama: 'Americano',
+      kategori: 'Kopi',
+      harga: 22000,
+      deskripsi: 'Espresso + air',
+      gambarUrl: '',
+      isAvailable: true,
+      resep: [
+        RecipeIngredient(
+          inventoryItemId: 'inv_kopi',
+          namaBahan: 'Biji Kopi Arabica',
+          jumlahPakai: 14,
+        ),
+      ],
+      variants: [
+        MenuVariantOption(nama: 'Regular', harga: 22000),
+      ],
+    );
+
+    MenuItemModel? savedMenu;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildPosTheme(),
+        home: Scaffold(
+          body: MenuManagementPage(
+            menus: const [americano],
+            inventory: inventory,
+            settings: const CafeSettings(),
+            onSaveMenu: (m) async => savedMenu = m,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Edit Menu & Resep').first);
+    await tester.pumpAndSettle();
+
+    // Verify Kemasan Dine-In dropdown strictly contains ONLY Stok Kemasan (no Biji Kopi).
+    await tester.ensureVisible(find.text('Tanpa Kemasan Dine-In').first);
+    await tester.tap(find.text('Tanpa Kemasan Dine-In').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Cup Iced PET 16oz + Lid (pcs)'), findsOneWidget);
+    expect(
+      find.textContaining('Biji Kopi Arabica (gram) • Bahan'),
+      findsNothing,
+    );
+    await tester.tap(find.text('Cup Iced PET 16oz + Lid (pcs)').last);
+    await tester.pumpAndSettle();
+
+    // Add variant 2 (Medium) and add +4 gram Biji Kopi on top of normal 14g.
+    await tester.ensureVisible(find.text('Tambah varian'));
+    await tester.tap(find.text('Tambah varian'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Ukuran 2'));
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Ukuran').last,
+      'Medium',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga Varian (Rp)').last,
+      '26000',
+    );
+    await Scrollable.ensureVisible(
+      tester.element(find.byTooltip('Tambah bahan ke varian').last),
+      alignment: 0.4,
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, '+ Takaran').last,
+      '4',
+    );
+    await tester.tap(find.byTooltip('Tambah bahan ke varian').last);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('+ 4 gram Biji Kopi Arabica (Total: 18 gram)'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(savedMenu, isNotNull);
+    expect(savedMenu!.variants!.length, 2);
+    expect(savedMenu!.variants![1].nama, 'Medium');
+    expect(savedMenu!.variants![1].extraResep.length, 1);
+    expect(savedMenu!.variants![1].extraResep.first.jumlahPakai, 4);
+
+    // Barista kitchen ticket reflects combined 18 gram for Medium Americano.
+    final lines = ThermalPrinterService.recipeLinesForItem(
+      const OrderItem(
+        menuId: 'm_ame',
+        namaMenu: 'Americano',
+        hargaSatuan: 26000,
+        qty: 1,
+        cupSize: 'Medium',
+      ),
+      menus: [savedMenu!],
+      inventory: inventory,
+    );
+    expect(lines, contains('Biji Kopi Arabica: 18 gram'));
+  });
 }
 
 OrderModel _buildSampleTestOrder({
