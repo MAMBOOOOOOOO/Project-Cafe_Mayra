@@ -946,11 +946,6 @@ class DebugResetService {
       ];
     }
 
-    final linkedDrinkAddons =
-        buildLinkedDrinkAddons(inventory);
-    final linkedFoodAddons =
-        buildLinkedFoodAddons(inventory);
-
     final defs = <(
       String name,
       List<String> categories,
@@ -1236,9 +1231,10 @@ class DebugResetService {
             ),
             diskonTipe: PromoType.persen,
             diskonNilai: defs[i].$7,
-            customAddons: defs[i].$5
-                ? linkedDrinkAddons
-                : (isFoodBowl ? linkedFoodAddons : const []),
+            addonGroupIds: defs[i].$5
+                ? const ['grp_gula', 'grp_es', 'grp_topping_minuman']
+                : (isFoodBowl ? const ['grp_topping_makanan'] : const []),
+            customAddons: const [],
             deskripsi: defs[i].$8,
             gambarUrl: defs[i].$9,
             isAvailable: true,
@@ -1346,6 +1342,144 @@ class DebugResetService {
         inventoryItemId: keju?.itemId ?? '',
         namaBahan: keju?.namaBahan ?? '',
         jumlahPakai: keju != null ? 25 : 0,
+      ),
+    ];
+  }
+
+  /// Builds reusable Add-On Group Templates (Level Gula, Es / Suhu,
+  /// Topping Minuman, Topping Makanan) linked to matching [inventory] items.
+  static List<AddonGroupTemplate> buildLinkedAddonGroups(
+    List<InventoryItem> inventory,
+  ) {
+    InventoryItem? findInv(List<String> keys) {
+      for (final item in inventory) {
+        final lower = item.namaBahan.toLowerCase();
+        if (keys.any(lower.contains)) return item;
+      }
+      return null;
+    }
+
+    final gula = findInv(const ['gula', 'sirup gula']);
+    final esBatu = findInv(const ['es batu']);
+    final kopi = findInv(const ['espresso', 'kopi']);
+    final oat = findInv(const ['oat']);
+    final cream = findInv(const ['cheese', 'cream']);
+    final caramel = findInv(const ['caramel']);
+    final telur = findInv(const ['telur']);
+    final keju = findInv(const ['keju']);
+
+    return [
+      AddonGroupTemplate(
+        groupId: 'grp_gula',
+        judul: 'Level Gula',
+        allowMultiple: false,
+        isRequired: true,
+        options: [
+          MenuAddonOption(
+            nama: 'Normal',
+            harga: 0,
+            inventoryItemId: gula?.itemId ?? '',
+            namaBahan: gula?.namaBahan ?? '',
+            jumlahPakai: gula != null ? 15 : 0,
+          ),
+          MenuAddonOption(
+            nama: 'Less Sugar',
+            harga: 0,
+            inventoryItemId: gula?.itemId ?? '',
+            namaBahan: gula?.namaBahan ?? '',
+            jumlahPakai: gula != null ? 8 : 0,
+          ),
+          const MenuAddonOption(nama: 'No Sugar', harga: 0),
+          MenuAddonOption(
+            nama: 'Extra Sugar',
+            harga: 2000,
+            inventoryItemId: gula?.itemId ?? '',
+            namaBahan: gula?.namaBahan ?? '',
+            jumlahPakai: gula != null ? 25 : 0,
+          ),
+        ],
+      ),
+      AddonGroupTemplate(
+        groupId: 'grp_es',
+        judul: 'Es / Suhu',
+        allowMultiple: false,
+        isRequired: true,
+        options: [
+          MenuAddonOption(
+            nama: 'Normal Ice',
+            harga: 0,
+            inventoryItemId: esBatu?.itemId ?? '',
+            namaBahan: esBatu?.namaBahan ?? '',
+            jumlahPakai: esBatu != null ? 100 : 0,
+          ),
+          MenuAddonOption(
+            nama: 'Less Ice',
+            harga: 0,
+            inventoryItemId: esBatu?.itemId ?? '',
+            namaBahan: esBatu?.namaBahan ?? '',
+            jumlahPakai: esBatu != null ? 50 : 0,
+          ),
+          const MenuAddonOption(nama: 'No Ice', harga: 0),
+          const MenuAddonOption(nama: 'Hot', harga: 0),
+        ],
+      ),
+      AddonGroupTemplate(
+        groupId: 'grp_topping_minuman',
+        judul: 'Topping Minuman',
+        allowMultiple: true,
+        isRequired: false,
+        options: [
+          MenuAddonOption(
+            nama: 'Extra Espresso Shot',
+            harga: 5000,
+            inventoryItemId: kopi?.itemId ?? '',
+            namaBahan: kopi?.namaBahan ?? '',
+            jumlahPakai: kopi != null ? 18 : 0,
+          ),
+          MenuAddonOption(
+            nama: 'Oat Milk',
+            harga: 7000,
+            inventoryItemId: oat?.itemId ?? '',
+            namaBahan: oat?.namaBahan ?? '',
+            jumlahPakai: oat != null ? 60 : 0,
+          ),
+          MenuAddonOption(
+            nama: 'Cheese Foam',
+            harga: 4000,
+            inventoryItemId: cream?.itemId ?? '',
+            namaBahan: cream?.namaBahan ?? '',
+            jumlahPakai: cream != null ? 30 : 0,
+          ),
+          MenuAddonOption(
+            nama: 'Caramel Drizzle',
+            harga: 4000,
+            inventoryItemId: caramel?.itemId ?? '',
+            namaBahan: caramel?.namaBahan ?? '',
+            jumlahPakai: caramel != null ? 20 : 0,
+          ),
+        ],
+      ),
+      AddonGroupTemplate(
+        groupId: 'grp_topping_makanan',
+        judul: 'Topping Makanan',
+        allowMultiple: true,
+        isRequired: false,
+        options: [
+          MenuAddonOption(
+            nama: 'Telur Mata Sapi',
+            harga: 5000,
+            inventoryItemId: telur?.itemId ?? '',
+            namaBahan: telur?.namaBahan ?? '',
+            jumlahPakai: telur != null ? 1 : 0,
+          ),
+          MenuAddonOption(
+            nama: 'Extra Keju / Saus',
+            harga: 4000,
+            inventoryItemId: keju?.itemId ?? '',
+            namaBahan: keju?.namaBahan ?? '',
+            jumlahPakai: keju != null ? 25 : 0,
+          ),
+        ],
       ),
     ];
   }
@@ -1594,9 +1728,10 @@ class DebugResetService {
     final savedInventoryList = invMap.values.toList();
     await _firestore.collection('settings').doc('cafe').set(
       {
-        'addon_templates': buildLinkedAddonTemplates(savedInventoryList)
-            .map((a) => a.toMap())
+        'addon_groups': buildLinkedAddonGroups(savedInventoryList)
+            .map((g) => g.toMap())
             .toList(),
+        'addon_templates': const <Map<String, dynamic>>[],
         'preset_drink_addons': const <Map<String, dynamic>>[],
         'preset_food_addons': const <Map<String, dynamic>>[],
       },

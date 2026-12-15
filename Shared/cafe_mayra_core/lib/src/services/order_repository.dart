@@ -309,18 +309,13 @@ class OrderRepository {
         );
       }
 
-      // 4) Selected add-on ingredients
+      // 4) Selected add-on ingredients (both Add-On Groups & standalone custom add-ons)
       if (item.selectedAddons.isNotEmpty) {
-        final availableAddons = effectiveSettings.resolveAddonsForMenu(menu);
         for (final chosenAddon in item.selectedAddons) {
-          final lower = chosenAddon.trim().toLowerCase();
-          if (lower.isEmpty) continue;
-          for (final addon in availableAddons) {
-            if (addon.nama.trim().toLowerCase() == lower &&
-                addon.hasInventoryLink) {
-              addUsage(addon.inventoryItemId, addon.jumlahPakai * item.qty);
-              break;
-            }
+          final matched =
+              effectiveSettings.matchSelectedAddonOption(menu, chosenAddon);
+          if (matched != null && matched.hasInventoryLink) {
+            addUsage(matched.inventoryItemId, matched.jumlahPakai * item.qty);
           }
         }
       }

@@ -87,6 +87,13 @@ class InventoryRepository {
     final referencedIds = <String>{};
     for (final menu in globalMenus) {
       referencedIds.addAll(menu.referencedInventoryIds);
+      for (final group in settings.resolveAddonGroupsForMenu(menu)) {
+        for (final opt in group.options) {
+          if (opt.hasInventoryLink) {
+            referencedIds.add(opt.inventoryItemId.trim());
+          }
+        }
+      }
       for (final addon in settings.resolveAddonsForMenu(menu)) {
         if (addon.hasInventoryLink) {
           referencedIds.add(addon.inventoryItemId.trim());

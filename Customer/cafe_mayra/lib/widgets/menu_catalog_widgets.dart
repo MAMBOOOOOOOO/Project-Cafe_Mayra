@@ -465,6 +465,7 @@ class _CustomizeItemSheet extends StatefulWidget {
 class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
   int _qty = 1;
   late String _cupSize;
+  final Map<String, Set<String>> _selectedGroupOptions = {};
   final Set<String> _selectedAddonNames = {};
   final _noteCtrl = TextEditingController();
 
@@ -484,6 +485,24 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
           orElse: () => variants.isNotEmpty ? variants.first : null,
         );
     _cupSize = orderableVariant?.nama ?? '';
+
+    final groups = widget.settings.resolveAddonGroupsForMenu(widget.menu);
+    for (final group in groups) {
+      final selectedSet = <String>{};
+      if (!group.allowMultiple && group.isRequired && group.options.isNotEmpty) {
+        final firstAvail = group.options.cast<MenuAddonOption?>().firstWhere(
+              (o) => o!.isAvailableWithInventory(
+                widget.inventory,
+                inventoryById: invById,
+              ),
+              orElse: () => null,
+            );
+        if (firstAvail != null) {
+          selectedSet.add(firstAvail.nama);
+        }
+      }
+      _selectedGroupOptions[group.groupId] = selectedSet;
+    }
   }
 
   @override
@@ -652,6 +671,8 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
   Widget build(BuildContext context) {
     final availableVariants =
         widget.menu.effectiveVariants(isDrink: widget.useDrinkOptions);
+    final availableAddonGroups =
+        widget.settings.resolveAddonGroupsForMenu(widget.menu);
     final availableAddons = widget.settings.resolveAddonsForMenu(widget.menu);
     final invById = InventoryItem.buildLookupMap(widget.inventory);
     int? computedMax = widget.isOrderable
@@ -665,20 +686,43 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                 widget.maxServings)
             : widget.maxServings)
         : 0;
-    if (widget.isOrderable &&
-        widget.inventory.isNotEmpty &&
-        _selectedAddonNames.isNotEmpty) {
-      for (final addon in availableAddons) {
-        if (!_selectedAddonNames.contains(addon.nama) ||
-            !addon.hasInventoryLink) {
-          continue;
+    if (widget.isOrderable && widget.inventory.isNotEmpty) {
+      for (final group in availableAddonGroups) {
+        final chosen = _selectedGroupOptions[group.groupId] ?? const <String>{};
+        for (final opt in group.options) {
+          if (!chosen.contains(opt.nama) || !opt.hasInventoryLink) continue;
+          final inv = InventoryItem.findMatch(
+            widget.inventory,
+            opt.inventoryItemId,
+            lookupMap: invById,
+            namaBahan: opt.namaBahan,
+          );
+          final cap = inv == null || opt.jumlahPakai <= 0
+              ? 0
+              : (inv.stokSaatIni / opt.jumlahPakai).floor();
+          if (computedMax == null || cap < computedMax) {
+            computedMax = cap;
+          }
         }
-        final inv = invById[addon.inventoryItemId];
-        final addonCap = inv == null || addon.jumlahPakai <= 0
-            ? 0
-            : (inv.stokSaatIni / addon.jumlahPakai).floor();
-        if (computedMax == null || addonCap < computedMax) {
-          computedMax = addonCap;
+      }
+      if (_selectedAddonNames.isNotEmpty) {
+        for (final addon in availableAddons) {
+          if (!_selectedAddonNames.contains(addon.nama) ||
+              !addon.hasInventoryLink) {
+            continue;
+          }
+          final inv = InventoryItem.findMatch(
+            widget.inventory,
+            addon.inventoryItemId,
+            lookupMap: invById,
+            namaBahan: addon.namaBahan,
+          );
+          final addonCap = inv == null || addon.jumlahPakai <= 0
+              ? 0
+              : (inv.stokSaatIni / addon.jumlahPakai).floor();
+          if (computedMax == null || addonCap < computedMax) {
+            computedMax = addonCap;
+          }
         }
       }
     }
@@ -693,9 +737,19 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
     final basePrice = selectedVariant != null
         ? widget.menu.discountedPriceFor(selectedVariant.harga)
         : widget.menu.hargaSetelahDiskon;
-    final addonsExtra = availableAddons
-        .where((a) => _selectedAddonNames.contains(a.nama))
-        .fold<double>(0, (sum, a) => sum + a.harga);
+    double groupAddonsExtra = 0;
+    for (final group in availableAddonGroups) {
+      final chosen = _selectedGroupOptions[group.groupId] ?? const <String>{};
+      for (final opt in group.options) {
+        if (chosen.contains(opt.nama)) {
+          groupAddonsExtra += opt.harga;
+        }
+      }
+    }
+    final addonsExtra = groupAddonsExtra +
+        availableAddons
+            .where((a) => _selectedAddonNames.contains(a.nama))
+            .fold<double>(0, (sum, a) => sum + a.harga);
     final unitPrice = basePrice + addonsExtra;
     final total = unitPrice * _qty;
     final media = MediaQuery.of(context);
@@ -959,6 +1013,115 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                 },
                               ),
                             ],
+                            for (final group in availableAddonGroups) ...[
+                              const SizedBox(height: 20),
+                              _buildSectionHeader(
+                                group.judul,
+                                group.ruleBadgeLabel,
+                              ),
+                              const SizedBox(height: 10),
+                              _buildOptionGrid(
+                                itemCount: group.options.length,
+                                itemBuilder: (idx) {
+                                  final opt = group.options[idx];
+                                  final optAvailable =
+                                      opt.isAvailableWithInventory(
+                                    widget.inventory,
+                                    inventoryById: invById,
+                                  );
+                                  final chosen =
+                                      _selectedGroupOptions[group.groupId] ??
+                                          const <String>{};
+                                  final isSelected =
+                                      optAvailable && chosen.contains(opt.nama);
+                                  return _OptionSelectCard(
+                                    selected: isSelected,
+                                    disabled: !widget.isOrderable || !optAvailable,
+                                    onTap: () {
+                                      setState(() {
+                                        final set = _selectedGroupOptions
+                                            .putIfAbsent(
+                                          group.groupId,
+                                          () => <String>{},
+                                        );
+                                        if (!group.allowMultiple) {
+                                          if (isSelected && !group.isRequired) {
+                                            set.remove(opt.nama);
+                                          } else {
+                                            set
+                                              ..clear()
+                                              ..add(opt.nama);
+                                          }
+                                        } else {
+                                          if (isSelected) {
+                                            set.remove(opt.nama);
+                                          } else {
+                                            set.add(opt.nama);
+                                          }
+                                        }
+                                        if (opt.hasInventoryLink &&
+                                            widget.inventory.isNotEmpty) {
+                                          final inv = InventoryItem.findMatch(
+                                            widget.inventory,
+                                            opt.inventoryItemId,
+                                            lookupMap: invById,
+                                            namaBahan: opt.namaBahan,
+                                          );
+                                          final cap = inv == null ||
+                                                  opt.jumlahPakai <= 0
+                                              ? 0
+                                              : (inv.stokSaatIni /
+                                                      opt.jumlahPakai)
+                                                  .floor();
+                                          if (cap > 0 && _qty > cap) {
+                                            _qty = cap;
+                                          }
+                                        }
+                                      });
+                                    },
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          opt.nama,
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: isSelected
+                                                ? FontWeight.w800
+                                                : FontWeight.w600,
+                                            color: !optAvailable
+                                                ? Colors.grey.shade500
+                                                : (isSelected
+                                                    ? CustomerColors.espresso
+                                                    : CustomerColors.mutedText),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          optAvailable
+                                              ? opt.formattedPriceLabel
+                                              : 'Habis',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: isSelected || !optAvailable
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            color: !optAvailable
+                                                ? CustomerColors.danger
+                                                : (isSelected
+                                                    ? CustomerColors.caramel
+                                                    : CustomerColors.mutedText),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
                             if (availableAddons.isNotEmpty) ...[
                               const SizedBox(height: 20),
                               _buildSectionHeader(
@@ -1145,13 +1308,20 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                           onPressed: !widget.isOrderable
                               ? null
                               : () {
-                                  final selectedList = availableAddons
-                                      .where(
-                                        (a) =>
-                                            _selectedAddonNames.contains(a.nama),
-                                      )
-                                      .map((a) => a.nama)
-                                      .toList();
+                                  final selectedList = <String>[
+                                    for (final g in availableAddonGroups)
+                                      for (final opt in g.options)
+                                        if ((_selectedGroupOptions[g.groupId] ??
+                                                const <String>{})
+                                            .contains(opt.nama))
+                                          g.selectionLabelFor(opt),
+                                    ...availableAddons
+                                        .where(
+                                          (a) => _selectedAddonNames
+                                              .contains(a.nama),
+                                        )
+                                        .map((a) => a.nama),
+                                  ];
                                   widget.onAdd(
                                     OrderItem(
                                       menuId: widget.menu.menuId,

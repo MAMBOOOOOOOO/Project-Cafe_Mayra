@@ -8,6 +8,7 @@ import '../theme/pos_theme.dart';
 import '../widgets/debug_reset_dialog.dart';
 import '../widgets/operational_hours_field.dart';
 import '../widgets/relation_blocked_dialog.dart';
+import 'addon_management_page.dart';
 import 'barista_queue_page.dart';
 import 'cafe_settings_page.dart';
 import 'customer_accounts_page.dart';
@@ -30,6 +31,7 @@ enum _NavId {
   staff,
   customers,
   menuCatalog,
+  addonTemplates,
   inventory,
   mediaGallery,
   customerAppConfig,
@@ -196,6 +198,7 @@ class _PosShellState extends State<PosShell> {
               _NavId.transactions,
               _NavId.reports,
               _NavId.menuCatalog,
+              _NavId.addonTemplates,
               _NavId.inventory,
               _NavId.customerAppConfig,
               _NavId.secondDisplayConfig,
@@ -218,6 +221,7 @@ class _PosShellState extends State<PosShell> {
           _NavId.transactions,
           _NavId.reports,
           _NavId.menuCatalog,
+          _NavId.addonTemplates,
           _NavId.customerAppConfig,
           _NavId.secondDisplayConfig,
         })) {
@@ -260,6 +264,7 @@ class _PosShellState extends State<PosShell> {
               _NavId.baristaQueue,
               _NavId.reports,
               _NavId.menuCatalog,
+              _NavId.addonTemplates,
               _NavId.inventory,
             })) {
           setState(() {});
@@ -911,6 +916,8 @@ class _PosShellState extends State<PosShell> {
         return 'Customer';
       case _NavId.menuCatalog:
         return 'Katalog Menu';
+      case _NavId.addonTemplates:
+        return 'Add-On';
       case _NavId.inventory:
         return 'Stok';
       case _NavId.mediaGallery:
@@ -986,6 +993,14 @@ class _PosShellState extends State<PosShell> {
           activeBranchId: _activeBranchId,
           menuRepo: _menuRepo,
           inventoryRepo: _inventoryRepo,
+          settingsRepo: _settingsRepo,
+        );
+      case _NavId.addonTemplates:
+        return AddonManagementPage(
+          settings: _settings,
+          inventory: _inventory,
+          menus: _menus,
+          activeBranchId: _activeBranchId,
           settingsRepo: _settingsRepo,
         );
       case _NavId.inventory:
@@ -1533,6 +1548,8 @@ class _CompactNavRail extends StatelessWidget {
         return 'Laporan';
       case _NavId.menuCatalog:
         return 'Menu';
+      case _NavId.addonTemplates:
+        return 'Add-On';
       case _NavId.inventory:
         return 'Stok';
       case _NavId.mediaGallery:
@@ -1895,6 +1912,11 @@ List<_NavGroup> _buildNavGroupsForRole(
             id: _NavId.menuCatalog,
             label: 'Katalog Menu',
             icon: Icons.menu_book_outlined,
+          ),
+          _NavItem(
+            id: _NavId.addonTemplates,
+            label: 'Add-On',
+            icon: Icons.tune_rounded,
           ),
           _NavItem(
             id: _NavId.inventory,

@@ -53,18 +53,21 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
       variantName: item.cupSize,
     );
     if (item.selectedAddons.isNotEmpty) {
-      final menuAddons = widget.settings.resolveAddonsForMenu(menu);
       for (final addonName in item.selectedAddons) {
-        for (final opt in menuAddons) {
-          if (opt.nama == addonName && opt.hasInventoryLink) {
-            final inv = invById[opt.inventoryItemId];
-            final addonCap = inv == null || opt.jumlahPakai <= 0
-                ? 0
-                : (inv.stokSaatIni / opt.jumlahPakai).floor();
-            if (limit == null || addonCap < limit) {
-              limit = addonCap;
-            }
-            break;
+        final opt =
+            widget.settings.matchSelectedAddonOption(menu, addonName);
+        if (opt != null && opt.hasInventoryLink) {
+          final inv = InventoryItem.findMatch(
+            widget.inventory,
+            opt.inventoryItemId,
+            lookupMap: invById,
+            namaBahan: opt.namaBahan,
+          );
+          final addonCap = inv == null || opt.jumlahPakai <= 0
+              ? 0
+              : (inv.stokSaatIni / opt.jumlahPakai).floor();
+          if (limit == null || addonCap < limit) {
+            limit = addonCap;
           }
         }
       }

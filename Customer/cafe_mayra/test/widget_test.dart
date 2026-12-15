@@ -2071,6 +2071,88 @@ void main() {
     );
     expect(submitBtnTakeaway.onPressed, isNull);
   });
+
+  testWidgets(
+      'showCustomizeMenuSheet renders AddonGroupTemplate cards (Pilih 1 & Opsional) like Ukuran/Varian',
+      (tester) async {
+    final cart = CartController();
+    const settings = CafeSettings(
+      addonGroups: [
+        AddonGroupTemplate(
+          groupId: 'grp_gula',
+          judul: 'Level Gula',
+          allowMultiple: false,
+          isRequired: true,
+          options: [
+            MenuAddonOption(nama: 'Normal', harga: 0),
+            MenuAddonOption(nama: 'Less Sugar', harga: 0),
+          ],
+        ),
+        AddonGroupTemplate(
+          groupId: 'grp_topping',
+          judul: 'Topping Minuman',
+          allowMultiple: true,
+          isRequired: false,
+          options: [
+            MenuAddonOption(nama: 'Extra Espresso Shot', harga: 5000),
+          ],
+        ),
+      ],
+    );
+    const coffee = MenuItemModel(
+      menuId: 'm_grp_c',
+      nama: 'Cafe Latte',
+      kategori: 'Kopi Klasik',
+      harga: 25000,
+      deskripsi: 'Espresso + susu',
+      gambarUrl: '',
+      isAvailable: true,
+      variants: [MenuVariantOption(nama: 'Regular', harga: 25000)],
+      addonGroupIds: ['grp_gula', 'grp_topping'],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => ElevatedButton(
+              onPressed: () => showCustomizeMenuSheet(
+                context: ctx,
+                menu: coffee,
+                settings: settings,
+                cart: cart,
+              ),
+              child: const Text('Buka Latte'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Buka Latte'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Level Gula'), findsOneWidget);
+    expect(find.text('Topping Minuman'), findsOneWidget);
+    expect(find.text('Less Sugar'), findsOneWidget);
+    expect(find.text('Extra Espresso Shot'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Less Sugar'));
+    await tester.tap(find.text('Less Sugar'));
+    await tester.ensureVisible(find.text('Extra Espresso Shot'));
+    await tester.tap(find.text('Extra Espresso Shot'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('Tambah •'));
+    await tester.pumpAndSettle();
+
+    expect(cart.items.length, 1);
+    expect(
+      cart.items.first.selectedAddons,
+      ['Level Gula: Less Sugar', 'Topping Minuman: Extra Espresso Shot'],
+    );
+    expect(cart.items.first.hargaSatuan, 30000);
+  });
 }
 
 class _FakeCustomerInventoryRepository implements InventoryRepository {

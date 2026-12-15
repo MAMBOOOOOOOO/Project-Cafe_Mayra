@@ -509,6 +509,7 @@ class CafeSettings {
     this.customerNewMenuIds = const [],
     this.customerHomeShelves = const [],
     this.customerHomeShelvesCustomized = false,
+    this.addonGroups = const [],
     this.addonTemplates = const [],
     this.presetDrinkAddons = const [],
     this.presetFoodAddons = const [],
@@ -578,6 +579,7 @@ class CafeSettings {
   final List<String> customerNewMenuIds;
   final List<CustomerHomeShelf> customerHomeShelves;
   final bool customerHomeShelvesCustomized;
+  final List<AddonGroupTemplate> addonGroups;
   final List<MenuAddonOption> addonTemplates;
   final List<MenuAddonOption> presetDrinkAddons;
   final List<MenuAddonOption> presetFoodAddons;
@@ -638,11 +640,65 @@ class CafeSettings {
     return cats.any(categoryUsesDrinkOptions);
   }
 
-  /// Mengembalikan daftar Add-On efektif untuk [menu].
+  /// Mengembalikan daftar Grup Add-On aktif untuk [menu] sesuai `addonGroupIds`
+  /// yang dinyalakan pada produk, menjaga urutan dari [addonGroups].
+  List<AddonGroupTemplate> resolveAddonGroupsForMenu(MenuItemModel menu) {
+    if (menu.addonGroupIds.isEmpty || addonGroups.isEmpty) return const [];
+    final enabled = menu.addonGroupIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (enabled.isEmpty) return const [];
+    return addonGroups
+        .where(
+          (g) => enabled.contains(g.groupId.trim()) && g.options.isNotEmpty,
+        )
+        .toList();
+  }
+
+  /// Mengembalikan daftar Add-On lepas (non-grup) efektif untuk [menu].
   /// Tidak ada add-on otomatis berdasarkan kategori; hanya add-on yang
   /// diaktifkan atau ditambahkan secara eksplisit pada produk.
   List<MenuAddonOption> resolveAddonsForMenu(MenuItemModel menu) {
     return menu.customAddons ?? const [];
+  }
+
+  /// Mencocokkan label add-on terpilih (baik format grup `"Judul: Opsi"` maupun
+  /// nama opsi polos untuk add-on lepas/lama) ke [MenuAddonOption] pada [menu].
+  MenuAddonOption? matchSelectedAddonOption(
+    MenuItemModel menu,
+    String selectedLabel,
+  ) {
+    final lower = selectedLabel.trim().toLowerCase();
+    if (lower.isEmpty) return null;
+
+    // 1) Exact match against active add-on groups ("Judul: Nama Opsi")
+    final groups = resolveAddonGroupsForMenu(menu);
+    for (final g in groups) {
+      for (final opt in g.options) {
+        if (g.selectionLabelFor(opt).toLowerCase() == lower) {
+          return opt;
+        }
+      }
+    }
+
+    // 2) Match against standalone custom add-ons on the menu
+    for (final opt in resolveAddonsForMenu(menu)) {
+      if (opt.nama.trim().toLowerCase() == lower) {
+        return opt;
+      }
+    }
+
+    // 3) Fallback: plain option name inside active groups (legacy orders)
+    for (final g in groups) {
+      for (final opt in g.options) {
+        if (opt.nama.trim().toLowerCase() == lower) {
+          return opt;
+        }
+      }
+    }
+
+    return null;
   }
 
   /// Mengembalikan susunan rak Beranda Aplikasi Customer secara dinamis.
@@ -1048,6 +1104,12 @@ class CafeSettings {
           const <String>[],
       customerHomeShelves: parsedShelves,
       customerHomeShelvesCustomized: customizedShelvesFlag,
+      addonGroups: (map['addon_groups'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(AddonGroupTemplate.fromMap)
+              .where((g) => g.judul.isNotEmpty)
+              .toList() ??
+          const <AddonGroupTemplate>[],
       addonTemplates: () {
         if (map.containsKey('addon_templates')) {
           return parseAddonList('addon_templates', const []);
@@ -1165,6 +1227,7 @@ class CafeSettings {
       'customer_home_shelves':
           customerHomeShelves.map((s) => s.toMap()).toList(),
       'customer_home_shelves_customized': customerHomeShelvesCustomized,
+      'addon_groups': addonGroups.map((g) => g.toMap()).toList(),
       'addon_templates': addonTemplates.map((a) => a.toMap()).toList(),
       'preset_drink_addons': presetDrinkAddons.map((a) => a.toMap()).toList(),
       'preset_food_addons': presetFoodAddons.map((a) => a.toMap()).toList(),
@@ -1231,6 +1294,7 @@ class CafeSettings {
     List<String>? customerNewMenuIds,
     List<CustomerHomeShelf>? customerHomeShelves,
     bool? customerHomeShelvesCustomized,
+    List<AddonGroupTemplate>? addonGroups,
     List<MenuAddonOption>? addonTemplates,
     List<MenuAddonOption>? presetDrinkAddons,
     List<MenuAddonOption>? presetFoodAddons,
@@ -1302,6 +1366,7 @@ class CafeSettings {
       customerHomeShelves: customerHomeShelves ?? this.customerHomeShelves,
       customerHomeShelvesCustomized:
           customerHomeShelvesCustomized ?? this.customerHomeShelvesCustomized,
+      addonGroups: addonGroups ?? this.addonGroups,
       addonTemplates: addonTemplates ?? this.addonTemplates,
       presetDrinkAddons: presetDrinkAddons ?? this.presetDrinkAddons,
       presetFoodAddons: presetFoodAddons ?? this.presetFoodAddons,

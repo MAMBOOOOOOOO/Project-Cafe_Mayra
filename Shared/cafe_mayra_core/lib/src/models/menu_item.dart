@@ -111,6 +111,82 @@ class MenuAddonOption {
   }
 }
 
+/// Reusable Add-On Group Template (e.g. "Level Gula", "Es / Suhu",
+/// "Topping Minuman") containing selectable [MenuAddonOption] choices.
+class AddonGroupTemplate {
+  const AddonGroupTemplate({
+    required this.groupId,
+    required this.judul,
+    this.allowMultiple = false,
+    this.isRequired = true,
+    this.options = const [],
+  });
+
+  final String groupId;
+  final String judul;
+  /// `false` = single-select ("Pilih 1"), `true` = multi-select ("Opsional").
+  final bool allowMultiple;
+  /// When single-select and required, the first available option is selected by default.
+  final bool isRequired;
+  final List<MenuAddonOption> options;
+
+  String get ruleBadgeLabel {
+    if (allowMultiple) return 'Opsional';
+    return isRequired ? 'Pilih 1' : 'Pilih 1 • Opsional';
+  }
+
+  /// Canonical stored label in `OrderItem.selectedAddons` so options with the
+  /// same name across different groups (e.g. `Normal` in `Level Gula` and
+  /// `Es / Suhu`) never collide and stay readable on receipts & barista tickets.
+  String selectionLabelFor(MenuAddonOption option) =>
+      '${judul.trim()}: ${option.nama.trim()}';
+
+  AddonGroupTemplate copyWith({
+    String? groupId,
+    String? judul,
+    bool? allowMultiple,
+    bool? isRequired,
+    List<MenuAddonOption>? options,
+  }) {
+    return AddonGroupTemplate(
+      groupId: groupId ?? this.groupId,
+      judul: judul ?? this.judul,
+      allowMultiple: allowMultiple ?? this.allowMultiple,
+      isRequired: isRequired ?? this.isRequired,
+      options: options ?? this.options,
+    );
+  }
+
+  factory AddonGroupTemplate.fromMap(Map<String, dynamic> map) {
+    final rawOptions = map['options'] as List<dynamic>? ?? const [];
+    final judul = ((map['judul'] as String?) ?? '').trim();
+    final rawId = ((map['group_id'] as String?) ?? '').trim();
+    return AddonGroupTemplate(
+      groupId: rawId.isNotEmpty
+          ? rawId
+          : 'grp_${judul.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}',
+      judul: judul,
+      allowMultiple: (map['allow_multiple'] as bool?) ?? false,
+      isRequired: (map['is_required'] as bool?) ?? true,
+      options: rawOptions
+          .whereType<Map<String, dynamic>>()
+          .map(MenuAddonOption.fromMap)
+          .where((o) => o.nama.isNotEmpty)
+          .toList(),
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'group_id': groupId,
+      'judul': judul,
+      'allow_multiple': allowMultiple,
+      'is_required': isRequired,
+      'options': options.map((o) => o.toMap()).toList(),
+    };
+  }
+}
+
 class MenuVariantOption {
   const MenuVariantOption({
     required this.nama,
@@ -447,6 +523,7 @@ class MenuItemModel {
     this.useDrinkOptions,
     this.largeUpcharge = 5000,
     this.variants,
+    this.addonGroupIds = const [],
     this.customAddons,
     required this.deskripsi,
     required this.gambarUrl,
@@ -473,6 +550,8 @@ class MenuItemModel {
   final bool? useDrinkOptions;
   final double largeUpcharge;
   final List<MenuVariantOption>? variants;
+  /// IDs of [AddonGroupTemplate]s enabled for this menu product.
+  final List<String> addonGroupIds;
   final List<MenuAddonOption>? customAddons;
   final String deskripsi;
   final String gambarUrl;
@@ -913,6 +992,12 @@ class MenuItemModel {
               .where((v) => v.nama.isNotEmpty)
               .toList()
           : null,
+      addonGroupIds: (map['addon_group_ids'] as List<dynamic>?)
+              ?.whereType<String>()
+              .map((s) => s.trim())
+              .where((s) => s.isNotEmpty)
+              .toList() ??
+          const <String>[],
       customAddons: hasAddonsKey && rawAddons != null
           ? rawAddons
               .whereType<Map<String, dynamic>>()
@@ -960,6 +1045,7 @@ class MenuItemModel {
       'large_upcharge': largeUpcharge,
       if (variants != null)
         'variants': variants!.map((v) => v.toMap()).toList(),
+      if (addonGroupIds.isNotEmpty) 'addon_group_ids': addonGroupIds,
       if (customAddons != null)
         'addons': customAddons!.map((a) => a.toMap()).toList(),
       'deskripsi': deskripsi,
@@ -992,6 +1078,7 @@ class MenuItemModel {
     bool? useDrinkOptions,
     double? largeUpcharge,
     List<MenuVariantOption>? variants,
+    List<String>? addonGroupIds,
     List<MenuAddonOption>? customAddons,
     String? deskripsi,
     String? gambarUrl,
@@ -1016,6 +1103,7 @@ class MenuItemModel {
       useDrinkOptions: useDrinkOptions ?? this.useDrinkOptions,
       largeUpcharge: largeUpcharge ?? this.largeUpcharge,
       variants: variants ?? this.variants,
+      addonGroupIds: addonGroupIds ?? this.addonGroupIds,
       customAddons: customAddons ?? this.customAddons,
       deskripsi: deskripsi ?? this.deskripsi,
       gambarUrl: gambarUrl ?? this.gambarUrl,

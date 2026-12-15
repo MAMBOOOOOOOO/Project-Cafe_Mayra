@@ -605,6 +605,8 @@ class _PosCashierPageState extends State<PosCashierPage>
     final noteCtrl = TextEditingController();
     final isDrink = widget.settings.menuUsesDrinkOptions(menu);
     final availableVariants = menu.effectiveVariants(isDrink: isDrink);
+    final availableAddonGroups =
+        widget.settings.resolveAddonGroupsForMenu(menu);
     final availableAddons = widget.settings.resolveAddonsForMenu(menu);
     final invById = InventoryItem.buildLookupMap(_branchInventory);
     final orderableVariant = availableVariants.cast<MenuVariantOption?>().firstWhere(
@@ -617,6 +619,23 @@ class _PosCashierPageState extends State<PosCashierPage>
           orElse: () => availableVariants.isNotEmpty ? availableVariants.first : null,
         );
     String selectedVariantName = orderableVariant?.nama ?? '';
+    final Map<String, Set<String>> chosenGroupOptionNames = {};
+    for (final group in availableAddonGroups) {
+      final selectedSet = <String>{};
+      if (!group.allowMultiple && group.isRequired && group.options.isNotEmpty) {
+        final firstAvail = group.options.cast<MenuAddonOption?>().firstWhere(
+              (o) => o!.isAvailableWithInventory(
+                _branchInventory,
+                inventoryById: invById,
+              ),
+              orElse: () => null,
+            );
+        if (firstAvail != null) {
+          selectedSet.add(firstAvail.nama);
+        }
+      }
+      chosenGroupOptionNames[group.groupId] = selectedSet;
+    }
     final Set<String> chosenAddonNames = {};
 
     final quickNotes = widget.settings.quickNotePresets;
@@ -637,9 +656,19 @@ class _PosCashierPageState extends State<PosCashierPage>
           final basePrice = selectedVariant != null
               ? menu.discountedPriceFor(selectedVariant.harga)
               : menu.hargaSetelahDiskon;
-          final addonsExtra = availableAddons
-              .where((a) => chosenAddonNames.contains(a.nama))
-              .fold<double>(0, (sum, a) => sum + a.harga);
+          double groupAddonsExtra = 0;
+          for (final g in availableAddonGroups) {
+            final chosen = chosenGroupOptionNames[g.groupId] ?? const <String>{};
+            for (final opt in g.options) {
+              if (chosen.contains(opt.nama)) {
+                groupAddonsExtra += opt.harga;
+              }
+            }
+          }
+          final addonsExtra = groupAddonsExtra +
+              availableAddons
+                  .where((a) => chosenAddonNames.contains(a.nama))
+                  .fold<double>(0, (sum, a) => sum + a.harga);
           final unitPrice = basePrice + addonsExtra;
           final maxServings = menu.maxServingsFromInventory(
             _branchInventory,
@@ -1029,6 +1058,147 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 ),
                                 const SizedBox(height: 12),
                               ],
+                              for (final group in availableAddonGroups) ...[
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                                  textBaseline: TextBaseline.alphabetic,
+                                  children: [
+                                    Text(
+                                      group.judul,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 14,
+                                        color: PosColors.espresso,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      group.ruleBadgeLabel,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: PosColors.mutedText,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: group.options.map((opt) {
+                                    final optAvailable =
+                                        opt.isAvailableWithInventory(
+                                      _branchInventory,
+                                      inventoryById: invById,
+                                    );
+                                    final chosenSet =
+                                        chosenGroupOptionNames[group.groupId] ??
+                                            <String>{};
+                                    final selected = optAvailable &&
+                                        chosenSet.contains(opt.nama);
+                                    return InkWell(
+                                      borderRadius: BorderRadius.circular(14),
+                                      onTap: optAvailable
+                                          ? () {
+                                              setDialogState(() {
+                                                final set =
+                                                    chosenGroupOptionNames
+                                                        .putIfAbsent(
+                                                  group.groupId,
+                                                  () => <String>{},
+                                                );
+                                                if (!group.allowMultiple) {
+                                                  if (selected &&
+                                                      !group.isRequired) {
+                                                    set.remove(opt.nama);
+                                                  } else {
+                                                    set
+                                                      ..clear()
+                                                      ..add(opt.nama);
+                                                  }
+                                                } else {
+                                                  if (selected) {
+                                                    set.remove(opt.nama);
+                                                  } else {
+                                                    set.add(opt.nama);
+                                                  }
+                                                }
+                                              });
+                                            }
+                                          : null,
+                                      child: AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 150),
+                                        constraints: const BoxConstraints(
+                                          minWidth: 108,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 10,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: !optAvailable
+                                              ? Colors.grey.shade200
+                                              : (selected
+                                                  ? Colors.white
+                                                  : PosColors.softCream),
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: !optAvailable
+                                                ? Colors.grey.shade300
+                                                : (selected
+                                                    ? PosColors.caramel
+                                                    : Colors.transparent),
+                                            width: selected ? 1.8 : 1,
+                                          ),
+                                        ),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              opt.nama,
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: selected
+                                                    ? FontWeight.w800
+                                                    : FontWeight.w600,
+                                                color: !optAvailable
+                                                    ? Colors.grey.shade500
+                                                    : (selected
+                                                        ? PosColors.espresso
+                                                        : PosColors.mutedText),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              optAvailable
+                                                  ? opt.formattedPriceLabel
+                                                  : 'Habis',
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: selected ||
+                                                        !optAvailable
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500,
+                                                color: !optAvailable
+                                                    ? PosColors.danger
+                                                    : (selected
+                                                        ? PosColors.caramel
+                                                        : PosColors.mutedText),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                                const SizedBox(height: 12),
+                              ],
                               if (availableAddons.isNotEmpty) ...[
                                 const Row(
                                   children: [
@@ -1269,18 +1439,31 @@ class _PosCashierPageState extends State<PosCashierPage>
       final basePrice = selectedVariant != null
           ? menu.discountedPriceFor(selectedVariant.harga)
           : menu.hargaSetelahDiskon;
+      final selectedLabels = <String>[];
+      double addonsExtra = 0;
+      for (final g in availableAddonGroups) {
+        final chosen = chosenGroupOptionNames[g.groupId] ?? const <String>{};
+        for (final opt in g.options) {
+          if (chosen.contains(opt.nama)) {
+            selectedLabels.add(g.selectionLabelFor(opt));
+            addonsExtra += opt.harga;
+          }
+        }
+      }
       final selectedList = availableAddons
           .where((a) => chosenAddonNames.contains(a.nama))
           .toList();
-      final addonsExtra =
-          selectedList.fold<double>(0, (sum, a) => sum + a.harga);
+      for (final a in selectedList) {
+        selectedLabels.add(a.nama);
+        addonsExtra += a.harga;
+      }
       _addMenuToCart(
         menu,
         qty: qty,
         cupSize: availableVariants.isNotEmpty ? selectedVariantName : '',
         sugar: '-',
         ice: '-',
-        selectedAddons: selectedList.map((a) => a.nama).toList(),
+        selectedAddons: selectedLabels,
         unitPriceOverride: basePrice + addonsExtra,
         note: noteCtrl.text.trim(),
       );

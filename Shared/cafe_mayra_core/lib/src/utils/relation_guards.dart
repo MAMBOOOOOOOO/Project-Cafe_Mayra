@@ -64,12 +64,21 @@ class RelationGuards {
       return inRecipe || inVariant || inTakeaway || inCustomAddon;
     }).toList();
 
-    final usedByPresetAddons = [
-      ...settings.presetDrinkAddons,
-      ...settings.presetFoodAddons,
-    ].where((a) => matchIds.contains(a.inventoryItemId.trim())).toList();
+    final usedByTemplateAddons = <String>[];
+    for (final group in settings.addonGroups) {
+      for (final opt in group.options) {
+        if (matchIds.contains(opt.inventoryItemId.trim())) {
+          usedByTemplateAddons.add('${group.judul}: ${opt.nama}');
+        }
+      }
+    }
+    for (final a in settings.allAddonTemplates) {
+      if (matchIds.contains(a.inventoryItemId.trim())) {
+        usedByTemplateAddons.add(a.nama);
+      }
+    }
 
-    if (usedByMenus.isEmpty && usedByPresetAddons.isEmpty) {
+    if (usedByMenus.isEmpty && usedByTemplateAddons.isEmpty) {
       return const RelationCheckResult();
     }
 
@@ -81,10 +90,9 @@ class RelationGuards {
         'Bahan baku $label masih dipakai di resep/kemasan/add-on ${usedByMenus.length} menu (${_formatPreview(menuNames)}). Hapus relasi dari menu terkait terlebih dahulu.',
       );
     }
-    if (usedByPresetAddons.isNotEmpty) {
-      final addonNames = usedByPresetAddons.map((a) => a.nama).toList();
+    if (usedByTemplateAddons.isNotEmpty) {
       reasons.add(
-        'Bahan baku $label masih dipakai di Add-On Global (${_formatPreview(addonNames)}). Lepas dari Kustomisasi Menu terlebih dahulu.',
+        'Bahan baku $label masih dipakai di Template Add-On (${_formatPreview(usedByTemplateAddons)}). Lepas dari menu Add-On terlebih dahulu.',
       );
     }
     return RelationCheckResult(reasons: reasons);

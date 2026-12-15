@@ -2189,9 +2189,19 @@ void main() {
         latte.resep.any((r) => r.namaBahan.toLowerCase().contains('cup')),
         isFalse,
       );
-      final latteAddons = latte.customAddons ?? const [];
+      final seededSettings = CafeSettings(
+        addonGroups:
+            DebugResetService.buildLinkedAddonGroups(bundle.inventory),
+      );
+      final latteGroups = seededSettings.resolveAddonGroupsForMenu(latte);
       expect(
-        latteAddons.any(
+        latteGroups.map((g) => g.judul).toList(),
+        ['Level Gula', 'Es / Suhu', 'Topping Minuman'],
+      );
+      final latteGroupOptions =
+          latteGroups.expand((g) => g.options).toList();
+      expect(
+        latteGroupOptions.any(
           (a) =>
               a.nama == 'Oat Milk' &&
               a.hasInventoryLink &&
@@ -2904,6 +2914,109 @@ void main() {
         menus: const [globalAmericano],
       );
       expect(delCheck.hasRelations, isTrue);
+    });
+
+    test(
+        'AddonGroupTemplate round-trips, avoids option name collisions, deducts stock, and guards deletion',
+        () {
+      const gulaGroup = AddonGroupTemplate(
+        groupId: 'grp_gula',
+        judul: 'Level Gula',
+        allowMultiple: false,
+        isRequired: true,
+        options: [
+          MenuAddonOption(
+            nama: 'Normal',
+            harga: 0,
+            inventoryItemId: 'inv_gula',
+            namaBahan: 'Sirup Gula',
+            jumlahPakai: 15,
+          ),
+          MenuAddonOption(nama: 'No Sugar', harga: 0),
+        ],
+      );
+      const esGroup = AddonGroupTemplate(
+        groupId: 'grp_es',
+        judul: 'Es / Suhu',
+        allowMultiple: false,
+        isRequired: true,
+        options: [
+          MenuAddonOption(
+            nama: 'Normal',
+            harga: 0,
+            inventoryItemId: 'inv_es',
+            namaBahan: 'Es Batu',
+            jumlahPakai: 100,
+          ),
+          MenuAddonOption(nama: 'Hot', harga: 0),
+        ],
+      );
+
+      final parsed = CafeSettings.fromMap(
+        const CafeSettings(addonGroups: [gulaGroup, esGroup]).toMap(),
+      );
+      expect(parsed.addonGroups.length, 2);
+      expect(parsed.addonGroups.first.ruleBadgeLabel, 'Pilih 1');
+
+      const kopi = MenuItemModel(
+        menuId: 'm_kopi',
+        nama: 'Americano',
+        kategori: 'Kopi Klasik',
+        harga: 20000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+        addonGroupIds: ['grp_gula', 'grp_es'],
+      );
+      expect(
+        parsed.resolveAddonGroupsForMenu(kopi).map((g) => g.judul).toList(),
+        ['Level Gula', 'Es / Suhu'],
+      );
+
+      final order = OrderModel(
+        orderId: 'o_grp',
+        orderNumber: 'TRX-1612-2026-001',
+        customerId: 'c1',
+        customerName: 'Tamu',
+        kasirId: 'k1',
+        tipeOrder: OrderType.posWeb,
+        tipeLayanan: ServiceType.dineIn,
+        items: const [
+          OrderItem(
+            menuId: 'm_kopi',
+            namaMenu: 'Americano',
+            hargaSatuan: 20000,
+            qty: 2,
+            selectedAddons: ['Level Gula: Normal', 'Es / Suhu: Normal'],
+          ),
+        ],
+        subtotal: 40000,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: 40000,
+        metodeBayar: PaymentMethod.qris,
+        uangDiterima: 40000,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.selesai,
+        createdAt: DateTime(2026, 12, 16),
+      );
+      final usage = OrderRepository.computeInventoryUsage(
+        order,
+        const [kopi],
+        settings: parsed,
+      );
+      expect(usage['inv_gula'], 30);
+      expect(usage['inv_es'], 200);
+
+      final guard = RelationGuards.checkInventoryDelete(
+        itemId: 'inv_gula',
+        menus: const [],
+        settings: parsed,
+      );
+      expect(guard.hasRelations, isTrue);
+      expect(guard.message, contains('Level Gula: Normal'));
     });
   });
 }

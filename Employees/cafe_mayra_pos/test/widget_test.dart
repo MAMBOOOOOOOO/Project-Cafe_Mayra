@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
+import 'package:cafe_mayra_pos/screens/addon_management_page.dart';
 import 'package:cafe_mayra_pos/screens/barista_queue_page.dart';
 import 'package:cafe_mayra_pos/screens/cafe_settings_page.dart';
 import 'package:cafe_mayra_pos/screens/customer_accounts_page.dart';
@@ -5520,6 +5521,128 @@ void main() {
       ),
       isTrue,
     );
+  });
+
+  testWidgets(
+      'AddonManagementPage creates AddonGroupTemplate with live preview and MenuManagementPage toggles it on products',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    CafeSettings? savedAddonSettings;
+    final now = DateTime(2026, 12, 16);
+    final inventory = [
+      InventoryItem(
+        itemId: 'inv_gula',
+        namaBahan: 'Sirup Gula Aren',
+        stokSaatIni: 3000,
+        satuan: 'ml',
+        batasMinimum: 500,
+        updatedAt: now,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AddonManagementPage(
+            settings: const CafeSettings(),
+            inventory: inventory,
+            onSaveSettings: (updated) async => savedAddonSettings = updated,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Template Add-On'), findsOneWidget);
+    await tester.tap(find.text('Buat Template'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Judul Add-On'),
+      'Level Gula',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Pilihan'),
+      'Normal',
+    );
+    await tester.tap(find.byTooltip('Tambah Pilihan'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Pilihan'),
+      'Extra Sugar',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga (0 = Gratis)'),
+      '2000',
+    );
+    await tester.tap(find.byTooltip('Tambah Pilihan'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('PREVIEW TAMPILAN'), findsOneWidget);
+    await tester.tap(find.text('Simpan Template'));
+    await tester.pumpAndSettle();
+
+    expect(savedAddonSettings, isNotNull);
+    expect(savedAddonSettings!.addonGroups.length, 1);
+    final createdGroup = savedAddonSettings!.addonGroups.first;
+    expect(createdGroup.judul, 'Level Gula');
+    expect(createdGroup.allowMultiple, isFalse);
+    expect(createdGroup.ruleBadgeLabel, 'Pilih 1');
+    expect(
+      createdGroup.options.map((o) => o.nama).toList(),
+      ['Normal', 'Extra Sugar'],
+    );
+
+    // Verify MenuManagementPage can toggle this created AddonGroupTemplate ON
+    MenuItemModel? savedMenu;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuManagementPage(
+            menus: const [],
+            inventory: inventory,
+            settings: savedAddonSettings!,
+            onSaveMenu: (m) async => savedMenu = m,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Tambah Menu'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Menu'),
+      'Es Kopi Susu',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga Normal (Rp)'),
+      '22000',
+    );
+
+    final dialogScrollView = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(SingleChildScrollView),
+    );
+    await tester.drag(dialogScrollView.first, const Offset(0, -1600));
+    await tester.pumpAndSettle();
+
+    final groupTitle = find.text('Level Gula');
+    await tester.ensureVisible(groupTitle);
+    await tester.tap(groupTitle);
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 aktif'), findsOneWidget);
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(savedMenu, isNotNull);
+    expect(savedMenu!.addonGroupIds, [createdGroup.groupId]);
   });
 }
 

@@ -1527,6 +1527,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   late List<String> _selectedCategories;
   late String _labelVisual;
   late final List<_EditableVariantRow> _variantRows = [];
+  late Set<String> _enabledAddonGroupIds;
   late List<MenuAddonOption> _addons;
   late List<MenuAddonOption> _availableTemplates;
   final List<MenuAddonOption> _addedTemplates = [];
@@ -1659,6 +1660,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       _variantRows.add(_EditableVariantRow(nama: 'Regular', hargaText: ''));
     }
 
+    _enabledAddonGroupIds = Set<String>.from(e?.addonGroupIds ?? const []);
     _availableTemplates =
         List<MenuAddonOption>.from(widget.settings.allAddonTemplates);
     _addons = List<MenuAddonOption>.from(
@@ -1835,6 +1837,10 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
               hasVariantExtraResep)
           ? variants
           : const [],
+      addonGroupIds: widget.settings.addonGroups
+          .where((g) => _enabledAddonGroupIds.contains(g.groupId))
+          .map((g) => g.groupId)
+          .toList(),
       customAddons: _addons
           .map(
             (a) => a.hasInventoryLink
@@ -1914,8 +1920,170 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     });
   }
 
+  Widget _buildAddonGroupsToggleSection() {
+    final groups = widget.settings.addonGroups;
+    if (groups.isEmpty) return const SizedBox.shrink();
+    final allSelected =
+        groups.every((g) => _enabledAddonGroupIds.contains(g.groupId));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'TEMPLATE GRUP ADD-ON',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.5,
+                  color: PosColors.mutedText,
+                ),
+              ),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () {
+                setState(() {
+                  if (allSelected) {
+                    _enabledAddonGroupIds.clear();
+                  } else {
+                    _enabledAddonGroupIds
+                      ..clear()
+                      ..addAll(groups.map((g) => g.groupId));
+                  }
+                });
+              },
+              child: Text(
+                allSelected ? 'Matikan Semua' : 'Pilih Semua',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ...groups.map((group) {
+          final active = _enabledAddonGroupIds.contains(group.groupId);
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Material(
+              color: active ? Colors.white : PosColors.softCream,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: active ? PosColors.caramel : PosColors.border,
+                  width: active ? 1.5 : 1,
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => setState(() {
+                  if (active) {
+                    _enabledAddonGroupIds.remove(group.groupId);
+                  } else {
+                    _enabledAddonGroupIds.add(group.groupId);
+                  }
+                }),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 8, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                Text(
+                                  group.judul,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: PosColors.espresso,
+                                  ),
+                                ),
+                                Text(
+                                  group.ruleBadgeLabel,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: PosColors.mutedText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Switch(
+                            value: active,
+                            onChanged: (v) => setState(() {
+                              if (v) {
+                                _enabledAddonGroupIds.add(group.groupId);
+                              } else {
+                                _enabledAddonGroupIds.remove(group.groupId);
+                              }
+                            }),
+                          ),
+                        ],
+                      ),
+                      if (group.options.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: group.options.map((opt) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? PosColors.softCream
+                                    : Colors.white.withValues(alpha: 0.7),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: PosColors.border),
+                              ),
+                              child: Text(
+                                '${opt.nama} (${opt.formattedPriceLabel})',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: active
+                                      ? PosColors.espresso
+                                      : PosColors.mutedText,
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
   Widget _buildTemplateAddonToggleSection() {
     if (_availableTemplates.isEmpty) {
+      if (widget.settings.addonGroups.isNotEmpty) {
+        return const SizedBox.shrink();
+      }
       return Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -1933,7 +2101,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
             SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Belum ada Template Add-On. Buat di bawah (centang "Simpan sebagai Template") atau lewat tombol "Template Add-On" di halaman Katalog.',
+                'Belum ada Template Add-On. Buat grup add-on (mis. Level Gula, Es / Suhu, Topping) lewat menu "Add-On" di navbar kiri, atau tambahkan add-on kustom di bawah.',
                 style: TextStyle(
                   fontSize: 12,
                   color: PosColors.mutedText,
@@ -3507,13 +3675,14 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                       ),
                     ),
 
-                    // 6. Add-On Produk (Template Toggle + Custom)
+                    // 6. Add-On Produk (Template Grup Toggle + Custom)
                     _buildSectionCard(
                       icon: Icons.tune_rounded,
                       title: 'Add-On Produk',
                       subtitle:
-                          'Nyalakan template add-on berbasis bahan baku (mis. Gula, Es Batu, topping) yang berlaku untuk produk ini, atau tambah add-on kustom.',
-                      trailing: _addons.isNotEmpty
+                          'Nyalakan template grup add-on (mis. Level Gula, Es / Suhu, Topping) yang berlaku untuk produk ini, atau tambah add-on kustom.',
+                      trailing: (_enabledAddonGroupIds.length + _addons.length) >
+                              0
                           ? Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 9,
@@ -3524,7 +3693,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                 borderRadius: BorderRadius.circular(999),
                               ),
                               child: Text(
-                                '${_addons.length} aktif',
+                                '${_enabledAddonGroupIds.length + _addons.length} aktif',
                                 style: const TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
@@ -3536,6 +3705,10 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          _buildAddonGroupsToggleSection(),
+                          if (widget.settings.addonGroups.isNotEmpty &&
+                              _availableTemplates.isNotEmpty)
+                            const SizedBox(height: 8),
                           _buildTemplateAddonToggleSection(),
                           const Divider(height: 22),
                           _sectionLabel('Tambah Add-On Kustom (Opsional)'),
