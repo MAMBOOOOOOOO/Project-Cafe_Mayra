@@ -1535,8 +1535,6 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   late List<RecipeIngredient> _recipes;
   String? _selectedInvId;
   String _addonInvId = '';
-  String _takeawayPackInvId = '';
-  String _takeawayPackName = '';
   String? _formError;
 
   List<InventoryItem> get _scopedInventory {
@@ -1619,18 +1617,25 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     _labelVisual = e?.labelVisual.trim() ?? '';
 
     if (e != null) {
+      final legacyTakeawayId = e.takeawayPackagingInventoryItemId.trim();
+      final legacyTakeawayName = e.takeawayPackagingNamaBahan.trim();
       final existingVariants = e.effectiveVariants(isDrink: isDrink);
       if (existingVariants.isNotEmpty) {
         for (final v in existingVariants) {
+          final takeId = v.effectiveTakeawayPackagingId.isNotEmpty
+              ? v.effectiveTakeawayPackagingId
+              : legacyTakeawayId;
+          final takeName = v.effectiveTakeawayPackagingId.isNotEmpty
+              ? v.effectiveTakeawayPackagingName
+              : legacyTakeawayName;
           _variantRows.add(
             _EditableVariantRow(
               nama: v.nama,
               hargaText: v.harga > 0 ? v.harga.round().toString() : '',
               dineInPackagingInventoryItemId: v.effectiveDineInPackagingId,
               dineInPackagingNamaBahan: v.effectiveDineInPackagingName,
-              takeawayPackagingInventoryItemId:
-                  v.effectiveTakeawayPackagingId,
-              takeawayPackagingNamaBahan: v.effectiveTakeawayPackagingName,
+              takeawayPackagingInventoryItemId: takeId,
+              takeawayPackagingNamaBahan: takeName,
               extraResep: v.extraResep,
             ),
           );
@@ -1640,6 +1645,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
           _EditableVariantRow(
             nama: 'Regular',
             hargaText: e.harga > 0 ? e.harga.round().toString() : '',
+            takeawayPackagingInventoryItemId: legacyTakeawayId,
+            takeawayPackagingNamaBahan: legacyTakeawayName,
           ),
         );
       }
@@ -1654,21 +1661,10 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
         ? existingBranch
         : (widget.existing == null ? widget.activeBranchId.trim() : '');
     _recipes = List<RecipeIngredient>.from(e?.resep ?? const []);
-    _takeawayPackInvId = e?.takeawayPackagingInventoryItemId.trim() ?? '';
-    _takeawayPackName = e?.takeawayPackagingNamaBahan.trim() ?? '';
     if (_scopedInventory.isNotEmpty) {
       final bahanBakuItems = _inventoryForCategory(InventoryCategory.bahanBaku);
       _selectedInvId =
           bahanBakuItems.isNotEmpty ? bahanBakuItems.first.itemId : null;
-      if (_takeawayPackInvId.isNotEmpty &&
-          InventoryItem.findMatch(_scopedInventory, _takeawayPackInvId) ==
-              null) {
-        _takeawayPackInvId = '';
-        _takeawayPackName = '';
-      }
-    } else {
-      _takeawayPackInvId = '';
-      _takeawayPackName = '';
     }
   }
 
@@ -1851,9 +1847,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
             ),
           )
           .toList(),
-      takeawayPackagingInventoryItemId:
-          _canonicalizeIdForMenu(_takeawayPackInvId),
-      takeawayPackagingNamaBahan: _takeawayPackName,
+      takeawayPackagingInventoryItemId: '',
+      takeawayPackagingNamaBahan: '',
       takeawayPackagingQty: 1,
     );
   }
@@ -3449,45 +3444,6 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                 ),
                               );
                             }),
-                          ],
-                          if (scopedInventory.isNotEmpty) ...[
-                            const Divider(height: 22),
-                            _sectionLabel(
-                              'Kemasan Takeaway Tambahan / Bowl (Opsional)',
-                            ),
-                            DropdownButtonFormField<String>(
-                              initialValue:
-                                  _resolveDropdownInvId(_takeawayPackInvId),
-                              isExpanded: true,
-                              decoration: _cleanInputDecoration(
-                                labelText: 'Pilih Kemasan Takeaway',
-                              ),
-                              items: [
-                                const DropdownMenuItem(
-                                  value: '',
-                                  child: Text(
-                                    'Tanpa Kemasan Takeaway',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                ..._inventoryForCategory(
-                                  InventoryCategory.kemasan,
-                                  includeItemId: _takeawayPackInvId,
-                                ).map(
-                                  (inv) => _buildInventoryDropdownItem(
-                                    inv,
-                                    InventoryCategory.kemasan,
-                                  ),
-                                ),
-                              ],
-                              onChanged: (v) {
-                                if (v == null) return;
-                                setState(() {
-                                  _takeawayPackInvId = v;
-                                  _takeawayPackName = _inventoryNameById(v);
-                                });
-                              },
-                            ),
                           ],
                         ],
                       ),
