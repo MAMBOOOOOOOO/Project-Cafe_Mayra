@@ -1187,7 +1187,13 @@ void main() {
     await tester.tap(find.text('Tambah Menu'));
     await tester.pumpAndSettle();
     expect(find.text('Menu Tersedia untuk Dipesan'), findsNothing);
-    expect(find.textContaining('Extra Espresso Shot'), findsNothing);
+    final extraShotChip = tester.widget<FilterChip>(
+      find.ancestor(
+        of: find.textContaining('Extra Espresso Shot'),
+        matching: find.byType(FilterChip),
+      ),
+    );
+    expect(extraShotChip.selected, isFalse);
     await tester.enterText(
       find.widgetWithText(TextField, 'Nama Menu'),
       'Paket Kopi Pagi',
@@ -5367,6 +5373,71 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Rp 30.000'), findsAtLeastNWidgets(1));
     expect(find.text('Rp 50.000'), findsNothing);
+  });
+
+  testWidgets(
+      'MenuManagementPage lets user toggle drink & food add-ons and sugar/ice switch during product creation',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    MenuItemModel? savedMenu;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuManagementPage(
+            menus: const [],
+            inventory: const [],
+            settings: const CafeSettings(),
+            onSaveMenu: (m) async => savedMenu = m,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Tambah Menu'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Menu'),
+      'Paket Bundling Kopi + Nasi',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga Normal (Rp)'),
+      '45000',
+    );
+
+    final dialogScrollView = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(SingleChildScrollView),
+    );
+    await tester.drag(dialogScrollView.first, const Offset(0, -1400));
+    await tester.pumpAndSettle();
+
+    // Toggle both a drink add-on and a food add-on on the same product
+    final drinkAddonChip = find.textContaining('Extra Espresso Shot');
+    await tester.ensureVisible(drinkAddonChip);
+    await tester.tap(drinkAddonChip);
+    await tester.pumpAndSettle();
+
+    final foodAddonChip = find.textContaining('Telur Mata Sapi');
+    await tester.ensureVisible(foodAddonChip);
+    await tester.tap(foodAddonChip);
+    await tester.pumpAndSettle();
+
+    expect(find.text('2 aktif'), findsOneWidget);
+
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(savedMenu, isNotNull);
+    expect(savedMenu!.useDrinkOptions, isTrue);
+    expect(
+      savedMenu!.customAddons!.map((a) => a.nama).toList(),
+      ['Extra Espresso Shot', 'Telur Mata Sapi'],
+    );
   });
 }
 

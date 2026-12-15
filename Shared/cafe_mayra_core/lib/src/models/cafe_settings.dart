@@ -620,6 +620,7 @@ class CafeSettings {
   /// `Snack & Pastry`, `Rice Bowl`), menu tetap dianggap makanan walau juga
   /// masuk kategori sorotan seperti `Signature Mayra`.
   bool menuUsesDrinkOptions(MenuItemModel menu) {
+    if (menu.useDrinkOptions != null) return menu.useDrinkOptions!;
     final cats = menu.resolvedCategories;
     if (cats.isEmpty) return true;
     if (cats.any((c) => !categoryUsesDrinkOptions(c))) {

@@ -447,6 +447,7 @@ class MenuItemModel {
     this.diskonNilai = 0,
     this.labelVisual = '',
     this.hasSizeOption,
+    this.useDrinkOptions,
     this.largeUpcharge = 5000,
     this.variants,
     this.customAddons,
@@ -470,6 +471,9 @@ class MenuItemModel {
   final double diskonNilai;
   final String labelVisual;
   final bool? hasSizeOption;
+  /// Per-product override for showing Sugar & Ice/Temp drink options.
+  /// `null` falls back to category rules.
+  final bool? useDrinkOptions;
   final double largeUpcharge;
   final List<MenuVariantOption>? variants;
   final List<MenuAddonOption>? customAddons;
@@ -903,6 +907,7 @@ class MenuItemModel {
       diskonNilai: ((map['diskon_nilai'] as num?) ?? 0).toDouble(),
       labelVisual: ((map['label_visual'] as String?) ?? '').trim(),
       hasSizeOption: map['has_size_option'] as bool?,
+      useDrinkOptions: map['use_drink_options'] as bool?,
       largeUpcharge: ((map['large_upcharge'] as num?) ?? 5000).toDouble(),
       variants: hasVariantsKey && rawVariants != null
           ? rawVariants
@@ -954,6 +959,7 @@ class MenuItemModel {
       'diskon_nilai': diskonNilai,
       'label_visual': labelVisual,
       if (hasSizeOption != null) 'has_size_option': hasSizeOption,
+      if (useDrinkOptions != null) 'use_drink_options': useDrinkOptions,
       'large_upcharge': largeUpcharge,
       if (variants != null)
         'variants': variants!.map((v) => v.toMap()).toList(),
@@ -986,6 +992,7 @@ class MenuItemModel {
     double? diskonNilai,
     String? labelVisual,
     bool? hasSizeOption,
+    bool? useDrinkOptions,
     double? largeUpcharge,
     List<MenuVariantOption>? variants,
     List<MenuAddonOption>? customAddons,
@@ -1009,6 +1016,7 @@ class MenuItemModel {
       diskonNilai: diskonNilai ?? this.diskonNilai,
       labelVisual: labelVisual ?? this.labelVisual,
       hasSizeOption: hasSizeOption ?? this.hasSizeOption,
+      useDrinkOptions: useDrinkOptions ?? this.useDrinkOptions,
       largeUpcharge: largeUpcharge ?? this.largeUpcharge,
       variants: variants ?? this.variants,
       customAddons: customAddons ?? this.customAddons,

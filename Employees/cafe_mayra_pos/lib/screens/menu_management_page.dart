@@ -1529,6 +1529,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   late String _labelVisual;
   late final List<_EditableVariantRow> _variantRows = [];
   late List<MenuAddonOption> _addons;
+  late bool _useDrinkOptions;
+  bool _drinkOptionsTouched = false;
   late bool _isAvailable;
   late String _branchId;
   late _MenuDiscountMode _discountMode;
@@ -1657,7 +1659,14 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       _variantRows.add(_EditableVariantRow(nama: 'Regular', hargaText: ''));
     }
 
-    _addons = List<MenuAddonOption>.from(e?.customAddons ?? const []);
+    _addons = List<MenuAddonOption>.from(
+      e != null
+          ? (e.customAddons ?? widget.settings.resolveAddonsForMenu(e))
+          : const <MenuAddonOption>[],
+    );
+    _useDrinkOptions =
+        e != null ? widget.settings.menuUsesDrinkOptions(e) : isDrink;
+    _drinkOptionsTouched = e?.useDrinkOptions != null;
     _isAvailable = e?.isAvailable ?? true;
     final existingBranch = e?.branchId.trim() ?? '';
     _branchId = existingBranch.isNotEmpty
@@ -1823,6 +1832,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       diskonNilai: overrideDiscount ?? _effectiveDiscountInput,
       labelVisual: _labelVisual,
       hasSizeOption: hasMultiVariants,
+      useDrinkOptions: _useDrinkOptions,
       variants: (hasMultiVariants ||
               hasConfiguredPackaging ||
               hasVariantExtraResep)
@@ -1870,6 +1880,124 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
         _addons.add(normalized);
       }
     });
+  }
+
+  bool _isAddonActive(MenuAddonOption addon) {
+    final key = addon.nama.trim().toLowerCase();
+    return _addons.any((a) => a.nama.trim().toLowerCase() == key);
+  }
+
+  void _togglePresetAddon(MenuAddonOption preset) {
+    final key = preset.nama.trim().toLowerCase();
+    setState(() {
+      final idx =
+          _addons.indexWhere((a) => a.nama.trim().toLowerCase() == key);
+      if (idx >= 0) {
+        _addons.removeAt(idx);
+      } else {
+        _addons.add(preset);
+      }
+    });
+  }
+
+  void _toggleAllPresetGroup(List<MenuAddonOption> group) {
+    if (group.isEmpty) return;
+    final allSelected = group.every(_isAddonActive);
+    setState(() {
+      if (allSelected) {
+        final keys = group.map((g) => g.nama.trim().toLowerCase()).toSet();
+        _addons.removeWhere((a) => keys.contains(a.nama.trim().toLowerCase()));
+      } else {
+        for (final preset in group) {
+          if (!_isAddonActive(preset)) {
+            _addons.add(preset);
+          }
+        }
+      }
+    });
+  }
+
+  Widget _buildPresetAddonToggleGroup({
+    required String title,
+    required List<MenuAddonOption> presets,
+  }) {
+    if (presets.isEmpty) return const SizedBox.shrink();
+    final allSelected = presets.every(_isAddonActive);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title.toUpperCase(),
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.5,
+                  color: PosColors.mutedText,
+                ),
+              ),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () => _toggleAllPresetGroup(presets),
+              child: Text(
+                allSelected ? 'Matikan Semua' : 'Pilih Semua',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: presets.map((preset) {
+            final active = _isAddonActive(preset);
+            return FilterChip(
+              selected: active,
+              showCheckmark: false,
+              selectedColor: PosColors.espresso,
+              backgroundColor: PosColors.softCream,
+              shape: const StadiumBorder(),
+              side: BorderSide(
+                color: active ? PosColors.espresso : PosColors.border,
+              ),
+              visualDensity: VisualDensity.compact,
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    active ? Icons.check_rounded : Icons.add_rounded,
+                    size: 14,
+                    color: active ? Colors.white : PosColors.caramel,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    '${preset.nama} (+${CurrencyFormatter.formatIdr(preset.harga)})',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                      color: active ? Colors.white : PosColors.espresso,
+                    ),
+                  ),
+                ],
+              ),
+              onSelected: (_) => _togglePresetAddon(preset),
+            );
+          }).toList(),
+        ),
+      ],
+    );
   }
 
   void _addCustomAddonFromInputs() {
@@ -2648,6 +2776,10 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                             cat.nama.trim().toLowerCase(),
                                       );
                                     }
+                                    if (!_drinkOptionsTouched) {
+                                      _useDrinkOptions =
+                                          _anySelectedCategoryIsDrink();
+                                    }
                                   });
                                 },
                               );
@@ -3325,15 +3457,86 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                       ),
                     ),
 
-                    // 6. Add-On / Topping Berbayar
+                    // 6. Add-On & Opsi Kustomisasi Produk
                     _buildSectionCard(
-                      icon: Icons.add_circle_outline,
-                      title: 'Add-On / Topping Berbayar (Manual)',
+                      icon: Icons.tune_rounded,
+                      title: 'Add-On & Opsi Kustomisasi',
                       subtitle:
-                          'Tambahkan opsi add-on khusus untuk menu ini dan kaitkan ke stok bahan bila perlu.',
+                          'Aktifkan opsi Gula/Es serta pilih add-on mana saja yang tersedia untuk produk ini.',
+                      trailing: _addons.isNotEmpty
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: PosColors.espresso,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '${_addons.length} aktif',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            )
+                          : null,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          Material(
+                            color: PosColors.softCream,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: const BorderSide(color: PosColors.border),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: SwitchListTile(
+                              dense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 2,
+                              ),
+                              title: const Text(
+                                'Tampilkan Level Gula & Es / Suhu',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: PosColors.espresso,
+                                ),
+                              ),
+                              subtitle: const Text(
+                                'Nyalakan untuk minuman atau paket bundling yang berisi minuman.',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: PosColors.mutedText,
+                                ),
+                              ),
+                              value: _useDrinkOptions,
+                              onChanged: (v) => setState(() {
+                                _useDrinkOptions = v;
+                                _drinkOptionsTouched = true;
+                              }),
+                            ),
+                          ),
+                          if (widget.settings.presetDrinkAddons.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            _buildPresetAddonToggleGroup(
+                              title: 'Add-On Minuman',
+                              presets: widget.settings.presetDrinkAddons,
+                            ),
+                          ],
+                          if (widget.settings.presetFoodAddons.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            _buildPresetAddonToggleGroup(
+                              title: 'Add-On Makanan',
+                              presets: widget.settings.presetFoodAddons,
+                            ),
+                          ],
+                          const Divider(height: 22),
+                          _sectionLabel('Tambah Add-On Kustom (Opsional)'),
                           Row(
                             children: [
                               Expanded(
@@ -3427,33 +3630,52 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               ],
                             ),
                           ],
-                          if (_addons.isNotEmpty) ...[
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: _addons.asMap().entries.map((entry) {
-                                final idx = entry.key;
-                                final a = entry.value;
-                                final invNote = a.hasInventoryLink
-                                    ? ' • ${a.namaBahan} (${_formatRecipeQty(a.jumlahPakai)})'
-                                    : '';
-                                return InputChip(
-                                  visualDensity: VisualDensity.compact,
-                                  backgroundColor: PosColors.softCream,
-                                  label: Text(
-                                    '${a.nama} (+${CurrencyFormatter.formatIdr(a.harga)})$invNote',
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
+                          Builder(
+                            builder: (_) {
+                              final presetNames = widget.settings.allPresetAddons
+                                  .map((p) => p.nama.trim().toLowerCase())
+                                  .toSet();
+                              final customOnlyEntries = _addons
+                                  .asMap()
+                                  .entries
+                                  .where(
+                                    (e) => !presetNames.contains(
+                                      e.value.nama.trim().toLowerCase(),
                                     ),
-                                  ),
-                                  onDeleted: () =>
-                                      setState(() => _addons.removeAt(idx)),
-                                );
-                              }).toList(),
-                            ),
-                          ],
+                                  )
+                                  .toList();
+                              if (customOnlyEntries.isEmpty) {
+                                return const SizedBox.shrink();
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: customOnlyEntries.map((entry) {
+                                    final idx = entry.key;
+                                    final a = entry.value;
+                                    final invNote = a.hasInventoryLink
+                                        ? ' • ${a.namaBahan} (${_formatRecipeQty(a.jumlahPakai)})'
+                                        : '';
+                                    return InputChip(
+                                      visualDensity: VisualDensity.compact,
+                                      backgroundColor: PosColors.softCream,
+                                      label: Text(
+                                        '${a.nama} (+${CurrencyFormatter.formatIdr(a.harga)})$invNote',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      onDeleted: () =>
+                                          setState(() => _addons.removeAt(idx)),
+                                    );
+                                  }).toList(),
+                                ),
+                              );
+                            },
+                          ),
                         ],
                       ),
                     ),
