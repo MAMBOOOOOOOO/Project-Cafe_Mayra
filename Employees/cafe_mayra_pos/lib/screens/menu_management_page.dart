@@ -2081,7 +2081,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
           children: [
             const Expanded(
               child: Text(
-                'Menggunakan Resep Normal di bawah.',
+                'Menggunakan Resep Normal di atas.',
                 style: TextStyle(fontSize: 11.5, color: PosColors.mutedText),
               ),
             ),
@@ -2694,7 +2694,149 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                       ),
                     ),
 
-                    // 3. Ukuran / Varian, Harga & Kemasan (Dine-In + Takeaway)
+                    // 3. Resep Bahan Baku & HPP
+                    _buildSectionCard(
+                      icon: Icons.restaurant_menu_outlined,
+                      title: 'Resep Bahan Baku & HPP',
+                      trailing: previewHpp > 0
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: PosColors.sage.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                'HPP: ${CurrencyFormatter.formatIdr(previewHpp)}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: PosColors.sage,
+                                ),
+                              ),
+                            )
+                          : null,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_inventoryForCategory(InventoryCategory.bahanBaku)
+                              .isEmpty)
+                            const Text(
+                              'Belum ada bahan baku di inventori.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: PosColors.amber,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            )
+                          else
+                            Row(
+                              children: [
+                                Expanded(
+                                  flex: 3,
+                                  child: DropdownButtonFormField<String>(
+                                    initialValue: _inventoryForCategory(
+                                            InventoryCategory.bahanBaku)
+                                        .any((i) => i.itemId == _selectedInvId)
+                                        ? _selectedInvId
+                                        : _inventoryForCategory(
+                                                InventoryCategory.bahanBaku)
+                                            .first
+                                            .itemId,
+                                    isExpanded: true,
+                                    decoration: _cleanInputDecoration(
+                                      labelText: 'Pilih Bahan',
+                                    ),
+                                    items: _inventoryForCategory(
+                                            InventoryCategory.bahanBaku)
+                                        .map(
+                                          (inv) => _buildInventoryDropdownItem(
+                                            inv,
+                                            InventoryCategory.bahanBaku,
+                                          ),
+                                        )
+                                        .toList(),
+                                    onChanged: (v) =>
+                                        setState(() => _selectedInvId = v),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                SizedBox(
+                                  width: 104,
+                                  child: TextField(
+                                    controller: _qtyCtrl,
+                                    inputFormatters:
+                                        InputValidators.unsignedDecimal(),
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                    decoration: _cleanInputDecoration(
+                                      labelText: 'Takaran',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                IconButton.filledTonal(
+                                  tooltip: 'Tambah Bahan ke Resep',
+                                  onPressed: _addIngredient,
+                                  icon: const Icon(Icons.add_rounded),
+                                ),
+                              ],
+                            ),
+                          if (_recipes.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            ..._recipes.asMap().entries.map((entry) {
+                              final idx = entry.key;
+                              final ing = entry.value;
+                              final unit = _unitFor(ing.inventoryItemId);
+                              final amtText = _formatRecipeQty(ing.jumlahPakai);
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: PosColors.softCream,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: PosColors.border),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${ing.namaBahan}: $amtText${unit.isNotEmpty ? ' $unit' : ''}',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(),
+                                      onPressed: () =>
+                                          setState(() => _recipes.removeAt(idx)),
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 18,
+                                        color: PosColors.danger,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }),
+                          ],
+                        ],
+                      ),
+                    ),
+
+                    // 4. Ukuran / Varian, Harga & Kemasan (Dine-In + Takeaway)
                     _buildSectionCard(
                       icon: Icons.straighten_rounded,
                       title: 'Ukuran / Varian & Kemasan',
@@ -3302,148 +3444,6 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                 );
                               }).toList(),
                             ),
-                          ],
-                        ],
-                      ),
-                    ),
-
-                    // 7. Resep Bahan Baku & HPP
-                    _buildSectionCard(
-                      icon: Icons.restaurant_menu_outlined,
-                      title: 'Resep Bahan Baku & HPP',
-                      trailing: previewHpp > 0
-                          ? Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: PosColors.sage.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                'HPP: ${CurrencyFormatter.formatIdr(previewHpp)}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  color: PosColors.sage,
-                                ),
-                              ),
-                            )
-                          : null,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (_inventoryForCategory(InventoryCategory.bahanBaku)
-                              .isEmpty)
-                            const Text(
-                              'Belum ada bahan baku di inventori.',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: PosColors.amber,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            )
-                          else
-                            Row(
-                              children: [
-                                Expanded(
-                                  flex: 3,
-                                  child: DropdownButtonFormField<String>(
-                                    initialValue: _inventoryForCategory(
-                                            InventoryCategory.bahanBaku)
-                                        .any((i) => i.itemId == _selectedInvId)
-                                        ? _selectedInvId
-                                        : _inventoryForCategory(
-                                                InventoryCategory.bahanBaku)
-                                            .first
-                                            .itemId,
-                                    isExpanded: true,
-                                    decoration: _cleanInputDecoration(
-                                      labelText: 'Pilih Bahan',
-                                    ),
-                                    items: _inventoryForCategory(
-                                            InventoryCategory.bahanBaku)
-                                        .map(
-                                          (inv) => _buildInventoryDropdownItem(
-                                            inv,
-                                            InventoryCategory.bahanBaku,
-                                          ),
-                                        )
-                                        .toList(),
-                                    onChanged: (v) =>
-                                        setState(() => _selectedInvId = v),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                SizedBox(
-                                  width: 104,
-                                  child: TextField(
-                                    controller: _qtyCtrl,
-                                    inputFormatters:
-                                        InputValidators.unsignedDecimal(),
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                      decimal: true,
-                                    ),
-                                    decoration: _cleanInputDecoration(
-                                      labelText: 'Takaran',
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                IconButton.filledTonal(
-                                  tooltip: 'Tambah Bahan ke Resep',
-                                  onPressed: _addIngredient,
-                                  icon: const Icon(Icons.add_rounded),
-                                ),
-                              ],
-                            ),
-                          if (_recipes.isNotEmpty) ...[
-                            const SizedBox(height: 10),
-                            ..._recipes.asMap().entries.map((entry) {
-                              final idx = entry.key;
-                              final ing = entry.value;
-                              final unit = _unitFor(ing.inventoryItemId);
-                              final amtText = _formatRecipeQty(ing.jumlahPakai);
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 6),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: PosColors.softCream,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: PosColors.border),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        '${ing.namaBahan}: $amtText${unit.isNotEmpty ? ' $unit' : ''}',
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
-                                      onPressed: () =>
-                                          setState(() => _recipes.removeAt(idx)),
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        size: 18,
-                                        color: PosColors.danger,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }),
                           ],
                         ],
                       ),
