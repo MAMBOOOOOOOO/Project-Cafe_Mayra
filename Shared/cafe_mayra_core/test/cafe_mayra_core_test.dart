@@ -2085,6 +2085,31 @@ void main() {
         isTrue,
       );
       expect(latteVariants.every((v) => v.hasPackaging), isTrue);
+      // Medium & Large carry additive extraResep and distinct cup sizes.
+      final mediumVar = latteVariants.firstWhere((v) => v.nama == 'Medium');
+      final largeVar = latteVariants.firstWhere((v) => v.nama == 'Large');
+      expect(mediumVar.hasExtraResep, isTrue);
+      expect(largeVar.hasExtraResep, isTrue);
+      expect(
+        mediumVar.effectiveTakeawayPackagingName.toLowerCase(),
+        contains('18oz'),
+      );
+      expect(
+        largeVar.effectiveTakeawayPackagingName.toLowerCase(),
+        contains('22oz'),
+      );
+      expect(
+        latte.calculateHpp(bundle.inventory, variantName: 'Large'),
+        greaterThan(
+          latte.calculateHpp(bundle.inventory, variantName: 'Medium'),
+        ),
+      );
+      expect(
+        latte.calculateHpp(bundle.inventory, variantName: 'Medium'),
+        greaterThan(
+          latte.calculateHpp(bundle.inventory, variantName: 'Regular'),
+        ),
+      );
       // Cup should NOT be duplicated in base recipe when cup variants carry packaging.
       expect(
         latte.resep.any((r) => r.namaBahan.toLowerCase().contains('cup')),
@@ -2102,11 +2127,22 @@ void main() {
       );
 
       final bowlFood = bundle.menus.firstWhere(
-        (m) => m.hasTakeawayPackaging,
+        (m) =>
+            m.hasTakeawayPackaging &&
+            m.kategori.toLowerCase().contains('makanan'),
       );
       expect(
         bowlFood.takeawayPackagingNamaBahan.toLowerCase(),
         contains('bowl'),
+      );
+      final pastryFood = bundle.menus.firstWhere(
+        (m) =>
+            m.hasTakeawayPackaging &&
+            m.kategori.toLowerCase().contains('pastry'),
+      );
+      expect(
+        pastryFood.takeawayPackagingNamaBahan.toLowerCase(),
+        contains('bento'),
       );
     });
 
@@ -2152,7 +2188,7 @@ void main() {
       final samples = DebugResetService.buildSampleInventory(nowOverride: now);
       expect(
         samples.where((i) => i.kategori == InventoryCategory.kemasan).length,
-        5,
+        7,
       );
       expect(
         samples.where((i) => i.kategori == InventoryCategory.bahanBaku).length,

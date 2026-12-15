@@ -733,8 +733,10 @@ class DebugResetService {
       ('Es Batu Kristal Food Grade', 'Kristal Ice', InventoryCategory.bahanBaku, 20000, 'gram', 4000, 10000, 30000),
       ('Air Mineral Galon (Panas/Dingin)', 'Aqua', InventoryCategory.bahanBaku, 38000, 'ml', 5000, 19000, 19000),
       ('Cup Iced PET 16oz + Lid', 'Starindo Pack', InventoryCategory.kemasan, 350, 'pcs', 75, 50, 57500),
+      ('Cup Iced PET 18oz Medium + Lid', 'Starindo Pack', InventoryCategory.kemasan, 300, 'pcs', 60, 50, 65000),
       ('Cup Iced PET 22oz Large + Lid', 'Starindo Pack', InventoryCategory.kemasan, 250, 'pcs', 50, 50, 72500),
       ('Cup Hot Paper 12oz + Sleeve', 'Starindo Pack', InventoryCategory.kemasan, 250, 'pcs', 50, 50, 65000),
+      ('Cup Hot Paper 16oz Large + Sleeve', 'Starindo Pack', InventoryCategory.kemasan, 220, 'pcs', 45, 50, 75000),
       ('Paper Bowl 650ml + Lid', 'EcoPack', InventoryCategory.kemasan, 180, 'pcs', 40, 50, 85000),
       ('Kotak Bento & Kantong Takeaway', 'EcoPack', InventoryCategory.kemasan, 200, 'pcs', 40, 50, 80000),
       ('Telur Ayam (Telur Mata Sapi)', 'Farm Fresh', InventoryCategory.bahanBaku, 60, 'pcs', 12, 15, 33000),
@@ -821,19 +823,56 @@ class DebugResetService {
     }
 
     final cupIced16 = findInv(const ['16oz', 'iced pet 16']);
-    final cupIced22 = findInv(const ['22oz', 'large']);
-    final cupHot12 = findInv(const ['12oz', 'hot paper']);
+    final cupIced18 = findInv(const ['18oz', 'medium']);
+    final cupIced22 = findInv(const ['22oz', 'iced pet 22']);
+    final cupHot12 = findInv(const ['12oz', 'hot paper 12']);
+    final cupHot16 = findInv(const ['hot paper 16', '16oz large']);
     final paperBowl = findInv(const ['paper bowl', 'bowl']);
+    final kotakBento = findInv(const ['kotak bento', 'bento']);
+
+    List<RecipeIngredient> buildExtraRecipe(
+      List<RecipeIngredient> baseRecipe,
+      double ratio,
+    ) {
+      if (baseRecipe.isEmpty || ratio <= 0) return const [];
+      final extras = <RecipeIngredient>[];
+      for (final ing in baseRecipe) {
+        if (ing.inventoryItemId.trim().isEmpty || ing.jumlahPakai <= 0) {
+          continue;
+        }
+        final raw = ing.jumlahPakai * ratio;
+        final double rounded;
+        if (raw >= 20) {
+          rounded = (raw / 5).round() * 5.0;
+        } else if (raw >= 1) {
+          rounded = raw.roundToDouble();
+        } else {
+          rounded = ((raw * 10).round() / 10.0).clamp(0.1, 1.0);
+        }
+        if (rounded > 0) {
+          extras.add(
+            RecipeIngredient(
+              inventoryItemId: ing.inventoryItemId,
+              namaBahan: ing.namaBahan,
+              jumlahPakai: rounded,
+            ),
+          );
+        }
+      }
+      return extras;
+    }
 
     List<MenuVariantOption>? buildCupVariants({
       required String name,
       required bool hasSize,
       required double price,
       required double upcharge,
+      required List<RecipeIngredient> baseRecipe,
     }) {
       if (!hasSize) return null;
       final lower = name.toLowerCase();
       if (lower.contains('hot')) {
+        final largeHotCup = cupHot16 ?? cupHot12;
         return [
           MenuVariantOption(
             nama: 'Hot 12oz',
@@ -848,16 +887,19 @@ class DebugResetService {
           MenuVariantOption(
             nama: 'Large Hot',
             harga: price + upcharge,
-            dineInPackagingInventoryItemId: cupHot12?.itemId ?? '',
-            dineInPackagingNamaBahan: cupHot12?.namaBahan ?? '',
+            dineInPackagingInventoryItemId: largeHotCup?.itemId ?? '',
+            dineInPackagingNamaBahan: largeHotCup?.namaBahan ?? '',
             dineInPackagingQty: 1,
-            takeawayPackagingInventoryItemId: cupHot12?.itemId ?? '',
-            takeawayPackagingNamaBahan: cupHot12?.namaBahan ?? '',
+            takeawayPackagingInventoryItemId: largeHotCup?.itemId ?? '',
+            takeawayPackagingNamaBahan: largeHotCup?.namaBahan ?? '',
             takeawayPackagingQty: 1,
+            extraResep: buildExtraRecipe(baseRecipe, 0.4),
           ),
         ];
       }
-      final largeCup = cupIced22 ?? cupIced16;
+      final mediumCup = cupIced18 ?? cupIced16;
+      final largeCup = cupIced22 ?? cupIced18 ?? cupIced16;
+      final mediumUpcharge = ((upcharge * 0.5) / 500).round() * 500.0;
       return [
         MenuVariantOption(
           nama: 'Regular',
@@ -870,14 +912,15 @@ class DebugResetService {
           takeawayPackagingQty: 1,
         ),
         MenuVariantOption(
-          nama: 'Hot 12oz',
-          harga: price,
-          dineInPackagingInventoryItemId: cupHot12?.itemId ?? '',
-          dineInPackagingNamaBahan: cupHot12?.namaBahan ?? '',
+          nama: 'Medium',
+          harga: price + (mediumUpcharge > 0 ? mediumUpcharge : 2500),
+          dineInPackagingInventoryItemId: mediumCup?.itemId ?? '',
+          dineInPackagingNamaBahan: mediumCup?.namaBahan ?? '',
           dineInPackagingQty: 1,
-          takeawayPackagingInventoryItemId: cupHot12?.itemId ?? '',
-          takeawayPackagingNamaBahan: cupHot12?.namaBahan ?? '',
+          takeawayPackagingInventoryItemId: mediumCup?.itemId ?? '',
+          takeawayPackagingNamaBahan: mediumCup?.namaBahan ?? '',
           takeawayPackagingQty: 1,
+          extraResep: buildExtraRecipe(baseRecipe, 0.25),
         ),
         MenuVariantOption(
           nama: 'Large',
@@ -887,6 +930,17 @@ class DebugResetService {
           dineInPackagingQty: 1,
           takeawayPackagingInventoryItemId: largeCup?.itemId ?? '',
           takeawayPackagingNamaBahan: largeCup?.namaBahan ?? '',
+          takeawayPackagingQty: 1,
+          extraResep: buildExtraRecipe(baseRecipe, 0.5),
+        ),
+        MenuVariantOption(
+          nama: 'Hot 12oz',
+          harga: price,
+          dineInPackagingInventoryItemId: cupHot12?.itemId ?? '',
+          dineInPackagingNamaBahan: cupHot12?.namaBahan ?? '',
+          dineInPackagingQty: 1,
+          takeawayPackagingInventoryItemId: cupHot12?.itemId ?? '',
+          takeawayPackagingNamaBahan: cupHot12?.namaBahan ?? '',
           takeawayPackagingQty: 1,
         ),
       ];
@@ -1156,6 +1210,14 @@ class DebugResetService {
         () {
           final isFoodBowl =
               defs[i].$2.any((c) => c.toLowerCase().contains('makanan'));
+          final isPastrySnack = defs[i].$2.any(
+            (c) =>
+                c.toLowerCase().contains('pastry') ||
+                c.toLowerCase().contains('snack'),
+          );
+          final builtRecipe = buildRecipe(defs[i].$10);
+          final takeawayPack =
+              isFoodBowl ? paperBowl : (isPastrySnack ? kotakBento : null);
           return MenuItemModel(
             menuId: 'sample_menu_${seedOffset + i + 1}',
             nama: defs[i].$1,
@@ -1170,6 +1232,7 @@ class DebugResetService {
               hasSize: defs[i].$5,
               price: defs[i].$3,
               upcharge: defs[i].$6,
+              baseRecipe: builtRecipe,
             ),
             diskonTipe: PromoType.persen,
             diskonNilai: defs[i].$7,
@@ -1179,11 +1242,9 @@ class DebugResetService {
             deskripsi: defs[i].$8,
             gambarUrl: defs[i].$9,
             isAvailable: true,
-            resep: buildRecipe(defs[i].$10),
-            takeawayPackagingInventoryItemId:
-                isFoodBowl ? (paperBowl?.itemId ?? '') : '',
-            takeawayPackagingNamaBahan:
-                isFoodBowl ? (paperBowl?.namaBahan ?? '') : '',
+            resep: builtRecipe,
+            takeawayPackagingInventoryItemId: takeawayPack?.itemId ?? '',
+            takeawayPackagingNamaBahan: takeawayPack?.namaBahan ?? '',
             takeawayPackagingQty: 1,
             updatedAt: now,
           );
