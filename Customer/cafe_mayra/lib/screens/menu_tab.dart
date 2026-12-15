@@ -747,6 +747,7 @@ class _MenuTabState extends State<MenuTab> {
                 orderRepo: widget.orderRepo,
                 settings: widget.settings,
                 catalog: allMenus,
+                inventory: branchInventory,
                 selectedBranchId: activeBranch.branchId,
                 onOrderPlaced: widget.onOrderPlaced,
               ),

@@ -255,10 +255,18 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   Future<void> _pickRange() async {
+    final defaultFirst = DateTime(2024);
+    final minFirstDate = _startDate.isBefore(defaultFirst)
+        ? DateTime(_startDate.year, _startDate.month, _startDate.day)
+        : defaultFirst;
+    final defaultLast = DateTime.now().add(const Duration(days: 365));
+    final maxLastDate = _endDate.isAfter(defaultLast)
+        ? DateTime(_endDate.year, _endDate.month, _endDate.day)
+        : defaultLast;
     final picked = await showDateRangePicker(
       context: context,
-      firstDate: DateTime(2024),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+      firstDate: minFirstDate,
+      lastDate: maxLastDate,
       initialDateRange: DateTimeRange(start: _startDate, end: _endDate),
     );
     if (!mounted || picked == null) return;

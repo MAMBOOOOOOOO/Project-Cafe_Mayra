@@ -1651,7 +1651,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                   : totalHarga;
               final roundingDelta = payableTotal - totalHarga;
               final received = isCash
-                  ? (double.tryParse(cashCtrl.text.trim()) ?? 0)
+                  ? (InputValidators.parseRupiah(cashCtrl.text) ?? 0)
                   : payableTotal;
               final rawChange = OrderCalculator.calculateRawChange(
                 totalHarga: payableTotal,
@@ -1661,16 +1661,16 @@ class _PosCashierPageState extends State<PosCashierPage>
                 totalHarga: payableTotal,
                 uangDiterima: received,
               );
+              final cashEnough = !isCash || received >= payableTotal;
               final hasValidCustomerSelection =
                   !isCustomerAccountMode || selectedCustomerId.isNotEmpty;
-              final canConfirm =
-                  (!isCash || received >= payableTotal) &&
-                      hasValidCustomerSelection;
+              final canConfirm = cashEnough && hasValidCustomerSelection;
               final quickSuggestions =
                   OrderCalculator.smartCashSuggestions(payableTotal);
 
               final qCust = customerCtrl.text.trim().toLowerCase();
               final matchedCustomers = widget.customers.where((c) {
+                if (c.isGuest) return false;
                 if (qCust.isEmpty) return true;
                 return c.nama.toLowerCase().contains(qCust) ||
                     c.whatsapp.toLowerCase().contains(qCust) ||
@@ -1813,6 +1813,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                           TextField(
                             key: const ValueKey('payment_guest_name'),
                             controller: guestNameCtrl,
+                            inputFormatters: InputValidators.maxLength(80),
                             onChanged: (_) => setDialogState(() {}),
                             decoration: InputDecoration(
                               hintText: 'Masukkan nama guest (opsional)',
@@ -2029,6 +2030,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                         const SizedBox(height: 6),
                         TextField(
                           controller: noteInputCtrl,
+                          inputFormatters: InputValidators.maxLength(160),
                           decoration: const InputDecoration(
                             hintText: 'opsional (mis. less ice, extra shot)',
                           ),
@@ -2100,6 +2102,8 @@ class _PosCashierPageState extends State<PosCashierPage>
                               children: [
                                 TextField(
                                   controller: cashCtrl,
+                                  inputFormatters:
+                                      InputValidators.integerOnly(),
                                   keyboardType: TextInputType.number,
                                   onChanged: (_) => setDialogState(() {}),
                                   decoration: const InputDecoration(
@@ -2131,7 +2135,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 Container(
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
-                                    color: canConfirm
+                                    color: cashEnough
                                         ? PosColors.sage.withValues(alpha: 0.1)
                                         : PosColors.danger
                                             .withValues(alpha: 0.1),
@@ -2142,20 +2146,20 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         MainAxisAlignment.spaceBetween,
                                     children: [
                                       Text(
-                                        canConfirm
+                                        cashEnough
                                             ? (rawChange != change
                                                 ? 'Kembalian (Bulat 500)'
                                                 : 'Kembalian')
                                             : 'Uang Kurang',
                                         style: TextStyle(
                                           fontWeight: FontWeight.w700,
-                                          color: canConfirm
+                                          color: cashEnough
                                               ? PosColors.sage
                                               : PosColors.danger,
                                         ),
                                       ),
                                       Text(
-                                        canConfirm
+                                        cashEnough
                                             ? CurrencyFormatter.formatIdr(
                                                 change)
                                             : CurrencyFormatter.formatIdr(
@@ -2163,7 +2167,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         style: TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w800,
-                                          color: canConfirm
+                                          color: cashEnough
                                               ? PosColors.sage
                                               : PosColors.danger,
                                         ),

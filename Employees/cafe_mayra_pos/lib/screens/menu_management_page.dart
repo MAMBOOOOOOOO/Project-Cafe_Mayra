@@ -240,6 +240,7 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
       builder: (_) => _MenuEditorDialog(
         existing: existing,
         inventory: _branchInventory,
+        allInventory: widget.inventory,
         initialCategories: configs,
         settings: widget.settings,
         menus: widget.menus,
@@ -1421,6 +1422,7 @@ class _MenuEditorDialog extends StatefulWidget {
   const _MenuEditorDialog({
     this.existing,
     required this.inventory,
+    this.allInventory = const [],
     required this.initialCategories,
     required this.settings,
     this.menus = const [],
@@ -1432,6 +1434,7 @@ class _MenuEditorDialog extends StatefulWidget {
 
   final MenuItemModel? existing;
   final List<InventoryItem> inventory;
+  final List<InventoryItem> allInventory;
   final List<CatalogCategoryConfig> initialCategories;
   final CafeSettings settings;
   final List<MenuItemModel> menus;
@@ -1503,6 +1506,22 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   String _addonInvId = '';
   String _takeawayPackInvId = '';
   String _takeawayPackName = '';
+  String? _formError;
+
+  List<InventoryItem> get _scopedInventory {
+    final cleanBranch = _branchId.trim();
+    if (cleanBranch.isNotEmpty && widget.allInventory.isNotEmpty) {
+      return widget.allInventory
+          .where(
+            (inv) => inv.belongsToBranch(
+              cleanBranch,
+              defaultBranchId: widget.settings.primaryBranchId,
+            ),
+          )
+          .toList();
+    }
+    return widget.inventory;
+  }
 
   bool _categoryIsDrink(String categoryName) {
     final target = categoryName.trim().toLowerCase();
@@ -1606,12 +1625,12 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     _recipes = List<RecipeIngredient>.from(e?.resep ?? const []);
     _takeawayPackInvId = e?.takeawayPackagingInventoryItemId.trim() ?? '';
     _takeawayPackName = e?.takeawayPackagingNamaBahan.trim() ?? '';
-    if (widget.inventory.isNotEmpty) {
+    if (_scopedInventory.isNotEmpty) {
       final bahanBakuItems = _inventoryForCategory(InventoryCategory.bahanBaku);
       _selectedInvId =
           bahanBakuItems.isNotEmpty ? bahanBakuItems.first.itemId : null;
       if (_takeawayPackInvId.isNotEmpty &&
-          !widget.inventory.any((i) => i.itemId == _takeawayPackInvId)) {
+          !_scopedInventory.any((i) => i.itemId == _takeawayPackInvId)) {
         _takeawayPackInvId = '';
         _takeawayPackName = '';
       }
@@ -1621,18 +1640,18 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     }
   }
 
-  /// Strictly filters [widget.inventory] to [category]. If [includeItemId]
+  /// Strictly filters [_scopedInventory] to [category]. If [includeItemId]
   /// belongs to an already-saved legacy menu referencing another category,
   /// only that single item is appended so the dropdown stays valid.
   List<InventoryItem> _inventoryForCategory(
     InventoryCategory category, {
     String includeItemId = '',
   }) {
-    final filtered =
-        widget.inventory.where((i) => i.kategori == category).toList();
+    final source = _scopedInventory;
+    final filtered = source.where((i) => i.kategori == category).toList();
     final cleanId = includeItemId.trim();
     if (cleanId.isNotEmpty && !filtered.any((i) => i.itemId == cleanId)) {
-      for (final inv in widget.inventory) {
+      for (final inv in source) {
         if (inv.itemId == cleanId) {
           filtered.add(inv);
           break;
@@ -1678,7 +1697,10 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   }
 
   String _unitFor(String invId) {
-    for (final inv in widget.inventory) {
+    for (final inv in _scopedInventory) {
+      if (inv.itemId == invId) return inv.satuan;
+    }
+    for (final inv in widget.allInventory) {
       if (inv.itemId == invId) return inv.satuan;
     }
     return '';
@@ -1686,7 +1708,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
 
   double get _parsedPrice {
     for (final row in _variantRows) {
-      final p = double.tryParse(row.priceCtrl.text.trim()) ?? 0;
+      final p = InputValidators.parseRupiah(row.priceCtrl.text) ?? 0;
       if (p > 0) return p;
     }
     return 0;
@@ -1696,7 +1718,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     final result = <MenuVariantOption>[];
     for (final row in _variantRows) {
       final nama = row.nameCtrl.text.trim();
-      final harga = double.tryParse(row.priceCtrl.text.trim()) ?? 0;
+      final harga = InputValidators.parseRupiah(row.priceCtrl.text) ?? 0;
       if (nama.isNotEmpty && harga > 0) {
         result.add(
           MenuVariantOption(
@@ -1718,8 +1740,12 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     return result;
   }
 
-  double get _parsedDiscountValue =>
-      double.tryParse(_discountCtrl.text.trim()) ?? 0;
+  double get _parsedDiscountValue {
+    if (_discountMode == _MenuDiscountMode.nominal) {
+      return InputValidators.parseRupiah(_discountCtrl.text) ?? 0;
+    }
+    return InputValidators.parseDecimal(_discountCtrl.text) ?? 0;
+  }
 
   PromoType get _effectiveDiscountType =>
       _discountMode == _MenuDiscountMode.nominal
@@ -1783,21 +1809,26 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
 
   void _addCustomAddonFromInputs() {
     final nama = _addonNameCtrl.text.trim();
-    final harga = double.tryParse(_addonPriceCtrl.text.trim()) ?? 0;
-    if (nama.isEmpty || harga < 0) return;
+    final harga = InputValidators.parseRupiah(_addonPriceCtrl.text) ?? 0;
+    if (nama.isEmpty || harga < 0) {
+      setState(() {
+        _formError = nama.isEmpty
+            ? 'Nama Add-On tidak boleh kosong.'
+            : 'Harga Add-On harus angka bulat >= 0.';
+      });
+      return;
+    }
     InventoryItem? linkedInv;
     if (_addonInvId.isNotEmpty) {
-      for (final inv in widget.inventory) {
+      for (final inv in _scopedInventory) {
         if (inv.itemId == _addonInvId) {
           linkedInv = inv;
           break;
         }
       }
     }
-    final rawQty = double.tryParse(
-          _addonQtyCtrl.text.trim().replaceAll(',', '.'),
-        ) ??
-        0;
+    final rawQty = InputValidators.parseDecimal(_addonQtyCtrl.text) ?? 0;
+    _formError = null;
     _upsertAddon(
       MenuAddonOption(
         nama: nama,
@@ -1812,14 +1843,21 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
 
   String? get _discountValidationError {
     if (_discountMode == _MenuDiscountMode.none) return null;
-    final val = _parsedDiscountValue;
-    if (val <= 0) return null;
-    if (_discountMode == _MenuDiscountMode.persen && val >= 100) {
+    final raw = _discountCtrl.text.trim();
+    if (raw.isEmpty) return null;
+    final parsed = _discountMode == _MenuDiscountMode.nominal
+        ? InputValidators.parseRupiah(raw)
+        : InputValidators.parseDecimal(raw);
+    if (parsed == null || parsed < 0) {
+      return 'Masukkan nilai diskon yang valid.';
+    }
+    if (parsed <= 0) return null;
+    if (_discountMode == _MenuDiscountMode.persen && parsed >= 100) {
       return 'Diskon persen harus kurang dari 100%.';
     }
     if (_discountMode == _MenuDiscountMode.nominal &&
         _parsedPrice > 0 &&
-        val >= _parsedPrice) {
+        parsed >= _parsedPrice) {
       return 'Diskon nominal harus lebih kecil dari harga normal.';
     }
     return null;
@@ -1851,14 +1889,23 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   }
 
   void _addIngredient() {
-    if (_selectedInvId == null) return;
-    final amount =
-        double.tryParse(_qtyCtrl.text.trim().replaceAll(',', '.')) ?? 0;
-    if (amount <= 0 || amount.isNaN || amount.isInfinite) return;
+    final bahanBakuItems = _inventoryForCategory(InventoryCategory.bahanBaku);
+    if (bahanBakuItems.isEmpty) return;
+    final chosenId = (_selectedInvId != null &&
+            bahanBakuItems.any((i) => i.itemId == _selectedInvId))
+        ? _selectedInvId!
+        : bahanBakuItems.first.itemId;
+    final amount = InputValidators.parseDecimal(_qtyCtrl.text) ?? 0;
+    if (amount <= 0) {
+      setState(
+        () => _formError = 'Takaran bahan resep harus lebih dari 0.',
+      );
+      return;
+    }
 
     InventoryItem? inv;
-    for (final item in widget.inventory) {
-      if (item.itemId == _selectedInvId) {
+    for (final item in bahanBakuItems) {
+      if (item.itemId == chosenId) {
         inv = item;
         break;
       }
@@ -1867,6 +1914,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     final selected = inv;
 
     setState(() {
+      _formError = null;
       final existingIdx =
           _recipes.indexWhere((r) => r.inventoryItemId == selected.itemId);
       final next = RecipeIngredient(
@@ -1882,23 +1930,32 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     });
   }
 
+  List<InventoryItem> _orderedVariantExtraBahanBaku() {
+    final bahanBakuRaw = _inventoryForCategory(InventoryCategory.bahanBaku);
+    final baseIds = {for (final r in _recipes) r.inventoryItemId};
+    return [
+      ...bahanBakuRaw.where((i) => baseIds.contains(i.itemId)),
+      ...bahanBakuRaw.where((i) => !baseIds.contains(i.itemId)),
+    ];
+  }
+
   void _addVariantExtraIngredient(_EditableVariantRow row) {
-    final bahanBakuItems = _inventoryForCategory(InventoryCategory.bahanBaku);
-    if (bahanBakuItems.isEmpty) return;
+    final bahanBakuOrdered = _orderedVariantExtraBahanBaku();
+    if (bahanBakuOrdered.isEmpty) return;
     final chosenId = (row.selectedExtraInvId != null &&
-            bahanBakuItems.any((i) => i.itemId == row.selectedExtraInvId))
+            bahanBakuOrdered.any((i) => i.itemId == row.selectedExtraInvId))
         ? row.selectedExtraInvId!
-        : (_recipes.isNotEmpty &&
-                bahanBakuItems
-                    .any((i) => i.itemId == _recipes.first.inventoryItemId)
-            ? _recipes.first.inventoryItemId
-            : bahanBakuItems.first.itemId);
-    final amount =
-        double.tryParse(row.extraQtyCtrl.text.trim().replaceAll(',', '.')) ?? 0;
-    if (amount <= 0 || amount.isNaN || amount.isInfinite) return;
+        : bahanBakuOrdered.first.itemId;
+    final amount = InputValidators.parseDecimal(row.extraQtyCtrl.text) ?? 0;
+    if (amount <= 0) {
+      setState(
+        () => _formError = 'Takaran tambahan bahan varian harus lebih dari 0.',
+      );
+      return;
+    }
 
     InventoryItem? inv;
-    for (final item in bahanBakuItems) {
+    for (final item in bahanBakuOrdered) {
       if (item.itemId == chosenId) {
         inv = item;
         break;
@@ -1908,6 +1965,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     final selected = inv;
 
     setState(() {
+      _formError = null;
       final existingIdx =
           row.extraResep.indexWhere((r) => r.inventoryItemId == selected.itemId);
       if (existingIdx >= 0) {
@@ -1932,19 +1990,14 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     int idx,
     _EditableVariantRow row,
   ) {
-    final bahanBakuRaw = _inventoryForCategory(InventoryCategory.bahanBaku);
-    if (bahanBakuRaw.isEmpty && row.extraResep.isEmpty) return const [];
+    final bahanBakuOrdered = _orderedVariantExtraBahanBaku();
+    if (bahanBakuOrdered.isEmpty && row.extraResep.isEmpty) return const [];
 
     // Prioritize ingredients already present in the normal/base recipe so adding
     // extra grams/ml (e.g. +4 gram Biji Kopi) is effortless.
-    final baseIds = {for (final r in _recipes) r.inventoryItemId};
     final baseQtyById = {
       for (final r in _recipes) r.inventoryItemId: r.jumlahPakai,
     };
-    final bahanBakuOrdered = [
-      ...bahanBakuRaw.where((i) => baseIds.contains(i.itemId)),
-      ...bahanBakuRaw.where((i) => !baseIds.contains(i.itemId)),
-    ];
 
     final showEditor =
         idx > 0 || row.extraResep.isNotEmpty || row.showExtraRecipeEditor;
@@ -2067,6 +2120,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                     width: 96,
                     child: TextField(
                       controller: row.extraQtyCtrl,
+                      inputFormatters: InputValidators.unsignedDecimal(),
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
@@ -2263,7 +2317,10 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
 
   String _inventoryNameById(String id) {
     if (id.isEmpty) return '';
-    for (final inv in widget.inventory) {
+    for (final inv in _scopedInventory) {
+      if (inv.itemId == id) return inv.namaBahan;
+    }
+    for (final inv in widget.allInventory) {
       if (inv.itemId == id) return inv.namaBahan;
     }
     return '';
@@ -2271,6 +2328,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final scopedInventory = _scopedInventory;
     final previewMenu = _buildMenuModel();
     final discountError = _discountValidationError;
     final labelOptions = <String>[
@@ -2279,7 +2337,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
           !MenuItemModel.visualLabelPresets.contains(_labelVisual))
         _labelVisual,
     ];
-    final previewHpp = previewMenu.calculateHpp(widget.inventory);
+    final previewHpp = previewMenu.calculateHpp(scopedInventory);
     final configuredBranches = widget.settings.resolveBranches();
     final effectiveBranchValue =
         configuredBranches.any((b) => b.branchId == _branchId) ? _branchId : '';
@@ -2380,6 +2438,12 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                         children: [
                           TextField(
                             controller: _nameCtrl,
+                            inputFormatters: InputValidators.maxLength(80),
+                            onChanged: (_) {
+                              if (_formError != null) {
+                                setState(() => _formError = null);
+                              }
+                            },
                             decoration: _cleanInputDecoration(
                               labelText: 'Nama Menu',
                               hintText: 'Contoh: Butterscotch Sea Salt Latte',
@@ -2410,7 +2474,18 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                             ],
                             onChanged: (v) {
                               if (v != null) {
-                                setState(() => _branchId = v);
+                                setState(() {
+                                  _branchId = v;
+                                  final nextBahan = _inventoryForCategory(
+                                    InventoryCategory.bahanBaku,
+                                  );
+                                  if (!nextBahan
+                                      .any((i) => i.itemId == _selectedInvId)) {
+                                    _selectedInvId = nextBahan.isNotEmpty
+                                        ? nextBahan.first.itemId
+                                        : null;
+                                  }
+                                });
                               }
                             },
                           ),
@@ -2539,6 +2614,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                           const SizedBox(height: 12),
                           TextField(
                             controller: _descCtrl,
+                            inputFormatters: InputValidators.maxLength(300),
                             maxLines: 2,
                             decoration: _cleanInputDecoration(
                               labelText: 'Deskripsi Menu',
@@ -2561,14 +2637,14 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                           ..._variantRows.asMap().entries.map((entry) {
                             final idx = entry.key;
                             final row = entry.value;
-                            final validDineInv = widget.inventory.any(
+                            final validDineInv = scopedInventory.any(
                               (i) =>
                                   i.itemId ==
                                   row.dineInPackagingInventoryItemId,
                             )
                                 ? row.dineInPackagingInventoryItemId
                                 : '';
-                            final validTakeInv = widget.inventory.any(
+                            final validTakeInv = scopedInventory.any(
                               (i) =>
                                   i.itemId ==
                                   row.takeawayPackagingInventoryItemId,
@@ -2681,7 +2757,11 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                         flex: 4,
                                         child: TextField(
                                           controller: row.nameCtrl,
-                                          onChanged: (_) => setState(() {}),
+                                          inputFormatters:
+                                              InputValidators.maxLength(50),
+                                          onChanged: (_) => setState(
+                                            () => _formError = null,
+                                          ),
                                           decoration: _cleanInputDecoration(
                                             labelText: 'Nama Ukuran',
                                             hintText: idx == 0
@@ -2696,7 +2776,11 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                         flex: 5,
                                         child: TextField(
                                           controller: row.priceCtrl,
-                                          onChanged: (_) => setState(() {}),
+                                          inputFormatters:
+                                              InputValidators.integerOnly(),
+                                          onChanged: (_) => setState(
+                                            () => _formError = null,
+                                          ),
                                           keyboardType: TextInputType.number,
                                           decoration: _cleanInputDecoration(
                                             labelText: idx == 0
@@ -2710,7 +2794,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                       ),
                                     ],
                                   ),
-                                  if (widget.inventory.isNotEmpty) ...[
+                                  if (scopedInventory.isNotEmpty) ...[
                                     const SizedBox(height: 10),
                                     LayoutBuilder(
                                       builder: (context, packBox) {
@@ -2933,8 +3017,20 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                   flex: 5,
                                   child: TextField(
                                     controller: _discountCtrl,
-                                    onChanged: (_) => setState(() {}),
-                                    keyboardType: TextInputType.number,
+                                    inputFormatters: _discountMode ==
+                                            _MenuDiscountMode.persen
+                                        ? InputValidators.unsignedDecimal(
+                                            maxLength: 6,
+                                          )
+                                        : InputValidators.integerOnly(),
+                                    onChanged: (_) =>
+                                        setState(() => _formError = null),
+                                    keyboardType: _discountMode ==
+                                            _MenuDiscountMode.persen
+                                        ? const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          )
+                                        : TextInputType.number,
                                     decoration: _cleanInputDecoration(
                                       labelText:
                                           _discountMode ==
@@ -3032,6 +3128,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                 flex: 5,
                                 child: TextField(
                                   controller: _addonNameCtrl,
+                                  inputFormatters:
+                                      InputValidators.maxLength(50),
                                   decoration: _cleanInputDecoration(
                                     labelText: 'Add-On Kustom',
                                     hintText: 'Mis. Vanilla Syrup',
@@ -3043,6 +3141,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                 flex: 3,
                                 child: TextField(
                                   controller: _addonPriceCtrl,
+                                  inputFormatters:
+                                      InputValidators.integerOnly(),
                                   keyboardType: TextInputType.number,
                                   decoration: _cleanInputDecoration(
                                     labelText: 'Harga',
@@ -3058,14 +3158,14 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               ),
                             ],
                           ),
-                          if (widget.inventory.isNotEmpty) ...[
+                          if (scopedInventory.isNotEmpty) ...[
                             const SizedBox(height: 10),
                             Row(
                               children: [
                                 Expanded(
                                   flex: 5,
                                   child: DropdownButtonFormField<String>(
-                                    initialValue: widget.inventory.any(
+                                    initialValue: scopedInventory.any(
                                             (i) => i.itemId == _addonInvId)
                                         ? _addonInvId
                                         : '',
@@ -3103,6 +3203,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                   width: 96,
                                   child: TextField(
                                     controller: _addonQtyCtrl,
+                                    inputFormatters:
+                                        InputValidators.unsignedDecimal(),
                                     keyboardType: const TextInputType
                                         .numberWithOptions(decimal: true),
                                     decoration: _cleanInputDecoration(
@@ -3217,6 +3319,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                   width: 104,
                                   child: TextField(
                                     controller: _qtyCtrl,
+                                    inputFormatters:
+                                        InputValidators.unsignedDecimal(),
                                     keyboardType:
                                         const TextInputType.numberWithOptions(
                                       decimal: true,
@@ -3280,13 +3384,13 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               );
                             }),
                           ],
-                          if (widget.inventory.isNotEmpty) ...[
+                          if (scopedInventory.isNotEmpty) ...[
                             const Divider(height: 22),
                             _sectionLabel(
                               'Kemasan Takeaway Tambahan / Bowl (Opsional)',
                             ),
                             DropdownButtonFormField<String>(
-                              initialValue: widget.inventory.any(
+                              initialValue: scopedInventory.any(
                                       (i) => i.itemId == _takeawayPackInvId)
                                   ? _takeawayPackInvId
                                   : '',
@@ -3330,6 +3434,18 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
             ),
 
             const Divider(height: 1, color: PosColors.border),
+            if (_formError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                child: Text(
+                  _formError!,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: PosColors.danger,
+                  ),
+                ),
+              ),
             // Full-width bottom Simpan button
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
@@ -3344,13 +3460,32 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                 onPressed: discountError != null || _selectedCategories.isEmpty
                     ? null
                     : () {
+                        final nameError = InputValidators.validateText(
+                          _nameCtrl.text,
+                          label: 'Nama Menu',
+                          minLength: 2,
+                          maxLength: 80,
+                        );
+                        if (nameError != null) {
+                          setState(() => _formError = nameError);
+                          return;
+                        }
                         final price = _parsedPrice;
+                        if (price <= 0) {
+                          setState(
+                            () => _formError =
+                                'Harga menu minimal Rp 1 dan hanya boleh angka bulat.',
+                          );
+                          return;
+                        }
                         final cats = MenuItemModel.normalizeCategoryList(
                           _selectedCategories,
                         );
-                        if (_nameCtrl.text.trim().isEmpty ||
-                            price <= 0 ||
-                            cats.isEmpty) {
+                        if (cats.isEmpty) {
+                          setState(
+                            () => _formError =
+                                'Pilih minimal 1 kategori untuk produk ini.',
+                          );
                           return;
                         }
                         final diskonVal = switch (_discountMode) {
@@ -3451,7 +3586,7 @@ class _CustomizationManagerDialogState
     TextEditingController? qtyCtrl,
   }) {
     final name = nameCtrl.text.trim();
-    final price = double.tryParse(priceCtrl.text.trim()) ?? 0;
+    final price = InputValidators.parseRupiah(priceCtrl.text) ?? -1;
     if (name.isEmpty || price < 0) return;
     InventoryItem? linkedInv;
     if (selectedInvId.isNotEmpty) {
@@ -3462,10 +3597,7 @@ class _CustomizationManagerDialogState
         }
       }
     }
-    final rawQty = double.tryParse(
-          (qtyCtrl?.text ?? '0').trim().replaceAll(',', '.'),
-        ) ??
-        0;
+    final rawQty = InputValidators.parseDecimal(qtyCtrl?.text ?? '') ?? 0;
     setState(() {
       final idx = target.indexWhere(
         (a) => a.nama.toLowerCase() == name.toLowerCase(),
@@ -3613,6 +3745,7 @@ class _CustomizationManagerDialogState
                 flex: 5,
                 child: TextField(
                   controller: nameCtrl,
+                  inputFormatters: InputValidators.maxLength(50),
                   decoration: _fieldDecoration(
                     label: 'Nama Add-On',
                     hint: nameHint,
@@ -3624,6 +3757,7 @@ class _CustomizationManagerDialogState
                 flex: 3,
                 child: TextField(
                   controller: priceCtrl,
+                  inputFormatters: InputValidators.integerOnly(),
                   keyboardType: TextInputType.number,
                   decoration: _fieldDecoration(
                     label: 'Harga',
@@ -3694,6 +3828,7 @@ class _CustomizationManagerDialogState
                   width: 88,
                   child: TextField(
                     controller: qtyCtrl,
+                    inputFormatters: InputValidators.unsignedDecimal(),
                     keyboardType:
                         const TextInputType.numberWithOptions(decimal: true),
                     decoration: _fieldDecoration(label: 'Takaran'),
@@ -3968,6 +4103,7 @@ class _QuickAddCategoryDialog extends StatefulWidget {
 class _QuickAddCategoryDialogState extends State<_QuickAddCategoryDialog> {
   final _ctrl = TextEditingController();
   bool _useDrinkOptions = true;
+  String? _error;
 
   @override
   void dispose() {
@@ -3977,9 +4113,14 @@ class _QuickAddCategoryDialogState extends State<_QuickAddCategoryDialog> {
 
   void _submit() {
     final name = _ctrl.text.trim();
-    if (name.isEmpty ||
-        name.toLowerCase() == 'semua' ||
-        name.toLowerCase() == 'diskon') {
+    if (name.length < 2) {
+      setState(() => _error = 'Nama kategori minimal 2 karakter.');
+      return;
+    }
+    if (name.toLowerCase() == 'semua' || name.toLowerCase() == 'diskon') {
+      setState(
+        () => _error = 'Nama kategori tidak boleh memakai "Semua" atau "Diskon".',
+      );
       return;
     }
     Navigator.pop(
@@ -4001,10 +4142,15 @@ class _QuickAddCategoryDialogState extends State<_QuickAddCategoryDialog> {
           TextField(
             controller: _ctrl,
             autofocus: true,
+            inputFormatters: InputValidators.maxLength(40),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
             onSubmitted: (_) => _submit(),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Nama Kategori',
               hintText: 'Contoh: Matcha Series, Bundling',
+              errorText: _error,
             ),
           ),
           const SizedBox(height: 8),

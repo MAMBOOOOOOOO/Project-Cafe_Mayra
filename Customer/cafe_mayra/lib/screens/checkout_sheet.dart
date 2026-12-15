@@ -14,6 +14,7 @@ class CheckoutSheet extends StatefulWidget {
     required this.orderRepo,
     required this.settings,
     required this.menuCatalog,
+    this.inventory = const [],
     this.selectedBranchId,
   });
 
@@ -22,6 +23,7 @@ class CheckoutSheet extends StatefulWidget {
   final OrderRepository orderRepo;
   final CafeSettings settings;
   final List<MenuItemModel> menuCatalog;
+  final List<InventoryItem> inventory;
   final String? selectedBranchId;
 
   @override
@@ -35,6 +37,57 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
 
   CafeBranch get _activeBranch =>
       widget.settings.resolveBranchById(widget.selectedBranchId);
+
+  int? _maxQtyForCartItem(
+    OrderItem item,
+    Map<String, MenuItemModel> menuById,
+    Map<String, InventoryItem> invById,
+  ) {
+    if (widget.inventory.isEmpty) return null;
+    final menu = menuById[item.menuId];
+    if (menu == null) return null;
+    int? limit = menu.maxServingsFromInventory(
+      widget.inventory,
+      inventoryById: invById,
+      serviceType: widget.cart.serviceType,
+      variantName: item.cupSize,
+    );
+    if (item.selectedAddons.isNotEmpty) {
+      final menuAddons = widget.settings.resolveAddonsForMenu(menu);
+      for (final addonName in item.selectedAddons) {
+        for (final opt in menuAddons) {
+          if (opt.nama == addonName && opt.hasInventoryLink) {
+            final inv = invById[opt.inventoryItemId];
+            final addonCap = inv == null || opt.jumlahPakai <= 0
+                ? 0
+                : (inv.stokSaatIni / opt.jumlahPakai).floor();
+            if (limit == null || addonCap < limit) {
+              limit = addonCap;
+            }
+            break;
+          }
+        }
+      }
+    }
+    return limit;
+  }
+
+  String? _stockIssueForCart(
+    Map<String, MenuItemModel> menuById,
+    Map<String, InventoryItem> invById,
+  ) {
+    if (widget.inventory.isEmpty) return null;
+    for (final item in widget.cart.items) {
+      final maxQty = _maxQtyForCartItem(item, menuById, invById);
+      if (maxQty != null && maxQty <= 0) {
+        return '${item.namaMenu} tidak tersedia untuk ${widget.cart.serviceType.label} (stok bahan/kemasan habis).';
+      }
+      if (maxQty != null && item.qty > maxQty) {
+        return 'Jumlah ${item.namaMenu} (${item.qty}) melebihi stok tersisa ($maxQty porsi).';
+      }
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -61,6 +114,20 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
         ),
       );
       return;
+    }
+    if (widget.inventory.isNotEmpty) {
+      final menuById = {for (final m in widget.menuCatalog) m.menuId: m};
+      final invById = {for (final i in widget.inventory) i.itemId: i};
+      final stockIssue = _stockIssueForCart(menuById, invById);
+      if (stockIssue != null) {
+        messenger.showSnackBar(
+          SnackBar(
+            backgroundColor: CustomerColors.danger,
+            content: Text(stockIssue),
+          ),
+        );
+        return;
+      }
     }
     final totals = OrderCalculator.calculateTotals(
       items: widget.cart.items,
@@ -246,6 +313,9 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
           listenable: widget.cart,
           builder: (context, _) {
             final branch = _activeBranch;
+            final menuById = {for (final m in widget.menuCatalog) m.menuId: m};
+            final invById = {for (final i in widget.inventory) i.itemId: i};
+            final stockIssue = _stockIssueForCart(menuById, invById);
             final totals = OrderCalculator.calculateTotals(
               items: widget.cart.items,
               settings: widget.settings,
@@ -284,6 +354,13 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                           children: [
                             ...List.generate(widget.cart.items.length, (i) {
                               final item = widget.cart.items[i];
+                              final maxQty = _maxQtyForCartItem(
+                                item,
+                                menuById,
+                                invById,
+                              );
+                              final canIncrement =
+                                  maxQty == null || item.qty < maxQty;
                               return Card(
                                 margin: const EdgeInsets.only(bottom: 8),
                                 child: Padding(
@@ -332,8 +409,9 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                                             fontWeight: FontWeight.w700),
                                       ),
                                       IconButton(
-                                        onPressed: () =>
-                                            widget.cart.incrementAt(i),
+                                        onPressed: canIncrement
+                                            ? () => widget.cart.incrementAt(i)
+                                            : null,
                                         icon: const Icon(
                                             Icons.add_circle_outline),
                                       ),
@@ -342,6 +420,41 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                                 ),
                               );
                             }),
+                            if (stockIssue != null) ...[
+                              const SizedBox(height: 6),
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: CustomerColors.danger
+                                      .withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: CustomerColors.danger
+                                        .withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.warning_amber_rounded,
+                                      size: 18,
+                                      color: CustomerColors.danger,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        stockIssue,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: CustomerColors.danger,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 12),
                             const Text(
                               'Tipe Layanan',
@@ -370,6 +483,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                             const SizedBox(height: 12),
                             TextField(
                               controller: _noteCtrl,
+                              inputFormatters: InputValidators.maxLength(160),
                               onChanged: widget.cart.setOrderNote,
                               decoration: const InputDecoration(
                                 labelText: 'Catatan Pesanan (opsional)',
@@ -498,7 +612,10 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                     child: SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: _submitting ? null : _submitOrder,
+                        onPressed:
+                            _submitting || !branch.isOpen || stockIssue != null
+                                ? null
+                                : _submitOrder,
                         child: _submitting
                             ? const SizedBox(
                                 height: 20,

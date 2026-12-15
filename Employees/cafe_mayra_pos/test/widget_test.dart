@@ -5072,6 +5072,91 @@ void main() {
     );
     expect(lines, contains('Biji Kopi Arabica: 18 gram'));
   });
+
+  testWidgets(
+      'MenuManagementPage shows inline validation errors and strips non-digits from Rupiah price',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    MenuItemModel? savedMenu;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuManagementPage(
+            menus: const [],
+            inventory: const [],
+            settings: const CafeSettings(),
+            onSaveMenu: (m) async => savedMenu = m,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Tambah Menu'));
+    await tester.pumpAndSettle();
+
+    // Tapping Simpan with empty name shows clear validation message.
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nama Menu wajib diisi.'), findsOneWidget);
+    expect(savedMenu, isNull);
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Menu'),
+      'Es Kopi Valid',
+    );
+    // Enter letters & dot into Harga Normal (Rp): formatter strips non-digits -> 25000.
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga Normal (Rp)'),
+      '25.000abc',
+    );
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(savedMenu, isNotNull);
+    expect(savedMenu!.nama, 'Es Kopi Valid');
+    expect(savedMenu!.harga, 25000);
+  });
+
+  testWidgets('CafeSettingsPage rejects out-of-range tax percentage before saving',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    var saved = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CafeSettingsPage(
+            settings: const CafeSettings(),
+            onSaveSettings: (_) async => saved = true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Pajak (%)'),
+      '150',
+    );
+    await tester.pumpAndSettle();
+
+    final saveBtn = find.text('Simpan pengaturan ini');
+    await tester.ensureVisible(saveBtn);
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+
+    expect(saved, isFalse);
+    expect(
+      find.text('Pajak (%) harus di antara 0% sampai 100%.'),
+      findsOneWidget,
+    );
+  });
 }
 
 OrderModel _buildSampleTestOrder({

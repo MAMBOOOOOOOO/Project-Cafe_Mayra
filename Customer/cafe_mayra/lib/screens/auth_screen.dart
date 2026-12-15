@@ -170,22 +170,28 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                               TextFormField(
                                 key: const ValueKey('register_name'),
                                 controller: _nameCtrl,
+                                keyboardType: TextInputType.name,
+                                textCapitalization: TextCapitalization.words,
+                                inputFormatters: InputValidators.maxLength(80),
                                 textInputAction: TextInputAction.next,
                                 autofillHints: const [AutofillHints.name],
                                 decoration: const InputDecoration(
                                   labelText: 'Nama Lengkap',
                                   prefixIcon: Icon(Icons.person_outline),
                                 ),
-                                validator: (v) =>
-                                    (v == null || v.trim().isEmpty)
-                                        ? 'Nama wajib diisi'
-                                        : null,
+                                validator: (v) => InputValidators.validateText(
+                                  v ?? '',
+                                  label: 'Nama Lengkap',
+                                  minLength: 2,
+                                  maxLength: 80,
+                                ),
                               ),
                               const SizedBox(height: 12),
                               TextFormField(
                                 key: const ValueKey('register_phone'),
                                 controller: _phoneCtrl,
                                 keyboardType: TextInputType.phone,
+                                inputFormatters: InputValidators.phone(),
                                 textInputAction: TextInputAction.next,
                                 autofillHints: const [
                                   AutofillHints.telephoneNumber,
@@ -195,22 +201,19 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                                   hintText: 'Contoh: 081234567890',
                                   prefixIcon: Icon(Icons.phone_outlined),
                                 ),
-                                validator: (v) {
-                                  final norm = AuthService.normalizePhone(
-                                    v ?? '',
-                                  );
-                                  if (norm.length < 9) {
-                                    return 'Masukkan no. telpon yang valid (min. 9 digit)';
-                                  }
-                                  return null;
-                                },
+                                validator: (v) => InputValidators.validatePhone(
+                                  v ?? '',
+                                  required: true,
+                                  label: 'No. Telpon',
+                                ),
                               ),
                               const SizedBox(height: 12),
                             ] else ...[
                               TextFormField(
                                 key: const ValueKey('login_identifier'),
                                 controller: _loginCtrl,
-                                keyboardType: TextInputType.text,
+                                keyboardType: TextInputType.emailAddress,
+                                inputFormatters: InputValidators.maxLength(120),
                                 textInputAction: TextInputAction.next,
                                 autofillHints: const [
                                   AutofillHints.telephoneNumber,
@@ -227,16 +230,17 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                                     return 'Masukkan no. telpon atau email';
                                   }
                                   if (raw.contains('@')) {
-                                    if (raw.length < 5 || !raw.contains('.')) {
-                                      return 'Masukkan email yang valid';
-                                    }
-                                    return null;
+                                    return InputValidators.validateEmail(
+                                      raw,
+                                      required: true,
+                                      label: 'Email',
+                                    );
                                   }
-                                  if (AuthService.normalizePhone(raw).length <
-                                      9) {
-                                    return 'Masukkan no. telpon (min. 9 digit) atau email yang valid';
-                                  }
-                                  return null;
+                                  return InputValidators.validatePhone(
+                                    raw,
+                                    required: true,
+                                    label: 'No. Telpon',
+                                  );
                                 },
                               ),
                               const SizedBox(height: 12),

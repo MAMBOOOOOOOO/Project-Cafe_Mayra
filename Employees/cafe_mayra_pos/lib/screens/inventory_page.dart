@@ -179,31 +179,42 @@ class _InventoryPageState extends State<InventoryPage> {
     );
   }
 
-  List<String> _existingBrandSuggestions() {
-    final seenLower = <String>{};
-    final result = <String>[];
-    for (final item in widget.inventory) {
+  Map<InventoryCategory, List<String>> _existingBrandSuggestionsByCategory() {
+    final byCategory = <InventoryCategory, List<String>>{
+      InventoryCategory.bahanBaku: <String>[],
+      InventoryCategory.kemasan: <String>[],
+    };
+    final seenByCategory = <InventoryCategory, Set<String>>{
+      InventoryCategory.bahanBaku: <String>{},
+      InventoryCategory.kemasan: <String>{},
+    };
+    for (final item in _branchInventory) {
       final clean = item.namaBrand.trim();
       if (clean.isEmpty) continue;
-      if (seenLower.add(clean.toLowerCase())) {
-        result.add(clean);
+      if (seenByCategory[item.kategori]!.add(clean.toLowerCase())) {
+        byCategory[item.kategori]!.add(clean);
       }
     }
-    result.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    return result;
+    for (final list in byCategory.values) {
+      list.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    }
+    return byCategory;
   }
 
   Future<void> _openManageDialog([InventoryItem? existing]) async {
     final defaultCategory = _activeTab == 1
         ? InventoryCategory.kemasan
         : InventoryCategory.bahanBaku;
+    final brandsByCategory = _existingBrandSuggestionsByCategory();
     final result = await showDialog<
         ({InventoryItem? savedItem, double? delta, String? tipe, String? catatan})>(
       context: context,
       builder: (_) => _InventoryManageDialog(
         existing: existing,
         initialCategory: existing?.kategori ?? defaultCategory,
-        existingBrands: _existingBrandSuggestions(),
+        existingBrands: brandsByCategory[existing?.kategori ?? defaultCategory] ??
+            const <String>[],
+        existingBrandsByCategory: brandsByCategory,
         initialUnits: _resolvedUnitOptions(),
         usedUnitsLower: _usedUnitsLower(),
         activeBranchId: _activeBranch.branchId,
@@ -802,6 +813,7 @@ class _InventoryManageDialog extends StatefulWidget {
     this.existing,
     this.initialCategory = InventoryCategory.bahanBaku,
     this.existingBrands = const <String>[],
+    this.existingBrandsByCategory = const <InventoryCategory, List<String>>{},
     this.initialUnits = CafeSettings.defaultInventoryUnits,
     this.usedUnitsLower = const <String>{},
     this.activeBranchId = '',
@@ -811,6 +823,7 @@ class _InventoryManageDialog extends StatefulWidget {
   final InventoryItem? existing;
   final InventoryCategory initialCategory;
   final List<String> existingBrands;
+  final Map<InventoryCategory, List<String>> existingBrandsByCategory;
   final List<String> initialUnits;
   final Set<String> usedUnitsLower;
   final String activeBranchId;
@@ -821,9 +834,18 @@ class _InventoryManageDialog extends StatefulWidget {
 }
 
 class _InventoryManageDialogState extends State<_InventoryManageDialog> {
-  static final List<TextInputFormatter> _nonNegativeFormatters = [
-    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-  ];
+  static final List<TextInputFormatter> _unsignedDecimalFormatters =
+      InputValidators.unsignedDecimal();
+  static final List<TextInputFormatter> _signedDecimalFormatters =
+      InputValidators.signedDecimal();
+  static final List<TextInputFormatter> _rupiahFormatters =
+      InputValidators.integerOnly();
+
+  List<String> get _activeCategoryBrands {
+    final scoped = widget.existingBrandsByCategory[_selectedCategory];
+    if (scoped != null) return scoped;
+    return widget.existingBrands;
+  }
 
   // 0 = Restock / Mutasi (khusus item existing), 1 = Edit Info & Brand
   late int _activeTab;
@@ -972,8 +994,8 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
     final useBrandMode =
         _selectedTipe == 'restock' && _hasBrandPack && _restockByBrand;
     final brandLabel = item.namaBrand.isNotEmpty ? item.namaBrand : 'Brand';
-    final rawVal = double.tryParse(_adjustCtrl.text.trim());
-    if (rawVal == null || rawVal.isNaN || rawVal.isInfinite || rawVal == 0) {
+    final rawVal = InputValidators.parseDecimal(_adjustCtrl.text);
+    if (rawVal == null || rawVal == 0) {
       setState(() => _errorMsg = 'Masukkan jumlah mutasi yang valid.');
       return;
     }
@@ -1021,16 +1043,23 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
       return;
     }
     double? parseValidNonNegative(String raw) {
-      if (raw.isEmpty) return 0.0;
-      final v = double.tryParse(raw);
-      if (v == null || v.isNaN || v.isInfinite || v < 0) return null;
+      final clean = raw.trim();
+      if (clean.isEmpty) return 0.0;
+      final v = InputValidators.parseDecimal(clean);
+      if (v == null || v < 0) return null;
       return v;
     }
 
-    final parsedStock = parseValidNonNegative(_stockCtrl.text.trim());
-    final parsedMin = parseValidNonNegative(_minCtrl.text.trim());
-    final brandPriceVal = parseValidNonNegative(_brandPriceCtrl.text.trim());
-    final brandQtyVal = parseValidNonNegative(_brandQtyCtrl.text.trim());
+    double? parseValidRupiah(String raw) {
+      final clean = raw.trim();
+      if (clean.isEmpty) return 0.0;
+      return InputValidators.parseRupiah(clean);
+    }
+
+    final parsedStock = parseValidNonNegative(_stockCtrl.text);
+    final parsedMin = parseValidNonNegative(_minCtrl.text);
+    final brandPriceVal = parseValidRupiah(_brandPriceCtrl.text);
+    final brandQtyVal = parseValidNonNegative(_brandQtyCtrl.text);
 
     if (parsedStock == null || parsedMin == null) {
       setState(
@@ -1095,7 +1124,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
   List<Widget> _buildMutationSection(InventoryItem item) {
     final useBrandMode =
         _selectedTipe == 'restock' && _hasBrandPack && _restockByBrand;
-    final parsedInput = double.tryParse(_adjustCtrl.text.trim());
+    final parsedInput = InputValidators.parseDecimal(_adjustCtrl.text);
     final previewDelta = (parsedInput != null && parsedInput > 0)
         ? (useBrandMode ? parsedInput * item.isiPerBrand : parsedInput)
         : 0.0;
@@ -1116,6 +1145,9 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
             selected: _selectedTipe == 'restock',
             onSelected: (_) => setState(() {
               _selectedTipe = 'restock';
+              if (_adjustCtrl.text.startsWith('-')) {
+                _adjustCtrl.text = _adjustCtrl.text.replaceFirst('-', '');
+              }
               _errorMsg = null;
             }),
           ),
@@ -1132,6 +1164,9 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
             selected: _selectedTipe == 'waste',
             onSelected: (_) => setState(() {
               _selectedTipe = 'waste';
+              if (_adjustCtrl.text.startsWith('-')) {
+                _adjustCtrl.text = _adjustCtrl.text.replaceFirst('-', '');
+              }
               _errorMsg = null;
             }),
           ),
@@ -1173,8 +1208,8 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
       TextField(
         controller: _adjustCtrl,
         inputFormatters: _selectedTipe == 'koreksi'
-            ? null
-            : _nonNegativeFormatters,
+            ? _signedDecimalFormatters
+            : _unsignedDecimalFormatters,
         keyboardType: TextInputType.numberWithOptions(
           signed: _selectedTipe == 'koreksi',
           decimal: true,
@@ -1241,6 +1276,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
       const SizedBox(height: 10),
       TextField(
         controller: _noteCtrl,
+        inputFormatters: InputValidators.maxLength(160),
         decoration: const InputDecoration(
           labelText: 'Catatan Mutasi (opsional)',
           hintText: 'Mis. Faktur supplier, tumpah, stock opname',
@@ -1252,8 +1288,9 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
   List<Widget> _buildEditInfoSection() {
     final unitLabel = _selectedUnit;
     final parsedBrandPrice =
-        double.tryParse(_brandPriceCtrl.text.trim()) ?? 0;
-    final parsedBrandQty = double.tryParse(_brandQtyCtrl.text.trim()) ?? 0;
+        InputValidators.parseRupiah(_brandPriceCtrl.text) ?? 0;
+    final parsedBrandQty =
+        InputValidators.parseDecimal(_brandQtyCtrl.text) ?? 0;
     final computedUnitCost = InventoryItem.calculateUnitCost(
       brandPrice: parsedBrandPrice,
       brandQuantity: parsedBrandQty,
@@ -1306,6 +1343,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
           Expanded(
             child: TextField(
               controller: _nameCtrl,
+              inputFormatters: InputValidators.maxLength(80),
               onChanged: (_) => _clearError(),
               decoration: InputDecoration(
                 labelText: _selectedCategory == InventoryCategory.kemasan
@@ -1322,13 +1360,14 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
                 focusNode: _brandFocusNode,
                 optionsBuilder: (textEditingValue) {
                   final q = textEditingValue.text.trim().toLowerCase();
-                  if (q.isEmpty || widget.existingBrands.isEmpty) {
+                  final brands = _activeCategoryBrands;
+                  if (q.isEmpty || brands.isEmpty) {
                     return const Iterable<String>.empty();
                   }
-                  final starts = widget.existingBrands
+                  final starts = brands
                       .where((b) => b.toLowerCase().startsWith(q))
                       .toList();
-                  final contains = widget.existingBrands
+                  final contains = brands
                       .where(
                         (b) =>
                             !b.toLowerCase().startsWith(q) &&
@@ -1347,6 +1386,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
                   return TextField(
                     controller: controller,
                     focusNode: focusNode,
+                    inputFormatters: InputValidators.maxLength(60),
                     onChanged: (_) => _clearError(),
                     onSubmitted: (_) => onFieldSubmitted(),
                     decoration: const InputDecoration(
@@ -1438,7 +1478,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
           Expanded(
             child: TextField(
               controller: _stockCtrl,
-              inputFormatters: _nonNegativeFormatters,
+              inputFormatters: _unsignedDecimalFormatters,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -1454,7 +1494,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
           Expanded(
             child: TextField(
               controller: _minCtrl,
-              inputFormatters: _nonNegativeFormatters,
+              inputFormatters: _unsignedDecimalFormatters,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -1581,10 +1621,8 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
                 Expanded(
                   child: TextField(
                     controller: _brandPriceCtrl,
-                    inputFormatters: _nonNegativeFormatters,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
+                    inputFormatters: _rupiahFormatters,
+                    keyboardType: TextInputType.number,
                     onChanged: (_) => _recalculateUnitPrice(),
                     decoration: const InputDecoration(
                       labelText: 'Harga Beli per Brand',
@@ -1597,7 +1635,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
                 Expanded(
                   child: TextField(
                     controller: _brandQtyCtrl,
-                    inputFormatters: _nonNegativeFormatters,
+                    inputFormatters: _unsignedDecimalFormatters,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),

@@ -465,10 +465,27 @@ class _CreateStaffDialogState extends State<_CreateStaffDialog> {
 
   Future<void> _submit() async {
     if (_saving) return;
-    if (_nameCtrl.text.trim().isEmpty ||
-        !_emailCtrl.text.contains('@') ||
-        _passCtrl.text.length < 6) {
-      setState(() => _err = 'Lengkapi nama, email, dan password.');
+    final nameErr = InputValidators.validateText(
+      _nameCtrl.text,
+      label: 'Nama Staf',
+      minLength: 2,
+      maxLength: 80,
+    );
+    if (nameErr != null) {
+      setState(() => _err = nameErr);
+      return;
+    }
+    final emailErr = InputValidators.validateEmail(
+      _emailCtrl.text,
+      required: true,
+      label: 'Email Staf',
+    );
+    if (emailErr != null) {
+      setState(() => _err = emailErr);
+      return;
+    }
+    if (_passCtrl.text.length < 6) {
+      setState(() => _err = 'Password awal minimal 6 karakter.');
       return;
     }
     setState(() {
@@ -507,12 +524,14 @@ class _CreateStaffDialogState extends State<_CreateStaffDialog> {
               children: [
                 TextField(
                   controller: _nameCtrl,
+                  inputFormatters: InputValidators.maxLength(80),
                   decoration: const InputDecoration(labelText: 'Nama Lengkap'),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _emailCtrl,
                   keyboardType: TextInputType.emailAddress,
+                  inputFormatters: InputValidators.maxLength(120),
                   decoration: const InputDecoration(labelText: 'Email Staf'),
                 ),
                 const SizedBox(height: 10),

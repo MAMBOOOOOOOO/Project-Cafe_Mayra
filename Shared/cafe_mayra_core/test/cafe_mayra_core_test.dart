@@ -2587,4 +2587,67 @@ void main() {
       );
     });
   });
+
+  group('InputValidators strict validation & formatters', () {
+    test('parses Indonesian decimals & Rupiah integers while rejecting NaN/symbols', () {
+      expect(InputValidators.parseDecimal('0,15'), closeTo(0.15, 0.0001));
+      expect(InputValidators.parseDecimal('12.5'), closeTo(12.5, 0.0001));
+      expect(InputValidators.parseDecimal('NaN'), isNull);
+      expect(InputValidators.parseDecimal('Infinity'), isNull);
+      expect(InputValidators.parseDecimal('12.3.4'), isNull);
+
+      expect(InputValidators.parseRupiah('25000'), 25000);
+      expect(InputValidators.parseRupiah('25.000'), isNull);
+      expect(InputValidators.parseRupiah('-5000'), isNull);
+      expect(InputValidators.parseRupiah('abc'), isNull);
+    });
+
+    test('validates email, phone, text bounds, percent, and URLs strictly', () {
+      expect(InputValidators.validateEmail('user@example.com', required: true), isNull);
+      expect(InputValidators.validateEmail('a@b', required: true), isNotNull);
+      expect(InputValidators.validateEmail('user@@mail.com', required: true), isNotNull);
+      expect(InputValidators.validateEmail('', required: false), isNull);
+
+      expect(InputValidators.validatePhone('0812-3456-7890', required: true), isNull);
+      expect(InputValidators.validatePhone('+62 812 3456 7890', required: true), isNull);
+      expect(InputValidators.validatePhone('12345', required: true), isNotNull);
+      expect(InputValidators.validatePhone('0812abc999', required: true), isNotNull);
+      expect(InputValidators.validatePhone('', required: false), isNull);
+
+      expect(
+        InputValidators.validateText('A', label: 'Nama', minLength: 2, maxLength: 80),
+        isNotNull,
+      );
+      expect(
+        InputValidators.validateText('Kopi', label: 'Nama', minLength: 2, maxLength: 80),
+        isNull,
+      );
+
+      expect(InputValidators.validatePercent('10.5', label: 'Pajak'), isNull);
+      expect(InputValidators.validatePercent('10,5', label: 'Pajak'), isNull);
+      expect(InputValidators.validatePercent('150', label: 'Pajak'), isNotNull);
+      expect(InputValidators.validatePercent('-1', label: 'Pajak'), isNotNull);
+
+      expect(
+        InputValidators.validateUrl(
+          'https://rajaantawijaya.my.id/demo/',
+          label: 'URL',
+          required: true,
+        ),
+        isNull,
+      );
+      expect(
+        InputValidators.validateUrl(
+          'ftp://invalid.example',
+          label: 'URL',
+          required: true,
+        ),
+        isNotNull,
+      );
+      expect(
+        InputValidators.validateUrl('', label: 'URL', required: false),
+        isNull,
+      );
+    });
+  });
 }

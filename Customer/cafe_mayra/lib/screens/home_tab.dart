@@ -404,10 +404,19 @@ class _HomeTabState extends State<HomeTab> {
   }
 
   void _openCheckout(List<MenuItemModel> catalog) {
+    final defaultBranch = resolveActiveCafeBranch(widget.settings, null);
     final activeBranch = resolveActiveCafeBranch(
       widget.settings,
       widget.selectedBranchId ?? _localBranchId,
     );
+    final branchInventory = widget.inventory
+        .where(
+          (item) => item.belongsToBranch(
+            activeBranch.branchId,
+            defaultBranchId: defaultBranch.branchId,
+          ),
+        )
+        .toList();
     openCustomerCheckoutFlow(
       context: context,
       user: widget.user,
@@ -416,6 +425,7 @@ class _HomeTabState extends State<HomeTab> {
       orderRepo: widget.orderRepo,
       settings: widget.settings,
       catalog: catalog,
+      inventory: branchInventory,
       selectedBranchId: activeBranch.branchId,
       onOrderPlaced: widget.onOrderPlaced,
     );

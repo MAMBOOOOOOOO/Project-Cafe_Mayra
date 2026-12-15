@@ -193,7 +193,9 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
           ? s.serialBaudRate
           : 9600;
       _selectedPrinterName = s.selectedPrinterName;
-      _paperMm = s.paperSizeMm;
+      _paperMm = (s.paperSizeMm == 58 || s.paperSizeMm == 80)
+          ? s.paperSizeMm
+          : 58;
       _printLogo = s.printLogo;
       _receiptLogoBase64 = s.receiptLogoBase64;
       _receiptShowSlogan = s.receiptShowSlogan;
@@ -258,9 +260,10 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         receiptWifiName: _wifiNameCtrl.text.trim(),
         receiptWifiPassword: _wifiPasswordCtrl.text.trim(),
         pajakPersen:
-            (double.tryParse(_taxCtrl.text.trim()) ?? 0).clamp(0.0, 100.0),
+            (InputValidators.parseDecimal(_taxCtrl.text) ?? 0).clamp(0.0, 100.0),
         servicePersen:
-            (double.tryParse(_serviceCtrl.text.trim()) ?? 0).clamp(0.0, 100.0),
+            (InputValidators.parseDecimal(_serviceCtrl.text) ?? 0)
+                .clamp(0.0, 100.0),
         printMode: _printMode,
         serialBaudRate: _serialBaudRate,
         selectedPrinterName: _selectedPrinterName,
@@ -392,7 +395,62 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     }
   }
 
+  String? _validateBeforeSave() {
+    final nameErr = InputValidators.validateText(
+      _nameCtrl.text,
+      label: 'Nama Kafe',
+      minLength: 2,
+      maxLength: 80,
+    );
+    if (nameErr != null) return nameErr;
+
+    final phoneErr = InputValidators.validatePhone(
+      _phoneCtrl.text,
+      required: false,
+      label: 'Nomor Telepon',
+    );
+    if (phoneErr != null) return phoneErr;
+
+    final taxErr = InputValidators.validatePercent(
+      _taxCtrl.text,
+      label: 'Pajak (%)',
+    );
+    if (taxErr != null) return taxErr;
+
+    final serviceErr = InputValidators.validatePercent(
+      _serviceCtrl.text,
+      label: 'Biaya Layanan (%)',
+    );
+    if (serviceErr != null) return serviceErr;
+
+    final mediaBaseErr = InputValidators.validateUrl(
+      _mediaBaseUrlCtrl.text,
+      required: false,
+      label: 'Folder Gambar Server',
+    );
+    if (mediaBaseErr != null) return mediaBaseErr;
+
+    final mediaUploadErr = InputValidators.validateUrl(
+      _mediaUploadUrlCtrl.text,
+      required: false,
+      label: 'Endpoint Upload Foto Server',
+    );
+    if (mediaUploadErr != null) return mediaUploadErr;
+
+    return null;
+  }
+
   Future<void> _save({String message = 'Pengaturan Cafe Mayra disimpan.'}) async {
+    final validationError = _validateBeforeSave();
+    if (validationError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PosColors.danger,
+          content: Text(validationError),
+        ),
+      );
+      return;
+    }
     setState(() => _saving = true);
     try {
       final updated = _draftSettings;
@@ -731,6 +789,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                   _fieldLabel('NAMA TOKO'),
                   TextField(
                     controller: _nameCtrl,
+                    inputFormatters: InputValidators.maxLength(80),
                     decoration: const InputDecoration(
                       labelText: 'Nama Kafe',
                       floatingLabelBehavior: FloatingLabelBehavior.never,
@@ -744,6 +803,8 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                   _fieldLabel('WHATSAPP / TELEPON'),
                   TextField(
                     controller: _phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    inputFormatters: InputValidators.phone(),
                     decoration: const InputDecoration(
                       labelText: 'Nomor Telepon',
                       floatingLabelBehavior: FloatingLabelBehavior.never,
@@ -775,6 +836,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
           _fieldLabel('SLOGAN'),
           TextField(
             controller: _sloganCtrl,
+            inputFormatters: InputValidators.maxLength(120),
             decoration: const InputDecoration(
               hintText: 'Ngopi santai, cerita panjang',
             ),
@@ -783,6 +845,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
           _fieldLabel('ALAMAT'),
           TextField(
             controller: _addressCtrl,
+            inputFormatters: InputValidators.maxLength(160),
             decoration: const InputDecoration(
               labelText: 'Alamat Kafe',
               floatingLabelBehavior: FloatingLabelBehavior.never,
@@ -798,7 +861,11 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                     _fieldLabel('PAJAK (%)'),
                     TextField(
                       controller: _taxCtrl,
-                      keyboardType: TextInputType.number,
+                      inputFormatters:
+                          InputValidators.unsignedDecimal(maxLength: 6),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       decoration: const InputDecoration(
                         labelText: 'Pajak (%)',
                         floatingLabelBehavior: FloatingLabelBehavior.never,
@@ -815,7 +882,11 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                     _fieldLabel('BIAYA LAYANAN (%)'),
                     TextField(
                       controller: _serviceCtrl,
-                      keyboardType: TextInputType.number,
+                      inputFormatters:
+                          InputValidators.unsignedDecimal(maxLength: 6),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       decoration: const InputDecoration(
                         labelText: 'Biaya Layanan (%)',
                         floatingLabelBehavior: FloatingLabelBehavior.never,
@@ -990,6 +1061,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         _fieldLabel('HEADER STRUK'),
         TextField(
           controller: _headerCtrl,
+          inputFormatters: InputValidators.maxLength(200),
           decoration: const InputDecoration(
             labelText: 'Header Struk',
             floatingLabelBehavior: FloatingLabelBehavior.never,
@@ -1000,6 +1072,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         _fieldLabel('FOOTER STRUK'),
         TextField(
           controller: _footerCtrl,
+          inputFormatters: InputValidators.maxLength(200),
           maxLines: 2,
           decoration: const InputDecoration(
             labelText: 'Footer Struk',
@@ -1011,6 +1084,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         _fieldLabel('TEKS PROMO / CATATAN STRUK (OPSIONAL)'),
         TextField(
           controller: _receiptPromoCtrl,
+          inputFormatters: InputValidators.maxLength(200),
           maxLines: 2,
           decoration: const InputDecoration(
             labelText: 'Promo / Catatan Struk',
@@ -1736,6 +1810,8 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
           const Divider(height: 20),
           TextField(
             controller: _mediaBaseUrlCtrl,
+            keyboardType: TextInputType.url,
+            inputFormatters: InputValidators.maxLength(300),
             decoration: const InputDecoration(
               labelText: 'Folder Gambar Server (URL Base)',
               hintText:
@@ -1747,6 +1823,8 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
           const SizedBox(height: 12),
           TextField(
             controller: _mediaUploadUrlCtrl,
+            keyboardType: TextInputType.url,
+            inputFormatters: InputValidators.maxLength(300),
             decoration: const InputDecoration(
               labelText: 'Endpoint Upload Foto Server (Python API)',
               hintText:
@@ -1927,6 +2005,8 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                           flex: 3,
                           child: TextField(
                             controller: _bankCtrls[i].number,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: InputValidators.bankAccount(),
                             decoration:
                                 const InputDecoration(hintText: 'No. Rekening'),
                           ),
@@ -1966,6 +2046,8 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                           Expanded(
                             child: TextField(
                               controller: _bankCtrls[i].number,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: InputValidators.bankAccount(),
                               decoration: const InputDecoration(
                                   hintText: 'No. Rekening'),
                             ),

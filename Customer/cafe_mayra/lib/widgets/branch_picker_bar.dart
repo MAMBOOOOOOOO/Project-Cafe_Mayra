@@ -13,6 +13,9 @@ CafeBranch resolveActiveCafeBranch(
       if (b.branchId == selectedBranchId) return b;
     }
   }
+  for (final b in branches) {
+    if (b.isOpen) return b;
+  }
   return branches.first;
 }
 

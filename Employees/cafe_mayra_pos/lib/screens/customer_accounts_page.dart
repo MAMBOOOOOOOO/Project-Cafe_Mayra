@@ -400,6 +400,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                   children: [
                     TextField(
                       controller: nameCtrl,
+                      inputFormatters: InputValidators.maxLength(80),
                       decoration: const InputDecoration(
                         labelText: 'Nama Pelanggan / Instansi',
                       ),
@@ -408,6 +409,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                     TextField(
                       controller: waCtrl,
                       keyboardType: TextInputType.phone,
+                      inputFormatters: InputValidators.phone(),
                       decoration: const InputDecoration(
                         labelText: 'No. WhatsApp (opsional)',
                         hintText: '0812-xxxx-xxxx',
@@ -417,6 +419,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                     TextField(
                       controller: emailCtrl,
                       keyboardType: TextInputType.emailAddress,
+                      inputFormatters: InputValidators.maxLength(120),
                       decoration: const InputDecoration(
                         labelText: 'Email (opsional)',
                       ),
@@ -440,9 +443,32 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
               onPressed: saving
                   ? null
                   : () async {
-                      if (nameCtrl.text.trim().isEmpty) {
-                        setDialogState(
-                            () => err = 'Nama pelanggan wajib diisi.');
+                      final nameErr = InputValidators.validateText(
+                        nameCtrl.text,
+                        label: 'Nama pelanggan',
+                        minLength: 2,
+                        maxLength: 80,
+                      );
+                      if (nameErr != null) {
+                        setDialogState(() => err = nameErr);
+                        return;
+                      }
+                      final waErr = InputValidators.validatePhone(
+                        waCtrl.text,
+                        required: false,
+                        label: 'No. WhatsApp',
+                      );
+                      if (waErr != null) {
+                        setDialogState(() => err = waErr);
+                        return;
+                      }
+                      final emailErr = InputValidators.validateEmail(
+                        emailCtrl.text,
+                        required: false,
+                        label: 'Email',
+                      );
+                      if (emailErr != null) {
+                        setDialogState(() => err = emailErr);
                         return;
                       }
                       final contactErr =
@@ -564,6 +590,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                     const SizedBox(height: 14),
                     TextField(
                       controller: nameCtrl,
+                      inputFormatters: InputValidators.maxLength(80),
                       decoration: const InputDecoration(labelText: 'Nama'),
                     ),
                     const SizedBox(height: 10),
@@ -573,6 +600,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                           child: TextField(
                             controller: waCtrl,
                             keyboardType: TextInputType.phone,
+                            inputFormatters: InputValidators.phone(),
                             decoration: const InputDecoration(
                               labelText: 'No. WhatsApp',
                             ),
@@ -584,6 +612,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                     TextField(
                       controller: emailCtrl,
                       keyboardType: TextInputType.emailAddress,
+                      inputFormatters: InputValidators.maxLength(120),
                       decoration: const InputDecoration(
                         labelText: 'Email (opsional)',
                       ),
@@ -658,9 +687,32 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                 onPressed: saving
                     ? null
                     : () async {
-                        if (nameCtrl.text.trim().isEmpty) {
-                          setDialogState(
-                              () => editErr = 'Nama pelanggan wajib diisi.');
+                        final nameErr = InputValidators.validateText(
+                          nameCtrl.text,
+                          label: 'Nama pelanggan',
+                          minLength: 2,
+                          maxLength: 80,
+                        );
+                        if (nameErr != null) {
+                          setDialogState(() => editErr = nameErr);
+                          return;
+                        }
+                        final waErr = InputValidators.validatePhone(
+                          waCtrl.text,
+                          required: false,
+                          label: 'No. WhatsApp',
+                        );
+                        if (waErr != null) {
+                          setDialogState(() => editErr = waErr);
+                          return;
+                        }
+                        final emailErr = InputValidators.validateEmail(
+                          emailCtrl.text,
+                          required: false,
+                          label: 'Email',
+                        );
+                        if (emailErr != null) {
+                          setDialogState(() => editErr = emailErr);
                           return;
                         }
                         final contactErr =

@@ -383,12 +383,16 @@ class _EditEmailDialogState extends State<_EditEmailDialog> {
   }
 
   void _submit() {
-    final clean = _emailCtrl.text.trim();
-    if (clean.isEmpty || !clean.contains('@') || !clean.contains('.')) {
-      setState(() => _error = 'Masukkan alamat email yang valid.');
+    final err = InputValidators.validateEmail(
+      _emailCtrl.text,
+      required: true,
+      label: 'Email',
+    );
+    if (err != null) {
+      setState(() => _error = err);
       return;
     }
-    Navigator.pop(context, clean);
+    Navigator.pop(context, AuthService.normalizeEmail(_emailCtrl.text));
   }
 
   @override
@@ -404,6 +408,7 @@ class _EditEmailDialogState extends State<_EditEmailDialog> {
             controller: _emailCtrl,
             autofocus: true,
             keyboardType: TextInputType.emailAddress,
+            inputFormatters: InputValidators.maxLength(120),
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },

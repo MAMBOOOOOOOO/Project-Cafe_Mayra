@@ -1548,6 +1548,10 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
             children: [
               TextField(
                 controller: _nameCtrl,
+                inputFormatters: InputValidators.maxLength(80),
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
                 decoration: const InputDecoration(
                   labelText: 'Nama Cabang',
                   hintText: 'Contoh: Cafe Mayra — Cabang Bekasi',
@@ -1556,6 +1560,7 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: _addrCtrl,
+                inputFormatters: InputValidators.maxLength(160),
                 decoration: const InputDecoration(
                   labelText: 'Alamat Cabang',
                 ),
@@ -1563,8 +1568,14 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: _phoneCtrl,
+                keyboardType: TextInputType.phone,
+                inputFormatters: InputValidators.phone(),
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
                 decoration: const InputDecoration(
                   labelText: 'Telepon / WhatsApp',
+                  hintText: 'Mis. 0812-xxxx-xxxx',
                 ),
               ),
               const SizedBox(height: 10),
@@ -1601,11 +1612,26 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
         ),
         FilledButton(
           onPressed: () {
-            final cleanName = _nameCtrl.text.trim();
-            if (cleanName.isEmpty) {
-              setState(() => _error = 'Nama cabang wajib diisi.');
+            final nameError = InputValidators.validateText(
+              _nameCtrl.text,
+              label: 'Nama cabang',
+              minLength: 2,
+              maxLength: 80,
+            );
+            if (nameError != null) {
+              setState(() => _error = nameError);
               return;
             }
+            final phoneError = InputValidators.validatePhone(
+              _phoneCtrl.text,
+              required: false,
+              label: 'Telepon / WhatsApp',
+            );
+            if (phoneError != null) {
+              setState(() => _error = phoneError);
+              return;
+            }
+            final cleanName = _nameCtrl.text.trim();
             final id = widget.existing?.branchId.isNotEmpty == true
                 ? widget.existing!.branchId
                 : 'cabang_${DateTime.now().millisecondsSinceEpoch}';

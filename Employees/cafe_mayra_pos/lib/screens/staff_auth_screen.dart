@@ -190,13 +190,16 @@ class _StaffAuthScreenState extends State<StaffAuthScreen> {
                       TextFormField(
                         controller: _emailCtrl,
                         keyboardType: TextInputType.emailAddress,
+                        inputFormatters: InputValidators.maxLength(120),
                         decoration: const InputDecoration(
                           labelText: 'Email Staf',
                           prefixIcon: Icon(Icons.email_outlined),
                         ),
-                        validator: (v) => (v == null || !v.contains('@'))
-                            ? 'Masukkan email staf yang valid'
-                            : null,
+                        validator: (v) => InputValidators.validateEmail(
+                          v ?? '',
+                          required: true,
+                          label: 'Email Staf',
+                        ),
                       ),
                       const SizedBox(height: 14),
                       TextFormField(

@@ -433,11 +433,11 @@ class AuthService {
       await _auth.currentUser?.updateDisplayName(nama.trim());
     }
     if (email != null) {
-      updates['email'] = email.trim();
+      updates['email'] = normalizeEmail(email);
     }
     if (whatsapp != null) {
       final norm = normalizePhone(whatsapp);
-      updates['whatsapp'] = norm.isNotEmpty ? norm : whatsapp.trim();
+      updates['whatsapp'] = norm;
     }
     if (updates.isEmpty) return;
     await _usersRef.doc(uid).update(updates);

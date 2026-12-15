@@ -204,6 +204,26 @@ class _CustomerShellState extends State<CustomerShell> {
     setState(() => _tabIndex = idx);
   }
 
+  void _handleSelectBranch(String id) {
+    final prevId = _selectedBranchId ?? _settings.primaryBranchId;
+    if (prevId == id) return;
+    final hadCartItems = !_cart.isEmpty;
+    if (hadCartItems) {
+      _cart.clear();
+    }
+    setState(() => _selectedBranchId = id);
+    if (hadCartItems && mounted) {
+      final branch = _settings.resolveBranchById(id);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Keranjang dikosongkan karena beralih ke ${branch.nama}.',
+          ),
+        ),
+      );
+    }
+  }
+
   Widget _buildActiveTab(List<OrderModel> orders) {
     switch (_tabIndex) {
       case 1:
@@ -219,7 +239,7 @@ class _CustomerShellState extends State<CustomerShell> {
           selectedCategory: _selectedMenuCategory,
           onCategoryChanged: (cat) => _selectedMenuCategory = cat,
           selectedBranchId: _selectedBranchId,
-          onSelectBranch: (id) => setState(() => _selectedBranchId = id),
+          onSelectBranch: _handleSelectBranch,
           activeOrderCount: _activeOrderCount,
           onOpenOrders: _openOrdersScreen,
           onOrderPlaced: _openOrdersScreen,
@@ -264,7 +284,7 @@ class _CustomerShellState extends State<CustomerShell> {
           activeOrderCount: _activeOrderCount,
           authService: widget.authService,
           selectedBranchId: _selectedBranchId,
-          onSelectBranch: (id) => setState(() => _selectedBranchId = id),
+          onSelectBranch: _handleSelectBranch,
           onSelectCategory: _selectCategoryFromHome,
           onOpenMenuTab: () => _selectTab(1),
           onOpenOrders: _openOrdersScreen,

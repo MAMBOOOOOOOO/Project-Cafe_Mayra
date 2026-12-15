@@ -18,6 +18,7 @@ export 'src/services/menu_repository.dart';
 export 'src/services/order_repository.dart';
 export 'src/services/settings_repository.dart';
 export 'src/utils/formatters.dart';
+export 'src/utils/input_validators.dart';
 export 'src/utils/order_calculator.dart';
 export 'src/utils/relation_guards.dart';
 export 'src/utils/smooth_scroll_behavior.dart';

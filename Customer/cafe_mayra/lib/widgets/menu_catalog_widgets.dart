@@ -333,6 +333,7 @@ Future<void> openCustomerCheckoutFlow({
   required OrderRepository orderRepo,
   required CafeSettings settings,
   required List<MenuItemModel> catalog,
+  List<InventoryItem> inventory = const [],
   String? selectedBranchId,
   required VoidCallback onOrderPlaced,
 }) async {
@@ -428,6 +429,7 @@ Future<void> openCustomerCheckoutFlow({
       orderRepo: orderRepo,
       settings: settings,
       menuCatalog: catalog,
+      inventory: inventory,
       selectedBranchId: activeBranch.branchId,
     ),
   );
@@ -663,7 +665,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
         widget.menu.effectiveVariants(isDrink: widget.useDrinkOptions);
     final availableAddons = widget.settings.resolveAddonsForMenu(widget.menu);
     final invById = {for (final i in widget.inventory) i.itemId: i};
-    final effectiveMaxServings = widget.isOrderable
+    int? computedMax = widget.isOrderable
         ? (widget.inventory.isNotEmpty
             ? (widget.menu.maxServingsFromInventory(
                   widget.inventory,
@@ -674,6 +676,24 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                 widget.maxServings)
             : widget.maxServings)
         : 0;
+    if (widget.isOrderable &&
+        widget.inventory.isNotEmpty &&
+        _selectedAddonNames.isNotEmpty) {
+      for (final addon in availableAddons) {
+        if (!_selectedAddonNames.contains(addon.nama) ||
+            !addon.hasInventoryLink) {
+          continue;
+        }
+        final inv = invById[addon.inventoryItemId];
+        final addonCap = inv == null || addon.jumlahPakai <= 0
+            ? 0
+            : (inv.stokSaatIni / addon.jumlahPakai).floor();
+        if (computedMax == null || addonCap < computedMax) {
+          computedMax = addonCap;
+        }
+      }
+    }
+    final effectiveMaxServings = computedMax;
     final sugarOptions = widget.settings.sugarLevelOptions;
     final iceOptions = widget.settings.iceLevelOptions;
     MenuVariantOption? selectedVariant;
@@ -889,7 +909,8 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                       variantAvailable && _cupSize == variant.nama;
                                   return _OptionSelectCard(
                                     selected: isSelected,
-                                    disabled: !variantAvailable,
+                                    disabled:
+                                        !widget.isOrderable || !variantAvailable,
                                     onTap: () => setState(() {
                                       _cupSize = variant.nama;
                                       final nextMax = widget.inventory.isNotEmpty
@@ -1043,6 +1064,20 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                               .remove(addon.nama);
                                         } else {
                                           _selectedAddonNames.add(addon.nama);
+                                          if (addon.hasInventoryLink &&
+                                              widget.inventory.isNotEmpty) {
+                                            final inv =
+                                                invById[addon.inventoryItemId];
+                                            final cap = inv == null ||
+                                                    addon.jumlahPakai <= 0
+                                                ? 0
+                                                : (inv.stokSaatIni /
+                                                        addon.jumlahPakai)
+                                                    .floor();
+                                            if (cap > 0 && _qty > cap) {
+                                              _qty = cap;
+                                            }
+                                          }
                                         }
                                       });
                                     },
@@ -1070,6 +1105,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                             const SizedBox(height: 20),
                             TextField(
                               controller: _noteCtrl,
+                              inputFormatters: InputValidators.maxLength(160),
                               decoration: const InputDecoration(
                                 labelText: 'Catatan Tambahan (opsional)',
                                 hintText: 'Contoh: Tanpa sedotan, pisah es',

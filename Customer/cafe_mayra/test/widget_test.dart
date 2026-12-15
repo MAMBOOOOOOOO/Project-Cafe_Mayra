@@ -1967,6 +1967,110 @@ void main() {
     expect(find.text('Terima kasih banyak!'), findsOneWidget);
     expect(find.text('Ngopi santai, cerita panjang'), findsNothing);
   });
+
+  testWidgets(
+      'CheckoutSheet enforces inventory qty cap and blocks Takeaway when takeaway bowl is out of stock',
+      (tester) async {
+    final now = DateTime(2026, 12, 15);
+    final cart = CartController()..setServiceType(ServiceType.dineIn);
+    addTearDown(cart.dispose);
+
+    const bowlMenu = MenuItemModel(
+      menuId: 'm_bowl',
+      nama: 'Beef Teriyaki Donburi',
+      kategori: 'Makanan Berat',
+      harga: 42000,
+      deskripsi: '',
+      gambarUrl: '',
+      isAvailable: true,
+      resep: [
+        RecipeIngredient(
+          inventoryItemId: 'inv_beras',
+          namaBahan: 'Beras',
+          jumlahPakai: 150,
+        ),
+      ],
+      takeawayPackagingInventoryItemId: 'inv_bowl',
+      takeawayPackagingNamaBahan: 'Paper Bowl',
+      takeawayPackagingQty: 1,
+    );
+    cart.addItem(
+      const OrderItem(
+        menuId: 'm_bowl',
+        namaMenu: 'Beef Teriyaki Donburi',
+        hargaSatuan: 42000,
+        qty: 2,
+      ),
+    );
+
+    final inventory = [
+      InventoryItem(
+        itemId: 'inv_beras',
+        namaBahan: 'Beras',
+        stokSaatIni: 300, // exactly 2 servings max
+        satuan: 'gram',
+        batasMinimum: 100,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_bowl',
+        namaBahan: 'Paper Bowl',
+        kategori: InventoryCategory.kemasan,
+        stokSaatIni: 0, // out of stock for takeaway only
+        satuan: 'pcs',
+        batasMinimum: 5,
+        updatedAt: now,
+      ),
+    ];
+
+    final user = AppUser(
+      uid: 'u_cust',
+      nama: 'Siti',
+      email: 'siti@example.com',
+      role: UserRole.customer,
+      createdAt: now,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: CheckoutSheet(
+            user: user,
+            cart: cart,
+            orderRepo: _FakeCustomerOrderRepository(),
+            settings: const CafeSettings(),
+            menuCatalog: const [bowlMenu],
+            inventory: inventory,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Dine-In with qty 2/2: '+' button is disabled, checkout button is enabled.
+    final incButton = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.add_circle_outline),
+    );
+    expect(incButton.onPressed, isNull);
+    final submitBtnDineIn = tester.widget<FilledButton>(
+      find.byType(FilledButton).last,
+    );
+    expect(submitBtnDineIn.onPressed, isNotNull);
+
+    // Switching to Takeaway shows warning and disables checkout because Paper Bowl = 0.
+    await tester.tap(find.text('Takeaway'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('tidak tersedia untuk Takeaway'),
+      findsOneWidget,
+    );
+    final submitBtnTakeaway = tester.widget<FilledButton>(
+      find.byType(FilledButton).last,
+    );
+    expect(submitBtnTakeaway.onPressed, isNull);
+  });
 }
 
 class _FakeCustomerInventoryRepository implements InventoryRepository {

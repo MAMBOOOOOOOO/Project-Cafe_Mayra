@@ -285,7 +285,7 @@ class _PosShellState extends State<PosShell> {
         widget.authService.watchAllUsers().listen((users) {
           _allUsers = users;
           _customerUsers = users
-              .where((u) => u.role == UserRole.customer)
+              .where((u) => u.role == UserRole.customer && !u.isGuest)
               .toList(growable: false);
           if (!mounted) return;
           if (_navUses(const {_NavId.posCashier, _NavId.customers})) {
@@ -356,6 +356,7 @@ class _PosShellState extends State<PosShell> {
                 children: [
                   TextField(
                     controller: nameCtrl,
+                    inputFormatters: InputValidators.maxLength(80),
                     decoration: InputDecoration(
                       labelText: 'Nama Cabang',
                       hintText: 'Contoh: Cafe Mayra - Kemang',
@@ -368,6 +369,7 @@ class _PosShellState extends State<PosShell> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: addressCtrl,
+                    inputFormatters: InputValidators.maxLength(160),
                     decoration: const InputDecoration(
                       labelText: 'Alamat Cabang',
                       hintText: 'Alamat singkat cabang',
@@ -376,6 +378,11 @@ class _PosShellState extends State<PosShell> {
                   const SizedBox(height: 10),
                   TextField(
                     controller: phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    inputFormatters: InputValidators.phone(),
+                    onChanged: (_) {
+                      if (error != null) setDlg(() => error = null);
+                    },
                     decoration: const InputDecoration(
                       labelText: 'No. Telepon / WhatsApp Cabang',
                       hintText: 'Mis. 0812-xxxx-xxxx',
@@ -407,11 +414,26 @@ class _PosShellState extends State<PosShell> {
             ),
             FilledButton(
               onPressed: () {
-                final cleanName = nameCtrl.text.trim();
-                if (cleanName.isEmpty) {
-                  setDlg(() => error = 'Nama cabang wajib diisi.');
+                final nameError = InputValidators.validateText(
+                  nameCtrl.text,
+                  label: 'Nama cabang',
+                  minLength: 2,
+                  maxLength: 80,
+                );
+                if (nameError != null) {
+                  setDlg(() => error = nameError);
                   return;
                 }
+                final phoneError = InputValidators.validatePhone(
+                  phoneCtrl.text,
+                  required: false,
+                  label: 'No. Telepon Cabang',
+                );
+                if (phoneError != null) {
+                  setDlg(() => error = phoneError);
+                  return;
+                }
+                final cleanName = nameCtrl.text.trim();
                 final generatedId =
                     existing?.branchId ??
                     'cabang_${DateTime.now().millisecondsSinceEpoch}';
