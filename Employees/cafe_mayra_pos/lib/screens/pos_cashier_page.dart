@@ -558,8 +558,8 @@ class _PosCashierPageState extends State<PosCashierPage>
     MenuItemModel menu, {
     int qty = 1,
     String cupSize = '',
-    String sugar = 'Normal',
-    String ice = 'Normal',
+    String sugar = '-',
+    String ice = '-',
     List<String> selectedAddons = const [],
     double? unitPriceOverride,
     String note = '',
@@ -602,17 +602,8 @@ class _PosCashierPageState extends State<PosCashierPage>
       return;
     }
     int qty = 1;
-    final sugarOptions = widget.settings.sugarLevelOptions;
-    final iceOptions = widget.settings.iceLevelOptions;
-    String sugar = sugarOptions.contains('Normal')
-        ? 'Normal'
-        : (sugarOptions.isNotEmpty ? sugarOptions.first : '-');
-    String ice = iceOptions.contains('Normal')
-        ? 'Normal'
-        : (iceOptions.isNotEmpty ? iceOptions.first : '-');
     final noteCtrl = TextEditingController();
     final isDrink = widget.settings.menuUsesDrinkOptions(menu);
-    final isFood = !isDrink;
     final availableVariants = menu.effectiveVariants(isDrink: isDrink);
     final availableAddons = widget.settings.resolveAddonsForMenu(menu);
     final invById = InventoryItem.buildLookupMap(_branchInventory);
@@ -1038,81 +1029,6 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 ),
                                 const SizedBox(height: 12),
                               ],
-                              if (!isFood) ...[
-                                if (sugarOptions.isNotEmpty) ...[
-                                  const Row(
-                                    children: [
-                                      Icon(Icons.water_drop_outlined,
-                                          size: 16, color: PosColors.caramel),
-                                      SizedBox(width: 6),
-                                      Text(
-                                        'Level Gula',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 13.5,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 7),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    children: sugarOptions
-                                        .map(
-                                          (opt) => optionPill(
-                                            label: opt,
-                                            selected: sugar == opt,
-                                            onTap: () =>
-                                                setDialogState(() => sugar = opt),
-                                          ),
-                                        )
-                                        .toList(),
-                                  ),
-                                  const SizedBox(height: 12),
-                                ],
-                                if (iceOptions.isNotEmpty) ...[
-                                  const Row(
-                                    children: [
-                                      Icon(Icons.ac_unit_rounded,
-                                          size: 16, color: PosColors.caramel),
-                                      SizedBox(width: 6),
-                                      Text(
-                                        'Level Es / Suhu',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 13.5,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 7),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    children: iceOptions.map((opt) {
-                                      final lower = opt.toLowerCase();
-                                      IconData? icon;
-                                      if (lower == 'normal') {
-                                        icon = Icons.ac_unit_rounded;
-                                      } else if (lower.contains('hot') ||
-                                          lower.contains('panas') ||
-                                          lower.contains('hangat')) {
-                                        icon =
-                                            Icons.local_fire_department_rounded;
-                                      }
-                                      return optionPill(
-                                        label: opt,
-                                        icon: icon,
-                                        selected: ice == opt,
-                                        onTap: () =>
-                                            setDialogState(() => ice = opt),
-                                      );
-                                    }).toList(),
-                                  ),
-                                  const SizedBox(height: 12),
-                                ],
-                              ],
                               if (availableAddons.isNotEmpty) ...[
                                 const Row(
                                   children: [
@@ -1120,7 +1036,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         size: 16, color: PosColors.caramel),
                                     SizedBox(width: 6),
                                     Text(
-                                      'Add-On / Topping Berbayar',
+                                      'Add-On / Topping',
                                       style: TextStyle(
                                         fontWeight: FontWeight.w800,
                                         fontSize: 13.5,
@@ -1197,7 +1113,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                             const SizedBox(width: 5),
                                             Text(
                                               addonAvailable
-                                                  ? '${addon.nama} (+${CurrencyFormatter.formatIdr(addon.harga)})'
+                                                  ? '${addon.nama} (${addon.formattedPriceLabel})'
                                                   : '${addon.nama} (Habis)',
                                               style: TextStyle(
                                                 fontSize: 12,
@@ -1362,8 +1278,8 @@ class _PosCashierPageState extends State<PosCashierPage>
         menu,
         qty: qty,
         cupSize: availableVariants.isNotEmpty ? selectedVariantName : '',
-        sugar: isFood ? '-' : sugar,
-        ice: isFood ? '-' : ice,
+        sugar: '-',
+        ice: '-',
         selectedAddons: selectedList.map((a) => a.nama).toList(),
         unitPriceOverride: basePrice + addonsExtra,
         note: noteCtrl.text.trim(),

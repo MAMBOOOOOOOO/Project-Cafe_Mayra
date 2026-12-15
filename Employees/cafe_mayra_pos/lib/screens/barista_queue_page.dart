@@ -603,10 +603,7 @@ class _BaristaOrderCard extends StatelessWidget {
   String _itemDescriptionText(OrderItem item) {
     final menu = _findMenu(item);
     final custom = item.customizationSummary;
-    final isNonDrink =
-        (menu != null && !settings.menuUsesDrinkOptions(menu)) ||
-        (item.sugarLevel == '-' && item.iceLevel == '-');
-    if (!isNonDrink) {
+    if (custom.isNotEmpty) {
       return custom;
     }
     final parts = <String>[
@@ -614,10 +611,9 @@ class _BaristaOrderCard extends StatelessWidget {
         menu.categoriesLabel.trim(),
       if (menu != null && menu.deskripsi.trim().isNotEmpty)
         menu.deskripsi.trim(),
-      if (custom.isNotEmpty) custom,
     ];
     if (parts.isEmpty) {
-      return 'Siap saji dapur • Tanpa opsi Gula & Es';
+      return 'Siap saji';
     }
     return parts.join(' • ');
   }

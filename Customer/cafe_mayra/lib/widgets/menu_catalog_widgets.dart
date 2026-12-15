@@ -465,8 +465,6 @@ class _CustomizeItemSheet extends StatefulWidget {
 class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
   int _qty = 1;
   late String _cupSize;
-  late String _sugar;
-  late String _ice;
   final Set<String> _selectedAddonNames = {};
   final _noteCtrl = TextEditingController();
 
@@ -486,14 +484,6 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
           orElse: () => variants.isNotEmpty ? variants.first : null,
         );
     _cupSize = orderableVariant?.nama ?? '';
-    final sugarOptions = widget.settings.sugarLevelOptions;
-    final iceOptions = widget.settings.iceLevelOptions;
-    _sugar = sugarOptions.contains('Normal')
-        ? 'Normal'
-        : (sugarOptions.isNotEmpty ? sugarOptions.first : '-');
-    _ice = iceOptions.contains('Normal')
-        ? 'Normal'
-        : (iceOptions.isNotEmpty ? iceOptions.first : '-');
   }
 
   @override
@@ -693,8 +683,6 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
       }
     }
     final effectiveMaxServings = computedMax;
-    final sugarOptions = widget.settings.sugarLevelOptions;
-    final iceOptions = widget.settings.iceLevelOptions;
     MenuVariantOption? selectedVariant;
     for (final v in availableVariants) {
       if (v.nama == _cupSize) {
@@ -971,73 +959,10 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                 },
                               ),
                             ],
-                            if (widget.useDrinkOptions) ...[
-                              if (sugarOptions.isNotEmpty) ...[
-                                const SizedBox(height: 20),
-                                _buildSectionHeader('Level Gula', 'Pilih 1'),
-                                const SizedBox(height: 10),
-                                _buildOptionGrid(
-                                  itemCount: sugarOptions.length,
-                                  itemBuilder: (idx) {
-                                    final opt = sugarOptions[idx];
-                                    final isSelected = _sugar == opt;
-                                    return _OptionSelectCard(
-                                      selected: isSelected,
-                                      onTap: () => setState(() => _sugar = opt),
-                                      child: Text(
-                                        opt,
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 13.5,
-                                          fontWeight: isSelected
-                                              ? FontWeight.w800
-                                              : FontWeight.w600,
-                                          color: isSelected
-                                              ? CustomerColors.espresso
-                                              : CustomerColors.mutedText,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ],
-                              if (iceOptions.isNotEmpty) ...[
-                                const SizedBox(height: 20),
-                                _buildSectionHeader(
-                                  'Level Es / Suhu',
-                                  'Pilih 1',
-                                ),
-                                const SizedBox(height: 10),
-                                _buildOptionGrid(
-                                  itemCount: iceOptions.length,
-                                  itemBuilder: (idx) {
-                                    final opt = iceOptions[idx];
-                                    final isSelected = _ice == opt;
-                                    return _OptionSelectCard(
-                                      selected: isSelected,
-                                      onTap: () => setState(() => _ice = opt),
-                                      child: Text(
-                                        opt,
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 13.5,
-                                          fontWeight: isSelected
-                                              ? FontWeight.w800
-                                              : FontWeight.w600,
-                                          color: isSelected
-                                              ? CustomerColors.espresso
-                                              : CustomerColors.mutedText,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ],
-                            ],
                             if (availableAddons.isNotEmpty) ...[
                               const SizedBox(height: 20),
                               _buildSectionHeader(
-                                'Add-On / Topping Berbayar',
+                                'Add-On / Topping',
                                 'Opsional',
                               ),
                               const SizedBox(height: 10),
@@ -1082,7 +1007,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                     },
                                     child: Text(
                                       addonAvailable
-                                          ? '${addon.nama} (+${CurrencyFormatter.formatIdr(addon.harga)})'
+                                          ? '${addon.nama} (${addon.formattedPriceLabel})'
                                           : '${addon.nama} (Habis)',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
@@ -1236,11 +1161,8 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                       cupSize: availableVariants.isNotEmpty
                                           ? _cupSize
                                           : '',
-                                      sugarLevel: widget.useDrinkOptions
-                                          ? _sugar
-                                          : '-',
-                                      iceLevel:
-                                          widget.useDrinkOptions ? _ice : '-',
+                                      sugarLevel: '-',
+                                      iceLevel: '-',
                                       selectedAddons: selectedList,
                                       catatan: _noteCtrl.text.trim(),
                                     ),

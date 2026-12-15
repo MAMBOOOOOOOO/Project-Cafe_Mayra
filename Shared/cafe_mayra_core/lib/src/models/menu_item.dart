@@ -50,6 +50,9 @@ class MenuAddonOption {
   bool get hasInventoryLink =>
       inventoryItemId.trim().isNotEmpty && jumlahPakai > 0;
 
+  String get formattedPriceLabel =>
+      harga <= 0 ? 'Gratis' : '+${CurrencyFormatter.formatIdr(harga)}';
+
   bool isAvailableWithInventory(
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
@@ -80,17 +83,11 @@ class MenuAddonOption {
     );
   }
 
-  static const List<MenuAddonOption> defaultDrinkAddons = [
-    MenuAddonOption(nama: 'Extra Espresso Shot', harga: 5000),
-    MenuAddonOption(nama: 'Oat Milk', harga: 7000),
-    MenuAddonOption(nama: 'Cheese Foam', harga: 4000),
-    MenuAddonOption(nama: 'Caramel Drizzle', harga: 4000),
-  ];
+  /// No automatic hardcoded add-ons by default; managers define reusable
+  /// add-on templates linked to real inventory items (e.g. Gula, Es Batu).
+  static const List<MenuAddonOption> defaultDrinkAddons = [];
 
-  static const List<MenuAddonOption> defaultFoodAddons = [
-    MenuAddonOption(nama: 'Telur Mata Sapi', harga: 5000),
-    MenuAddonOption(nama: 'Extra Keju / Saus', harga: 4000),
-  ];
+  static const List<MenuAddonOption> defaultFoodAddons = [];
 
   factory MenuAddonOption.fromMap(Map<String, dynamic> map) {
     return MenuAddonOption(

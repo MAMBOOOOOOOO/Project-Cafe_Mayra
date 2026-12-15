@@ -1252,7 +1252,7 @@ class DebugResetService {
     ];
   }
 
-  /// Links default drink add-on presets to matching [inventory] items.
+  /// Links drink add-on templates (including Gula & Es Batu) to matching [inventory] items.
   static List<MenuAddonOption> buildLinkedDrinkAddons(
     List<InventoryItem> inventory,
   ) {
@@ -1264,12 +1264,28 @@ class DebugResetService {
       return null;
     }
 
+    final gula = findInv(const ['gula', 'sirup gula']);
+    final esBatu = findInv(const ['es batu']);
     final kopi = findInv(const ['espresso', 'kopi']);
     final oat = findInv(const ['oat']);
     final cream = findInv(const ['cheese', 'cream']);
     final caramel = findInv(const ['caramel']);
 
     return [
+      MenuAddonOption(
+        nama: 'Gula',
+        harga: 0,
+        inventoryItemId: gula?.itemId ?? '',
+        namaBahan: gula?.namaBahan ?? '',
+        jumlahPakai: gula != null ? 15 : 0,
+      ),
+      MenuAddonOption(
+        nama: 'Es Batu',
+        harga: 0,
+        inventoryItemId: esBatu?.itemId ?? '',
+        namaBahan: esBatu?.namaBahan ?? '',
+        jumlahPakai: esBatu != null ? 100 : 0,
+      ),
       MenuAddonOption(
         nama: 'Extra Espresso Shot',
         harga: 5000,
@@ -1301,7 +1317,7 @@ class DebugResetService {
     ];
   }
 
-  /// Links default food add-on presets to matching [inventory] items.
+  /// Links food add-on templates to matching [inventory] items.
   static List<MenuAddonOption> buildLinkedFoodAddons(
     List<InventoryItem> inventory,
   ) {
@@ -1331,6 +1347,16 @@ class DebugResetService {
         namaBahan: keju?.namaBahan ?? '',
         jumlahPakai: keju != null ? 25 : 0,
       ),
+    ];
+  }
+
+  /// Builds the full reusable add-on template list linked to [inventory].
+  static List<MenuAddonOption> buildLinkedAddonTemplates(
+    List<InventoryItem> inventory,
+  ) {
+    return [
+      ...buildLinkedDrinkAddons(inventory),
+      ...buildLinkedFoodAddons(inventory),
     ];
   }
 
@@ -1568,12 +1594,11 @@ class DebugResetService {
     final savedInventoryList = invMap.values.toList();
     await _firestore.collection('settings').doc('cafe').set(
       {
-        'preset_drink_addons': buildLinkedDrinkAddons(savedInventoryList)
+        'addon_templates': buildLinkedAddonTemplates(savedInventoryList)
             .map((a) => a.toMap())
             .toList(),
-        'preset_food_addons': buildLinkedFoodAddons(savedInventoryList)
-            .map((a) => a.toMap())
-            .toList(),
+        'preset_drink_addons': const <Map<String, dynamic>>[],
+        'preset_food_addons': const <Map<String, dynamic>>[],
       },
       SetOptions(merge: true),
     );

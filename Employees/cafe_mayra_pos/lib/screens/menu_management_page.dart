@@ -257,15 +257,56 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
     );
     if (result == null) return;
 
-    if (result.addedCategories.isNotEmpty) {
-      final merged = List<CatalogCategoryConfig>.from(configs);
-      final seen = merged.map((c) => c.nama.trim().toLowerCase()).toSet();
-      for (final c in result.addedCategories) {
-        if (seen.add(c.nama.trim().toLowerCase())) {
-          merged.add(c);
+    if (result.addedCategories.isNotEmpty || result.addedTemplates.isNotEmpty) {
+      var updatedSettings = widget.settings;
+      if (result.addedCategories.isNotEmpty) {
+        final mergedCats = List<CatalogCategoryConfig>.from(configs);
+        final seenCats =
+            mergedCats.map((c) => c.nama.trim().toLowerCase()).toSet();
+        for (final c in result.addedCategories) {
+          if (seenCats.add(c.nama.trim().toLowerCase())) {
+            mergedCats.add(c);
+          }
+        }
+        updatedSettings =
+            updatedSettings.copyWith(catalogCategories: mergedCats);
+        if (widget.onSaveCategories != null) {
+          await widget.onSaveCategories!(mergedCats, const {});
         }
       }
-      await _saveCategoryConfigs(merged);
+      if (result.addedTemplates.isNotEmpty) {
+        final mergedTemplates =
+            List<MenuAddonOption>.from(widget.settings.allAddonTemplates);
+        for (final tpl in result.addedTemplates) {
+          final key = tpl.nama.trim().toLowerCase();
+          final idx = mergedTemplates.indexWhere(
+            (existingTpl) => existingTpl.nama.trim().toLowerCase() == key,
+          );
+          if (idx >= 0) {
+            mergedTemplates[idx] = tpl;
+          } else {
+            mergedTemplates.add(tpl);
+          }
+        }
+        updatedSettings = updatedSettings.copyWith(
+          addonTemplates: mergedTemplates,
+          presetDrinkAddons: const [],
+          presetFoodAddons: const [],
+        );
+        if (widget.onSaveCustomization != null) {
+          await widget.onSaveCustomization!(updatedSettings);
+        }
+      }
+      if (widget.onSaveCategories == null &&
+          widget.onSaveCustomization == null) {
+        await widget.settingsRepo?.saveSettings(updatedSettings);
+      } else if (result.addedCategories.isNotEmpty &&
+          widget.onSaveCategories == null) {
+        await widget.settingsRepo?.saveSettings(updatedSettings);
+      } else if (result.addedTemplates.isNotEmpty &&
+          widget.onSaveCustomization == null) {
+        await widget.settingsRepo?.saveSettings(updatedSettings);
+      }
     }
 
     if (widget.onSaveMenu != null) {
@@ -421,7 +462,7 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
                   OutlinedButton.icon(
                     onPressed: _openCustomizationManager,
                     icon: const Icon(Icons.tune_rounded),
-                    label: const Text('Kustomisasi Menu'),
+                    label: const Text('Template Add-On'),
                   ),
                   OutlinedButton.icon(
                     onPressed: _openMediaGallery,
@@ -873,7 +914,6 @@ class _CategoryManagerDialog extends StatefulWidget {
 class _CategoryManagerDialogState extends State<_CategoryManagerDialog> {
   late final List<_EditableCategoryEntry> _entries;
   final _newCatCtrl = TextEditingController();
-  bool _newUseDrinkOptions = true;
   int _nextEntrySeq = 0;
   String? _errorMsg;
 
@@ -934,15 +974,13 @@ class _CategoryManagerDialogState extends State<_CategoryManagerDialog> {
     final colorPalette = CatalogCategoryConfig.colorPalette;
     final iconOptions = CatalogCategoryConfig.iconOptions;
     final nextColor = colorPalette[_entries.length % colorPalette.length];
-    final nextIcon = _newUseDrinkOptions
-        ? iconOptions[_entries.length % 4].key
-        : 'bento';
+    final nextIcon = iconOptions[_entries.length % iconOptions.length].key;
     setState(() {
       _entries.add(
         _EditableCategoryEntry(
           id: 'cat_${_nextEntrySeq++}',
           nama: raw,
-          useDrinkOptions: _newUseDrinkOptions,
+          useDrinkOptions: false,
           iconKey: nextIcon,
           colorValue: nextColor,
         ),
@@ -1301,43 +1339,13 @@ class _CategoryManagerDialogState extends State<_CategoryManagerDialog> {
                               ],
                             ),
                             const SizedBox(height: 10),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  '$menuCount produk',
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: PosColors.mutedText,
-                                  ),
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Text(
-                                      'Opsi Gula & Es',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: PosColors.mutedText,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    SizedBox(
-                                      height: 26,
-                                      child: Transform.scale(
-                                        scale: 0.78,
-                                        child: Switch(
-                                          value: entry.useDrinkOptions,
-                                          onChanged: (v) => setState(
-                                            () => entry.useDrinkOptions = v,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                            Text(
+                              '$menuCount produk',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: PosColors.mutedText,
+                              ),
                             ),
                           ],
                         ),
@@ -1386,17 +1394,6 @@ class _CategoryManagerDialogState extends State<_CategoryManagerDialog> {
                                 ),
                               ],
                             ),
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              dense: true,
-                              title: const Text(
-                                'Tampilkan opsi Gula & Es untuk kategori baru ini',
-                                style: TextStyle(fontSize: 12.5),
-                              ),
-                              value: _newUseDrinkOptions,
-                              onChanged: (v) =>
-                                  setState(() => _newUseDrinkOptions = v),
-                            ),
                           ],
                         ),
                       ),
@@ -1443,10 +1440,12 @@ class _MenuEditorResult {
   const _MenuEditorResult({
     required this.menu,
     required this.addedCategories,
+    this.addedTemplates = const [],
   });
 
   final MenuItemModel menu;
   final List<CatalogCategoryConfig> addedCategories;
+  final List<MenuAddonOption> addedTemplates;
 }
 
 class _MenuEditorDialog extends StatefulWidget {
@@ -1529,8 +1528,9 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   late String _labelVisual;
   late final List<_EditableVariantRow> _variantRows = [];
   late List<MenuAddonOption> _addons;
-  late bool _useDrinkOptions;
-  bool _drinkOptionsTouched = false;
+  late List<MenuAddonOption> _availableTemplates;
+  final List<MenuAddonOption> _addedTemplates = [];
+  bool _saveCustomAsTemplate = true;
   late bool _isAvailable;
   late String _branchId;
   late _MenuDiscountMode _discountMode;
@@ -1597,7 +1597,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
 
     _nameCtrl = TextEditingController(text: e?.nama ?? '');
     _addonNameCtrl = TextEditingController();
-    _addonPriceCtrl = TextEditingController(text: '5000');
+    _addonPriceCtrl = TextEditingController(text: '0');
     _addonQtyCtrl = TextEditingController(text: '1');
     _descCtrl = TextEditingController(text: e?.deskripsi ?? '');
     _imgCtrl = TextEditingController(text: e?.gambarUrl ?? '');
@@ -1659,14 +1659,11 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       _variantRows.add(_EditableVariantRow(nama: 'Regular', hargaText: ''));
     }
 
+    _availableTemplates =
+        List<MenuAddonOption>.from(widget.settings.allAddonTemplates);
     _addons = List<MenuAddonOption>.from(
-      e != null
-          ? (e.customAddons ?? widget.settings.resolveAddonsForMenu(e))
-          : const <MenuAddonOption>[],
+      e?.customAddons ?? const <MenuAddonOption>[],
     );
-    _useDrinkOptions =
-        e != null ? widget.settings.menuUsesDrinkOptions(e) : isDrink;
-    _drinkOptionsTouched = e?.useDrinkOptions != null;
     _isAvailable = e?.isAvailable ?? true;
     final existingBranch = e?.branchId.trim() ?? '';
     _branchId = existingBranch.isNotEmpty
@@ -1832,7 +1829,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       diskonNilai: overrideDiscount ?? _effectiveDiscountInput,
       labelVisual: _labelVisual,
       hasSizeOption: hasMultiVariants,
-      useDrinkOptions: _useDrinkOptions,
+      useDrinkOptions: false,
       variants: (hasMultiVariants ||
               hasConfiguredPackaging ||
               hasVariantExtraResep)
@@ -1917,21 +1914,47 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     });
   }
 
-  Widget _buildPresetAddonToggleGroup({
-    required String title,
-    required List<MenuAddonOption> presets,
-  }) {
-    if (presets.isEmpty) return const SizedBox.shrink();
-    final allSelected = presets.every(_isAddonActive);
+  Widget _buildTemplateAddonToggleSection() {
+    if (_availableTemplates.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: PosColors.softCream,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: PosColors.border),
+        ),
+        child: const Row(
+          children: [
+            Icon(
+              Icons.info_outline_rounded,
+              size: 16,
+              color: PosColors.caramel,
+            ),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Belum ada Template Add-On. Buat di bawah (centang "Simpan sebagai Template") atau lewat tombol "Template Add-On" di halaman Katalog.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: PosColors.mutedText,
+                  height: 1.35,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final allSelected = _availableTemplates.every(_isAddonActive);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
-            Expanded(
+            const Expanded(
               child: Text(
-                title.toUpperCase(),
-                style: const TextStyle(
+                'TEMPLATE ADD-ON',
+                style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.5,
@@ -1946,7 +1969,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
-              onPressed: () => _toggleAllPresetGroup(presets),
+              onPressed: () => _toggleAllPresetGroup(_availableTemplates),
               child: Text(
                 allSelected ? 'Matikan Semua' : 'Pilih Semua',
                 style: const TextStyle(
@@ -1961,8 +1984,12 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
         Wrap(
           spacing: 6,
           runSpacing: 6,
-          children: presets.map((preset) {
-            final active = _isAddonActive(preset);
+          children: _availableTemplates.map((tpl) {
+            final active = _isAddonActive(tpl);
+            final unit = tpl.hasInventoryLink ? _unitFor(tpl.inventoryItemId) : '';
+            final invNote = tpl.hasInventoryLink
+                ? ' • ${tpl.namaBahan} ${_formatRecipeQty(tpl.jumlahPakai)}${unit.isNotEmpty ? ' $unit' : ''}'
+                : '';
             return FilterChip(
               selected: active,
               showCheckmark: false,
@@ -1982,17 +2009,20 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                     color: active ? Colors.white : PosColors.caramel,
                   ),
                   const SizedBox(width: 5),
-                  Text(
-                    '${preset.nama} (+${CurrencyFormatter.formatIdr(preset.harga)})',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                      color: active ? Colors.white : PosColors.espresso,
+                  Flexible(
+                    child: Text(
+                      '${tpl.nama} (${tpl.formattedPriceLabel})$invNote',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                        color: active ? Colors.white : PosColors.espresso,
+                      ),
                     ),
                   ),
                 ],
               ),
-              onSelected: (_) => _togglePresetAddon(preset),
+              onSelected: (_) => _togglePresetAddon(tpl),
             );
           }).toList(),
         ),
@@ -2002,12 +2032,14 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
 
   void _addCustomAddonFromInputs() {
     final nama = _addonNameCtrl.text.trim();
-    final harga = InputValidators.parseRupiah(_addonPriceCtrl.text) ?? 0;
+    final rawPrice = _addonPriceCtrl.text.trim();
+    final harga =
+        rawPrice.isEmpty ? 0.0 : (InputValidators.parseRupiah(rawPrice) ?? -1);
     if (nama.isEmpty || harga < 0) {
       setState(() {
         _formError = nama.isEmpty
             ? 'Nama Add-On tidak boleh kosong.'
-            : 'Harga Add-On harus angka bulat >= 0.';
+            : 'Harga Add-On harus angka bulat >= 0 (isi 0 jika Gratis).';
       });
       return;
     }
@@ -2021,16 +2053,38 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       }
     }
     final rawQty = InputValidators.parseDecimal(_addonQtyCtrl.text) ?? 0;
-    _formError = null;
-    _upsertAddon(
-      MenuAddonOption(
-        nama: nama,
-        harga: harga,
-        inventoryItemId: linkedInv != null && rawQty > 0 ? linkedInv.itemId : '',
-        namaBahan: linkedInv != null && rawQty > 0 ? linkedInv.namaBahan : '',
-        jumlahPakai: linkedInv != null && rawQty > 0 ? rawQty : 0,
-      ),
+    final created = MenuAddonOption(
+      nama: nama,
+      harga: harga,
+      inventoryItemId: linkedInv != null && rawQty > 0
+          ? _canonicalizeIdForMenu(linkedInv.itemId)
+          : '',
+      namaBahan: linkedInv != null && rawQty > 0 ? linkedInv.namaBahan : '',
+      jumlahPakai: linkedInv != null && rawQty > 0 ? rawQty : 0,
     );
+    _formError = null;
+    _upsertAddon(created);
+    if (_saveCustomAsTemplate) {
+      setState(() {
+        final key = created.nama.trim().toLowerCase();
+        final tplIdx = _availableTemplates.indexWhere(
+          (t) => t.nama.trim().toLowerCase() == key,
+        );
+        if (tplIdx >= 0) {
+          _availableTemplates[tplIdx] = created;
+        } else {
+          _availableTemplates.add(created);
+        }
+        final addedIdx = _addedTemplates.indexWhere(
+          (t) => t.nama.trim().toLowerCase() == key,
+        );
+        if (addedIdx >= 0) {
+          _addedTemplates[addedIdx] = created;
+        } else {
+          _addedTemplates.add(created);
+        }
+      });
+    }
     _addonNameCtrl.clear();
   }
 
@@ -2776,10 +2830,6 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                             cat.nama.trim().toLowerCase(),
                                       );
                                     }
-                                    if (!_drinkOptionsTouched) {
-                                      _useDrinkOptions =
-                                          _anySelectedCategoryIsDrink();
-                                    }
                                   });
                                 },
                               );
@@ -3457,12 +3507,12 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                       ),
                     ),
 
-                    // 6. Add-On & Opsi Kustomisasi Produk
+                    // 6. Add-On Produk (Template Toggle + Custom)
                     _buildSectionCard(
                       icon: Icons.tune_rounded,
-                      title: 'Add-On & Opsi Kustomisasi',
+                      title: 'Add-On Produk',
                       subtitle:
-                          'Aktifkan opsi Gula/Es serta pilih add-on mana saja yang tersedia untuk produk ini.',
+                          'Nyalakan template add-on berbasis bahan baku (mis. Gula, Es Batu, topping) yang berlaku untuk produk ini, atau tambah add-on kustom.',
                       trailing: _addons.isNotEmpty
                           ? Container(
                               padding: const EdgeInsets.symmetric(
@@ -3486,55 +3536,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Material(
-                            color: PosColors.softCream,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              side: const BorderSide(color: PosColors.border),
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child: SwitchListTile(
-                              dense: true,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 2,
-                              ),
-                              title: const Text(
-                                'Tampilkan Level Gula & Es / Suhu',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: PosColors.espresso,
-                                ),
-                              ),
-                              subtitle: const Text(
-                                'Nyalakan untuk minuman atau paket bundling yang berisi minuman.',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: PosColors.mutedText,
-                                ),
-                              ),
-                              value: _useDrinkOptions,
-                              onChanged: (v) => setState(() {
-                                _useDrinkOptions = v;
-                                _drinkOptionsTouched = true;
-                              }),
-                            ),
-                          ),
-                          if (widget.settings.presetDrinkAddons.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            _buildPresetAddonToggleGroup(
-                              title: 'Add-On Minuman',
-                              presets: widget.settings.presetDrinkAddons,
-                            ),
-                          ],
-                          if (widget.settings.presetFoodAddons.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            _buildPresetAddonToggleGroup(
-                              title: 'Add-On Makanan',
-                              presets: widget.settings.presetFoodAddons,
-                            ),
-                          ],
+                          _buildTemplateAddonToggleSection(),
                           const Divider(height: 22),
                           _sectionLabel('Tambah Add-On Kustom (Opsional)'),
                           Row(
@@ -3546,8 +3548,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                   inputFormatters:
                                       InputValidators.maxLength(50),
                                   decoration: _cleanInputDecoration(
-                                    labelText: 'Add-On Kustom',
-                                    hintText: 'Mis. Vanilla Syrup',
+                                    labelText: 'Nama Add-On',
+                                    hintText: 'Mis. Gula, Es Batu, Espresso',
                                   ),
                                 ),
                               ),
@@ -3560,7 +3562,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                       InputValidators.integerOnly(),
                                   keyboardType: TextInputType.number,
                                   decoration: _cleanInputDecoration(
-                                    labelText: 'Harga',
+                                    labelText: 'Harga (0 = Gratis)',
                                     prefixText: 'Rp ',
                                   ),
                                 ),
@@ -3586,7 +3588,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                         : '',
                                     isExpanded: true,
                                     decoration: _cleanInputDecoration(
-                                      labelText: 'Bahan Baku Add-On (Opsional)',
+                                      labelText: 'Bahan Baku Add-On',
                                     ),
                                     items: [
                                       const DropdownMenuItem(
@@ -3630,16 +3632,37 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               ],
                             ),
                           ],
+                          const SizedBox(height: 6),
+                          Material(
+                            color: Colors.transparent,
+                            child: CheckboxListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              title: const Text(
+                                'Simpan juga sebagai Template Add-On (bisa di-toggle di produk lain)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: PosColors.espresso,
+                                ),
+                              ),
+                              value: _saveCustomAsTemplate,
+                              onChanged: (v) => setState(
+                                () => _saveCustomAsTemplate = v ?? true,
+                              ),
+                            ),
+                          ),
                           Builder(
                             builder: (_) {
-                              final presetNames = widget.settings.allPresetAddons
+                              final templateNames = _availableTemplates
                                   .map((p) => p.nama.trim().toLowerCase())
                                   .toSet();
                               final customOnlyEntries = _addons
                                   .asMap()
                                   .entries
                                   .where(
-                                    (e) => !presetNames.contains(
+                                    (e) => !templateNames.contains(
                                       e.value.nama.trim().toLowerCase(),
                                     ),
                                   )
@@ -3648,21 +3671,24 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                 return const SizedBox.shrink();
                               }
                               return Padding(
-                                padding: const EdgeInsets.only(top: 10),
+                                padding: const EdgeInsets.only(top: 8),
                                 child: Wrap(
                                   spacing: 6,
                                   runSpacing: 6,
                                   children: customOnlyEntries.map((entry) {
                                     final idx = entry.key;
                                     final a = entry.value;
+                                    final unit = a.hasInventoryLink
+                                        ? _unitFor(a.inventoryItemId)
+                                        : '';
                                     final invNote = a.hasInventoryLink
-                                        ? ' • ${a.namaBahan} (${_formatRecipeQty(a.jumlahPakai)})'
+                                        ? ' • ${a.namaBahan} ${_formatRecipeQty(a.jumlahPakai)}${unit.isNotEmpty ? ' $unit' : ''}'
                                         : '';
                                     return InputChip(
                                       visualDensity: VisualDensity.compact,
                                       backgroundColor: PosColors.softCream,
                                       label: Text(
-                                        '${a.nama} (+${CurrencyFormatter.formatIdr(a.harga)})$invNote',
+                                        '${a.nama} (${a.formattedPriceLabel})$invNote',
                                         style: const TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w600,
@@ -3751,6 +3777,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                           _MenuEditorResult(
                             menu: _buildMenuModel(overrideDiscount: diskonVal),
                             addedCategories: _addedCategories,
+                            addedTemplates: _addedTemplates,
                           ),
                         );
                       },
@@ -3783,22 +3810,13 @@ class _CustomizationManagerDialog extends StatefulWidget {
 
 class _CustomizationManagerDialogState
     extends State<_CustomizationManagerDialog> {
-  late List<MenuAddonOption> _drinkAddons;
-  late List<MenuAddonOption> _foodAddons;
-  late List<String> _sugarLevels;
-  late List<String> _iceLevels;
+  late List<MenuAddonOption> _addonTemplates;
   late List<String> _quickNotes;
 
-  final _drinkNameCtrl = TextEditingController();
-  final _drinkPriceCtrl = TextEditingController(text: '5000');
-  final _drinkQtyCtrl = TextEditingController(text: '1');
-  final _foodNameCtrl = TextEditingController();
-  final _foodPriceCtrl = TextEditingController(text: '5000');
-  final _foodQtyCtrl = TextEditingController(text: '1');
-  String _drinkInvId = '';
-  String _foodInvId = '';
-  final _sugarCtrl = TextEditingController();
-  final _iceCtrl = TextEditingController();
+  final _tplNameCtrl = TextEditingController();
+  final _tplPriceCtrl = TextEditingController(text: '0');
+  final _tplQtyCtrl = TextEditingController(text: '1');
+  String _tplInvId = '';
   final _noteCtrl = TextEditingController();
 
   @override
@@ -3808,25 +3826,22 @@ class _CustomizationManagerDialogState
   }
 
   void _loadFrom(CafeSettings s) {
-    _drinkAddons = List<MenuAddonOption>.from(s.presetDrinkAddons);
-    _foodAddons = List<MenuAddonOption>.from(s.presetFoodAddons);
-    _sugarLevels = List<String>.from(s.sugarLevelOptions);
-    _iceLevels = List<String>.from(s.iceLevelOptions);
+    _addonTemplates = List<MenuAddonOption>.from(s.allAddonTemplates);
     _quickNotes = List<String>.from(s.quickNotePresets);
   }
 
   @override
   void dispose() {
-    _drinkNameCtrl.dispose();
-    _drinkPriceCtrl.dispose();
-    _drinkQtyCtrl.dispose();
-    _foodNameCtrl.dispose();
-    _foodPriceCtrl.dispose();
-    _foodQtyCtrl.dispose();
-    _sugarCtrl.dispose();
-    _iceCtrl.dispose();
+    _tplNameCtrl.dispose();
+    _tplPriceCtrl.dispose();
+    _tplQtyCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
+  }
+
+  String _unitFor(String invId) {
+    final matched = InventoryItem.findMatch(widget.inventory, invId);
+    return matched?.satuan ?? '';
   }
 
   void _addAddon(
@@ -3837,7 +3852,9 @@ class _CustomizationManagerDialogState
     TextEditingController? qtyCtrl,
   }) {
     final name = nameCtrl.text.trim();
-    final price = InputValidators.parseRupiah(priceCtrl.text) ?? -1;
+    final rawPrice = priceCtrl.text.trim();
+    final price =
+        rawPrice.isEmpty ? 0.0 : (InputValidators.parseRupiah(rawPrice) ?? -1);
     if (name.isEmpty || price < 0) return;
     InventoryItem? linkedInv;
     if (selectedInvId.isNotEmpty) {
@@ -3857,7 +3874,7 @@ class _CustomizationManagerDialogState
         nama: name,
         harga: price,
         inventoryItemId:
-            linkedInv != null && rawQty > 0 ? linkedInv.itemId : '',
+            linkedInv != null && rawQty > 0 ? linkedInv.canonicalId : '',
         namaBahan: linkedInv != null && rawQty > 0 ? linkedInv.namaBahan : '',
         jumlahPakai: linkedInv != null && rawQty > 0 ? rawQty : 0,
       );
@@ -3881,14 +3898,8 @@ class _CustomizationManagerDialogState
     });
   }
 
-  void _resetDefaults() {
+  void _resetQuickNotes() {
     setState(() {
-      _drinkAddons =
-          List<MenuAddonOption>.from(MenuAddonOption.defaultDrinkAddons);
-      _foodAddons =
-          List<MenuAddonOption>.from(MenuAddonOption.defaultFoodAddons);
-      _sugarLevels = List<String>.from(CafeSettings.defaultSugarLevels);
-      _iceLevels = List<String>.from(CafeSettings.defaultIceLevels);
       _quickNotes = List<String>.from(CafeSettings.defaultQuickNotes);
     });
   }
@@ -3972,14 +3983,16 @@ class _CustomizationManagerDialogState
                 runSpacing: 6,
                 children: List.generate(items.length, (idx) {
                   final addon = items[idx];
+                  final unit =
+                      addon.hasInventoryLink ? _unitFor(addon.inventoryItemId) : '';
                   final invNote = addon.hasInventoryLink
-                      ? ' • ${addon.namaBahan} (${addon.jumlahPakai == addon.jumlahPakai.roundToDouble() ? addon.jumlahPakai.toInt() : addon.jumlahPakai})'
+                      ? ' • ${addon.namaBahan} (${addon.jumlahPakai == addon.jumlahPakai.roundToDouble() ? addon.jumlahPakai.toInt() : addon.jumlahPakai}${unit.isNotEmpty ? ' $unit' : ''})'
                       : '';
                   return InputChip(
                     visualDensity: VisualDensity.compact,
                     backgroundColor: PosColors.softCream,
                     label: Text(
-                      '${addon.nama} (+${CurrencyFormatter.formatIdr(addon.harga)})$invNote',
+                      '${addon.nama} (${addon.formattedPriceLabel})$invNote',
                       style: const TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
@@ -4200,7 +4213,7 @@ class _CustomizationManagerDialogState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Kustomisasi Menu Global',
+                          'Template Add-On & Catatan Cepat',
                           style: TextStyle(
                             fontSize: 19,
                             fontWeight: FontWeight.w800,
@@ -4209,7 +4222,7 @@ class _CustomizationManagerDialogState
                         ),
                         SizedBox(height: 2),
                         Text(
-                          'Atur preset Add-On, Level Gula, Level Es & catatan cepat untuk Kasir POS dan Aplikasi Customer.',
+                          'Buat template add-on berbasis bahan baku (mis. Gula, Es Batu, Espresso) untuk di-toggle di tiap produk.',
                           style: TextStyle(
                             fontSize: 12,
                             color: PosColors.mutedText,
@@ -4233,49 +4246,16 @@ class _CustomizationManagerDialogState
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _buildAddonGroupSection(
-                      title: 'Preset Add-On Minuman',
+                      title: 'Template Add-On (Berbasis Bahan Baku)',
                       subtitle:
-                          'Muncul sebagai topping berbayar bawaan pada kategori minuman & di editor produk.',
-                      items: _drinkAddons,
-                      nameCtrl: _drinkNameCtrl,
-                      priceCtrl: _drinkPriceCtrl,
-                      nameHint: 'Mis. Vanilla Syrup',
-                      selectedInvId: _drinkInvId,
-                      onSelectInvId: (v) => setState(() => _drinkInvId = v),
-                      qtyCtrl: _drinkQtyCtrl,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildAddonGroupSection(
-                      title: 'Preset Add-On Makanan / Snack',
-                      subtitle:
-                          'Muncul sebagai topping berbayar bawaan pada menu makanan & bowl.',
-                      items: _foodAddons,
-                      nameCtrl: _foodNameCtrl,
-                      priceCtrl: _foodPriceCtrl,
-                      nameHint: 'Mis. Sambal Matah',
-                      selectedInvId: _foodInvId,
-                      onSelectInvId: (v) => setState(() => _foodInvId = v),
-                      qtyCtrl: _foodQtyCtrl,
-                    ),
-                    const SizedBox(height: 12),
-                    _buildStringOptionSection(
-                      title: 'Pilihan Level Gula',
-                      subtitle:
-                          'Dipilih oleh Kasir POS dan Customer pada menu dengan opsi minuman.',
-                      items: _sugarLevels,
-                      ctrl: _sugarCtrl,
-                      inputLabel: 'Tambah Level Gula',
-                      inputHint: 'Mis. Extra Sweet',
-                    ),
-                    const SizedBox(height: 12),
-                    _buildStringOptionSection(
-                      title: 'Pilihan Level Es / Suhu',
-                      subtitle:
-                          'Dipilih oleh Kasir POS dan Customer pada menu dengan opsi minuman.',
-                      items: _iceLevels,
-                      ctrl: _iceCtrl,
-                      inputLabel: 'Tambah Level Es / Suhu',
-                      inputHint: 'Mis. Warm',
+                          'Template ini muncul sebagai tombol toggle ON/OFF saat membuat atau mengedit produk. Harga Rp 0 ditampilkan Gratis.',
+                      items: _addonTemplates,
+                      nameCtrl: _tplNameCtrl,
+                      priceCtrl: _tplPriceCtrl,
+                      nameHint: 'Mis. Gula, Es Batu, Extra Espresso',
+                      selectedInvId: _tplInvId,
+                      onSelectInvId: (v) => setState(() => _tplInvId = v),
+                      qtyCtrl: _tplQtyCtrl,
                     ),
                     const SizedBox(height: 12),
                     _buildStringOptionSection(
@@ -4300,9 +4280,9 @@ class _CustomizationManagerDialogState
                 runSpacing: 8,
                 children: [
                   TextButton.icon(
-                    onPressed: _resetDefaults,
+                    onPressed: _resetQuickNotes,
                     icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                    label: const Text('Kembalikan Default'),
+                    label: const Text('Reset Catatan Cepat'),
                   ),
                   Wrap(
                     spacing: 8,
@@ -4321,15 +4301,14 @@ class _CustomizationManagerDialogState
                           Navigator.pop(
                             context,
                             widget.settings.copyWith(
-                              presetDrinkAddons: _drinkAddons,
-                              presetFoodAddons: _foodAddons,
-                              sugarLevelOptions: _sugarLevels,
-                              iceLevelOptions: _iceLevels,
+                              addonTemplates: _addonTemplates,
+                              presetDrinkAddons: const [],
+                              presetFoodAddons: const [],
                               quickNotePresets: _quickNotes,
                             ),
                           );
                         },
-                        child: const Text('Simpan Kustomisasi'),
+                        child: const Text('Simpan Template'),
                       ),
                     ],
                   ),
@@ -4353,7 +4332,6 @@ class _QuickAddCategoryDialog extends StatefulWidget {
 
 class _QuickAddCategoryDialogState extends State<_QuickAddCategoryDialog> {
   final _ctrl = TextEditingController();
-  bool _useDrinkOptions = true;
   String? _error;
 
   @override
@@ -4378,7 +4356,7 @@ class _QuickAddCategoryDialogState extends State<_QuickAddCategoryDialog> {
       context,
       CatalogCategoryConfig(
         nama: name,
-        useDrinkOptions: _useDrinkOptions,
+        useDrinkOptions: false,
       ),
     );
   }
@@ -4387,34 +4365,19 @@ class _QuickAddCategoryDialogState extends State<_QuickAddCategoryDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Tambah Kategori Katalog'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _ctrl,
-            autofocus: true,
-            inputFormatters: InputValidators.maxLength(40),
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              labelText: 'Nama Kategori',
-              hintText: 'Contoh: Matcha Series, Bundling',
-              errorText: _error,
-            ),
-          ),
-          const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text(
-              'Tampilkan opsi Gula & Es',
-              style: TextStyle(fontSize: 13),
-            ),
-            value: _useDrinkOptions,
-            onChanged: (v) => setState(() => _useDrinkOptions = v),
-          ),
-        ],
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        inputFormatters: InputValidators.maxLength(40),
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          labelText: 'Nama Kategori',
+          hintText: 'Contoh: Matcha Series, Bundling',
+          errorText: _error,
+        ),
       ),
       actions: [
         TextButton(

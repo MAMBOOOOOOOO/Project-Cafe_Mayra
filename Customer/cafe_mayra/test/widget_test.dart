@@ -978,7 +978,7 @@ void main() {
   });
 
   testWidgets(
-      'showCustomizeMenuSheet reflects custom sugar, ice, and preset add-ons from CafeSettings',
+      'showCustomizeMenuSheet shows explicit free & paid add-ons without separate sugar/ice selectors',
       (tester) async {
     final cart = CartController();
     const coffee = MenuItemModel(
@@ -989,14 +989,12 @@ void main() {
       deskripsi: 'Kopi pilihan',
       gambarUrl: '',
       isAvailable: true,
-    );
-    const settings = CafeSettings(
-      presetDrinkAddons: [
+      customAddons: [
+        MenuAddonOption(nama: 'Gula', harga: 0),
         MenuAddonOption(nama: 'Hazelnut Syrup', harga: 6000),
       ],
-      sugarLevelOptions: ['Normal', 'Extra Sweet'],
-      iceLevelOptions: ['Ice', 'Hot'],
     );
+    const settings = CafeSettings();
 
     await tester.pumpWidget(
       MaterialApp(
@@ -1041,16 +1039,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Buka Opsi'), findsOneWidget);
 
-    // Re-open full-screen customize page and select card options
+    // Re-open full-screen customize page and verify custom add-ons (no separate Level Gula / Es)
     await tester.tap(find.text('Buka Opsi'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Pilih 1'), findsAtLeastNWidgets(2));
-    expect(find.text('Extra Sweet'), findsOneWidget);
+    expect(find.text('Level Gula'), findsNothing);
+    expect(find.text('Level Es / Suhu'), findsNothing);
+    expect(find.text('Gula (Gratis)'), findsOneWidget);
     expect(find.text('Hazelnut Syrup (+Rp 6.000)'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Extra Sweet'));
-    await tester.tap(find.text('Extra Sweet'));
+    await tester.ensureVisible(find.text('Gula (Gratis)'));
+    await tester.tap(find.text('Gula (Gratis)'));
     await tester.ensureVisible(find.text('Hazelnut Syrup (+Rp 6.000)'));
     await tester.tap(find.text('Hazelnut Syrup (+Rp 6.000)'));
     await tester.pumpAndSettle();
@@ -1059,8 +1058,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(cart.items.length, 1);
-    expect(cart.items.first.sugarLevel, 'Extra Sweet');
-    expect(cart.items.first.selectedAddons, ['Hazelnut Syrup']);
+    expect(cart.items.first.sugarLevel, '-');
+    expect(cart.items.first.iceLevel, '-');
+    expect(cart.items.first.selectedAddons, ['Gula', 'Hazelnut Syrup']);
     expect(cart.items.first.hargaSatuan, 26000);
   });
 

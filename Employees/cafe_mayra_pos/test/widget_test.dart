@@ -1187,13 +1187,9 @@ void main() {
     await tester.tap(find.text('Tambah Menu'));
     await tester.pumpAndSettle();
     expect(find.text('Menu Tersedia untuk Dipesan'), findsNothing);
-    final extraShotChip = tester.widget<FilterChip>(
-      find.ancestor(
-        of: find.textContaining('Extra Espresso Shot'),
-        matching: find.byType(FilterChip),
-      ),
-    );
-    expect(extraShotChip.selected, isFalse);
+    // No automatic hardcoded add-ons exist when no templates are configured
+    expect(find.textContaining('Extra Espresso Shot'), findsNothing);
+    expect(find.text('Tampilkan Level Gula & Es / Suhu'), findsNothing);
     await tester.enterText(
       find.widgetWithText(TextField, 'Nama Menu'),
       'Paket Kopi Pagi',
@@ -1235,7 +1231,7 @@ void main() {
   });
 
   testWidgets(
-      'MenuManagementPage manages global preset add-ons, sugar & ice levels via Kustomisasi Menu',
+      'MenuManagementPage manages global add-on templates and quick notes via Template Add-On',
       (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -1248,7 +1244,16 @@ void main() {
         home: Scaffold(
           body: MenuManagementPage(
             menus: const [],
-            inventory: const [],
+            inventory: [
+              InventoryItem(
+                itemId: 'inv_gula',
+                namaBahan: 'Sirup Gula Aren',
+                stokSaatIni: 2000,
+                satuan: 'ml',
+                batasMinimum: 300,
+                updatedAt: DateTime(2026, 12, 16),
+              ),
+            ],
             settings: const CafeSettings(),
             onSaveCustomization: (updated) async {
               savedCustomization = updated;
@@ -1259,22 +1264,24 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Kustomisasi Menu'));
+    await tester.tap(find.text('Template Add-On'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Kustomisasi Menu Global'), findsOneWidget);
-    expect(find.text('Preset Add-On Minuman'), findsOneWidget);
-    expect(find.text('Pilihan Level Gula'), findsOneWidget);
+    expect(find.text('Template Add-On & Catatan Cepat'), findsOneWidget);
+    expect(find.text('Template Add-On (Berbasis Bahan Baku)'), findsOneWidget);
+    expect(find.text('Pilihan Level Gula'), findsNothing);
 
     await tester.enterText(
       find.widgetWithText(TextField, 'Nama Add-On').first,
-      'Hazelnut Syrup',
+      'Gula',
     );
-    await tester.tap(find.byTooltip('Tambah ke Preset Add-On Minuman'));
+    await tester.tap(
+      find.byTooltip('Tambah ke Template Add-On (Berbasis Bahan Baku)'),
+    );
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
-      find.widgetWithText(TextField, 'Tambah Level Gula'),
+      find.widgetWithText(TextField, 'Tambah Catatan Cepat'),
       200,
       scrollable: find
           .descendant(
@@ -1284,25 +1291,25 @@ void main() {
           .first,
     );
     await tester.enterText(
-      find.widgetWithText(TextField, 'Tambah Level Gula'),
-      'Extra Sweet',
+      find.widgetWithText(TextField, 'Tambah Catatan Cepat'),
+      'Tanpa Sedotan',
     );
-    await tester.ensureVisible(find.byTooltip('Tambah Pilihan Level Gula'));
-    await tester.tap(find.byTooltip('Tambah Pilihan Level Gula'));
+    await tester.ensureVisible(find.byTooltip('Tambah Catatan Cepat Kasir'));
+    await tester.tap(find.byTooltip('Tambah Catatan Cepat Kasir'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Simpan Kustomisasi'));
+    await tester.tap(find.text('Simpan Template'));
     await tester.pumpAndSettle();
 
     expect(savedCustomization, isNotNull);
     expect(
-      savedCustomization!.presetDrinkAddons.any(
-        (a) => a.nama == 'Hazelnut Syrup' && a.harga == 5000,
+      savedCustomization!.addonTemplates.any(
+        (a) => a.nama == 'Gula' && a.harga == 0,
       ),
       isTrue,
     );
     expect(
-      savedCustomization!.sugarLevelOptions.contains('Extra Sweet'),
+      savedCustomization!.quickNotePresets.contains('Tanpa Sedotan'),
       isTrue,
     );
   });
@@ -5376,21 +5383,75 @@ void main() {
   });
 
   testWidgets(
-      'MenuManagementPage lets user toggle drink & food add-ons and sugar/ice switch during product creation',
+      'MenuManagementPage lets user toggle add-on templates and save custom add-on as template during product creation',
       (tester) async {
     tester.view.physicalSize = const Size(1280, 960);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
     MenuItemModel? savedMenu;
+    CafeSettings? savedSettings;
+    final now = DateTime(2026, 12, 16);
+    final inventory = [
+      InventoryItem(
+        itemId: 'inv_gula',
+        namaBahan: 'Sirup Gula Aren',
+        stokSaatIni: 3000,
+        satuan: 'ml',
+        batasMinimum: 500,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_es',
+        namaBahan: 'Es Batu Kristal',
+        stokSaatIni: 5000,
+        satuan: 'gram',
+        batasMinimum: 1000,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_telur',
+        namaBahan: 'Telur Ayam',
+        stokSaatIni: 30,
+        satuan: 'pcs',
+        batasMinimum: 10,
+        updatedAt: now,
+      ),
+    ];
+
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: MenuManagementPage(
             menus: const [],
-            inventory: const [],
-            settings: const CafeSettings(),
+            inventory: inventory,
+            settings: const CafeSettings(
+              addonTemplates: [
+                MenuAddonOption(
+                  nama: 'Gula',
+                  harga: 0,
+                  inventoryItemId: 'inv_gula',
+                  namaBahan: 'Sirup Gula Aren',
+                  jumlahPakai: 15,
+                ),
+                MenuAddonOption(
+                  nama: 'Es Batu',
+                  harga: 0,
+                  inventoryItemId: 'inv_es',
+                  namaBahan: 'Es Batu Kristal',
+                  jumlahPakai: 100,
+                ),
+                MenuAddonOption(
+                  nama: 'Telur Mata Sapi',
+                  harga: 5000,
+                  inventoryItemId: 'inv_telur',
+                  namaBahan: 'Telur Ayam',
+                  jumlahPakai: 1,
+                ),
+              ],
+            ),
             onSaveMenu: (m) async => savedMenu = m,
+            onSaveCustomization: (s) async => savedSettings = s,
           ),
         ),
       ),
@@ -5413,30 +5474,51 @@ void main() {
       of: find.byType(Dialog),
       matching: find.byType(SingleChildScrollView),
     );
-    await tester.drag(dialogScrollView.first, const Offset(0, -1400));
+    await tester.drag(dialogScrollView.first, const Offset(0, -1600));
     await tester.pumpAndSettle();
 
-    // Toggle both a drink add-on and a food add-on on the same product
-    final drinkAddonChip = find.textContaining('Extra Espresso Shot');
-    await tester.ensureVisible(drinkAddonChip);
-    await tester.tap(drinkAddonChip);
+    expect(find.text('Tampilkan Level Gula & Es / Suhu'), findsNothing);
+
+    // Toggle Gula (Gratis) and Telur Mata Sapi ON; leave Es Batu OFF
+    final gulaChip = find.textContaining('Gula (Gratis)');
+    await tester.ensureVisible(gulaChip);
+    await tester.tap(gulaChip);
     await tester.pumpAndSettle();
 
-    final foodAddonChip = find.textContaining('Telur Mata Sapi');
-    await tester.ensureVisible(foodAddonChip);
-    await tester.tap(foodAddonChip);
+    final telurChip = find.textContaining('Telur Mata Sapi (+Rp 5.000)');
+    await tester.ensureVisible(telurChip);
+    await tester.tap(telurChip);
     await tester.pumpAndSettle();
 
-    expect(find.text('2 aktif'), findsOneWidget);
+    // Add a new custom add-on and save it as a reusable template too
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Add-On'),
+      'Vanilla Syrup',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga (0 = Gratis)'),
+      '4000',
+    );
+    await tester.ensureVisible(find.byTooltip('Tambah Add-On'));
+    await tester.tap(find.byTooltip('Tambah Add-On'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('3 aktif'), findsOneWidget);
 
     await tester.tap(find.text('Simpan'));
     await tester.pumpAndSettle();
 
     expect(savedMenu, isNotNull);
-    expect(savedMenu!.useDrinkOptions, isTrue);
     expect(
       savedMenu!.customAddons!.map((a) => a.nama).toList(),
-      ['Extra Espresso Shot', 'Telur Mata Sapi'],
+      ['Gula', 'Telur Mata Sapi', 'Vanilla Syrup'],
+    );
+    expect(savedSettings, isNotNull);
+    expect(
+      savedSettings!.addonTemplates.any(
+        (t) => t.nama == 'Vanilla Syrup' && t.harga == 4000,
+      ),
+      isTrue,
     );
   });
 }

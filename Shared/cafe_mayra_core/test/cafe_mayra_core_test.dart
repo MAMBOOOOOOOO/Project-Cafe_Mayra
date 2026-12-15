@@ -794,27 +794,34 @@ void main() {
     });
 
     test(
-        'round-trips global menu customization options and resolves preset add-ons',
+        'round-trips addon templates and never attaches automatic add-ons',
         () {
       const custom = CafeSettings(
-        presetDrinkAddons: [
-          MenuAddonOption(nama: 'Vanilla Syrup', harga: 6000),
+        addonTemplates: [
+          MenuAddonOption(
+            nama: 'Gula',
+            harga: 0,
+            inventoryItemId: 'inv_gula',
+            namaBahan: 'Sirup Gula',
+            jumlahPakai: 15,
+          ),
+          MenuAddonOption(
+            nama: 'Vanilla Syrup',
+            harga: 6000,
+            inventoryItemId: 'inv_vanilla',
+            namaBahan: 'Sirup Vanilla',
+            jumlahPakai: 20,
+          ),
         ],
-        presetFoodAddons: [
-          MenuAddonOption(nama: 'Sambal Matah', harga: 4500),
-        ],
-        sugarLevelOptions: ['Normal', 'Extra Sweet'],
-        iceLevelOptions: ['Cold', 'Hot'],
         quickNotePresets: ['Extra Panas'],
       );
       final parsed = CafeSettings.fromMap(custom.toMap());
-      expect(parsed.presetDrinkAddons.map((a) => a.nama), ['Vanilla Syrup']);
-      expect(parsed.presetFoodAddons.map((a) => a.nama), ['Sambal Matah']);
-      expect(parsed.sugarLevelOptions, ['Normal', 'Extra Sweet']);
-      expect(parsed.iceLevelOptions, ['Cold', 'Hot']);
+      expect(parsed.addonTemplates.map((a) => a.nama), ['Gula', 'Vanilla Syrup']);
+      expect(parsed.addonTemplates.first.formattedPriceLabel, 'Gratis');
+      expect(parsed.addonTemplates.last.formattedPriceLabel, '+Rp 6.000');
       expect(parsed.quickNotePresets, ['Extra Panas']);
 
-      const coffee = MenuItemModel(
+      const coffeeWithoutAddons = MenuItemModel(
         menuId: 'm_c',
         nama: 'Latte',
         kategori: 'Kopi Klasik',
@@ -823,20 +830,28 @@ void main() {
         gambarUrl: '',
         isAvailable: true,
       );
-      const riceBowl = MenuItemModel(
-        menuId: 'm_f',
-        nama: 'Chicken Rice Bowl',
-        kategori: 'Makanan Berat',
-        harga: 35000,
+      const coffeeWithAddons = MenuItemModel(
+        menuId: 'm_c2',
+        nama: 'Sweet Latte',
+        kategori: 'Kopi Klasik',
+        harga: 25000,
         deskripsi: '',
         gambarUrl: '',
         isAvailable: true,
+        customAddons: [
+          MenuAddonOption(
+            nama: 'Gula',
+            harga: 0,
+            inventoryItemId: 'inv_gula',
+            namaBahan: 'Sirup Gula',
+            jumlahPakai: 15,
+          ),
+        ],
       );
-      expect(parsed.resolveAddonsForMenu(coffee).map((a) => a.nama), [
-        'Vanilla Syrup',
-      ]);
-      expect(parsed.resolveAddonsForMenu(riceBowl).map((a) => a.nama), [
-        'Sambal Matah',
+      // No automatic category add-ons are attached when customAddons is unset.
+      expect(parsed.resolveAddonsForMenu(coffeeWithoutAddons), isEmpty);
+      expect(parsed.resolveAddonsForMenu(coffeeWithAddons).map((a) => a.nama), [
+        'Gula',
       ]);
     });
   });
@@ -1867,7 +1882,14 @@ void main() {
 
     test('OrderRepository.computeInventoryUsage deducts cup, takeaway-only bowl, and add-ons', () {
       const settings = CafeSettings(
-        presetDrinkAddons: [
+        addonTemplates: [
+          MenuAddonOption(
+            nama: 'Gula',
+            harga: 0,
+            inventoryItemId: 'inv_gula',
+            namaBahan: 'Sirup Gula',
+            jumlahPakai: 15,
+          ),
           MenuAddonOption(
             nama: 'Extra Espresso Shot',
             harga: 5000,
@@ -1893,6 +1915,22 @@ void main() {
             packagingInventoryItemId: 'inv_cup_hot',
             packagingNamaBahan: 'Cup Hot Paper 12oz + Sleeve',
             packagingQty: 1,
+          ),
+        ],
+        customAddons: [
+          MenuAddonOption(
+            nama: 'Gula',
+            harga: 0,
+            inventoryItemId: 'inv_gula',
+            namaBahan: 'Sirup Gula',
+            jumlahPakai: 15,
+          ),
+          MenuAddonOption(
+            nama: 'Extra Espresso Shot',
+            harga: 5000,
+            inventoryItemId: 'inv_kopi',
+            namaBahan: 'Biji Kopi',
+            jumlahPakai: 18,
           ),
         ],
         resep: [
@@ -1938,7 +1976,7 @@ void main() {
           menuId: 'm_latte',
           namaMenu: 'Cafe Latte',
           cupSize: 'Hot 12oz',
-          selectedAddons: ['Extra Espresso Shot'],
+          selectedAddons: ['Gula', 'Extra Espresso Shot'],
           hargaSatuan: 29000,
           qty: 2,
         ),
@@ -1979,6 +2017,8 @@ void main() {
       );
       // Coffee: 2 * 18 (base) + 2 * 18 (extra shot) = 72
       expect(dineInUsage['inv_kopi'], 72);
+      // Gula free add-on: 2 * 15 = 30
+      expect(dineInUsage['inv_gula'], 30);
       // Hot cup deducted even on Dine-In
       expect(dineInUsage['inv_cup_hot'], 2);
       // Bowl NOT deducted on Dine-In

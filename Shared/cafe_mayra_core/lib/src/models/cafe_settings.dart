@@ -509,8 +509,9 @@ class CafeSettings {
     this.customerNewMenuIds = const [],
     this.customerHomeShelves = const [],
     this.customerHomeShelvesCustomized = false,
-    this.presetDrinkAddons = MenuAddonOption.defaultDrinkAddons,
-    this.presetFoodAddons = MenuAddonOption.defaultFoodAddons,
+    this.addonTemplates = const [],
+    this.presetDrinkAddons = const [],
+    this.presetFoodAddons = const [],
     this.sugarLevelOptions = defaultSugarLevels,
     this.iceLevelOptions = defaultIceLevels,
     this.quickNotePresets = defaultQuickNotes,
@@ -577,6 +578,7 @@ class CafeSettings {
   final List<String> customerNewMenuIds;
   final List<CustomerHomeShelf> customerHomeShelves;
   final bool customerHomeShelvesCustomized;
+  final List<MenuAddonOption> addonTemplates;
   final List<MenuAddonOption> presetDrinkAddons;
   final List<MenuAddonOption> presetFoodAddons;
   final List<String> sugarLevelOptions;
@@ -603,22 +605,29 @@ class CafeSettings {
     return '$normalizedBase$cleanFile';
   }
 
-  List<MenuAddonOption> get allPresetAddons {
+  /// Daftar lengkap Template Add-On kafe (unik berdasarkan nama) yang dapat
+  /// dinyalakan/dimatikan pada setiap produk.
+  List<MenuAddonOption> get allAddonTemplates {
     final result = <MenuAddonOption>[];
     final seen = <String>{};
-    for (final addon in [...presetDrinkAddons, ...presetFoodAddons]) {
-      if (seen.add(addon.nama.trim().toLowerCase())) {
+    for (final addon in [
+      ...addonTemplates,
+      ...presetDrinkAddons,
+      ...presetFoodAddons,
+    ]) {
+      final key = addon.nama.trim().toLowerCase();
+      if (key.isEmpty) continue;
+      if (seen.add(key)) {
         result.add(addon);
       }
     }
     return result;
   }
 
+  List<MenuAddonOption> get allPresetAddons => allAddonTemplates;
+
   /// Mengembalikan `true` jika [menu] boleh menampilkan opsi khusus minuman
-  /// (Level Gula, Level Es/Suhu, dan Preset Add-On Minuman).
-  /// Jika salah satu kategori menu adalah non-minuman (mis. `Makanan Berat`,
-  /// `Snack & Pastry`, `Rice Bowl`), menu tetap dianggap makanan walau juga
-  /// masuk kategori sorotan seperti `Signature Mayra`.
+  /// (terutama fallback ukuran Cup untuk data menu lama).
   bool menuUsesDrinkOptions(MenuItemModel menu) {
     if (menu.useDrinkOptions != null) return menu.useDrinkOptions!;
     final cats = menu.resolvedCategories;
@@ -629,27 +638,11 @@ class CafeSettings {
     return cats.any(categoryUsesDrinkOptions);
   }
 
-  /// Mengembalikan daftar Add-On efektif untuk [menu] dengan memprioritaskan
-  /// customAddons milik menu lalu preset global kafe sesuai kategori.
+  /// Mengembalikan daftar Add-On efektif untuk [menu].
+  /// Tidak ada add-on otomatis berdasarkan kategori; hanya add-on yang
+  /// diaktifkan atau ditambahkan secara eksplisit pada produk.
   List<MenuAddonOption> resolveAddonsForMenu(MenuItemModel menu) {
-    if (menu.customAddons != null) return menu.customAddons!;
-    if (menuUsesDrinkOptions(menu)) return presetDrinkAddons;
-    final cats = menu.resolvedCategories;
-    if (cats.any((c) {
-      final lower = c.toLowerCase();
-      return lower.contains('makan') ||
-          lower.contains('bowl') ||
-          lower.contains('bento') ||
-          lower.contains('mentai') ||
-          lower.contains('nasi') ||
-          lower.contains('rice') ||
-          lower.contains('pasta') ||
-          lower.contains('mie') ||
-          lower.contains('food');
-    })) {
-      return presetFoodAddons;
-    }
-    return const [];
+    return menu.customAddons ?? const [];
   }
 
   /// Mengembalikan susunan rak Beranda Aplikasi Customer secara dinamis.
@@ -1055,14 +1048,35 @@ class CafeSettings {
           const <String>[],
       customerHomeShelves: parsedShelves,
       customerHomeShelvesCustomized: customizedShelvesFlag,
-      presetDrinkAddons: parseAddonList(
-        'preset_drink_addons',
-        MenuAddonOption.defaultDrinkAddons,
-      ),
-      presetFoodAddons: parseAddonList(
-        'preset_food_addons',
-        MenuAddonOption.defaultFoodAddons,
-      ),
+      addonTemplates: () {
+        if (map.containsKey('addon_templates')) {
+          return parseAddonList('addon_templates', const []);
+        }
+        // Graceful migration from legacy preset lists: keep only items that
+        // were actually linked to an inventory item (skip unlinked defaults).
+        final legacyDrink = parseAddonList('preset_drink_addons', const []);
+        final legacyFood = parseAddonList('preset_food_addons', const []);
+        final merged = <MenuAddonOption>[];
+        final seen = <String>{};
+        for (final addon in [...legacyDrink, ...legacyFood]) {
+          if (!addon.hasInventoryLink) continue;
+          final key = addon.nama.trim().toLowerCase();
+          if (key.isNotEmpty && seen.add(key)) {
+            merged.add(addon);
+          }
+        }
+        return merged;
+      }(),
+      presetDrinkAddons: map.containsKey('addon_templates')
+          ? const []
+          : parseAddonList('preset_drink_addons', const [])
+              .where((a) => a.hasInventoryLink)
+              .toList(),
+      presetFoodAddons: map.containsKey('addon_templates')
+          ? const []
+          : parseAddonList('preset_food_addons', const [])
+              .where((a) => a.hasInventoryLink)
+              .toList(),
       sugarLevelOptions: parseStringOptions(
         'sugar_level_options',
         defaultSugarLevels,
@@ -1151,6 +1165,7 @@ class CafeSettings {
       'customer_home_shelves':
           customerHomeShelves.map((s) => s.toMap()).toList(),
       'customer_home_shelves_customized': customerHomeShelvesCustomized,
+      'addon_templates': addonTemplates.map((a) => a.toMap()).toList(),
       'preset_drink_addons': presetDrinkAddons.map((a) => a.toMap()).toList(),
       'preset_food_addons': presetFoodAddons.map((a) => a.toMap()).toList(),
       'sugar_level_options': sugarLevelOptions,
@@ -1216,6 +1231,7 @@ class CafeSettings {
     List<String>? customerNewMenuIds,
     List<CustomerHomeShelf>? customerHomeShelves,
     bool? customerHomeShelvesCustomized,
+    List<MenuAddonOption>? addonTemplates,
     List<MenuAddonOption>? presetDrinkAddons,
     List<MenuAddonOption>? presetFoodAddons,
     List<String>? sugarLevelOptions,
@@ -1286,6 +1302,7 @@ class CafeSettings {
       customerHomeShelves: customerHomeShelves ?? this.customerHomeShelves,
       customerHomeShelvesCustomized:
           customerHomeShelvesCustomized ?? this.customerHomeShelvesCustomized,
+      addonTemplates: addonTemplates ?? this.addonTemplates,
       presetDrinkAddons: presetDrinkAddons ?? this.presetDrinkAddons,
       presetFoodAddons: presetFoodAddons ?? this.presetFoodAddons,
       sugarLevelOptions: sugarLevelOptions ?? this.sugarLevelOptions,
