@@ -409,6 +409,7 @@ void main() {
     bool seededCustomers = false;
     bool seededInventory = false;
     bool seededMenus = false;
+    bool seededAddonGroups = false;
     bool seededIntegrated = false;
     bool clearedUsersButton = false;
 
@@ -439,9 +440,17 @@ void main() {
                     seededMenus = true;
                     return 20;
                   },
+                  onSeedAddonGroups: () async {
+                    seededAddonGroups = true;
+                    return 4;
+                  },
                   onSeedIntegratedStockAndMenus: () async {
                     seededIntegrated = true;
-                    return (inventoryCount: 25, menuCount: 21);
+                    return (
+                      inventoryCount: 25,
+                      menuCount: 22,
+                      addonGroupCount: 4,
+                    );
                   },
                   onClearCustomerUsers: () async {
                     clearedUsersButton = true;
@@ -521,10 +530,18 @@ void main() {
     await tester.tap(find.text('Buka Debug'));
     await tester.pumpAndSettle();
     await tester.tap(
-      find.text('Generate Paket Bahan Baku & Produk (Terintegrasi)'),
+      find.text('Generate Paket Lengkap (Stok, Kemasan, Add-On & Produk)'),
     );
     await tester.pumpAndSettle();
     expect(seededIntegrated, isTrue);
+
+    await tester.tap(find.text('Buka Debug'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.text('Generate Template Add-On (Gula, Es, Topping)'),
+    );
+    await tester.pumpAndSettle();
+    expect(seededAddonGroups, isTrue);
 
     await tester.tap(find.text('Buka Debug'));
     await tester.pumpAndSettle();

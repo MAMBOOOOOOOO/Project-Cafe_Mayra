@@ -2212,21 +2212,71 @@ void main() {
 
       final bowlFood = bundle.menus.firstWhere(
         (m) =>
-            m.hasTakeawayPackaging &&
-            m.kategori.toLowerCase().contains('makanan'),
+            m.kategori.toLowerCase().contains('makanan') &&
+            (m.variants?.any((v) => v.effectiveTakeawayPackagingId.isNotEmpty) ??
+                false),
       );
+      expect(bowlFood.takeawayPackagingInventoryItemId, isEmpty);
+      expect(bowlFood.variants!.first.effectiveDineInPackagingId, isEmpty);
       expect(
-        bowlFood.takeawayPackagingNamaBahan.toLowerCase(),
+        bowlFood.variants!.first.effectiveTakeawayPackagingName.toLowerCase(),
         contains('bowl'),
       );
+
       final pastryFood = bundle.menus.firstWhere(
         (m) =>
-            m.hasTakeawayPackaging &&
-            m.kategori.toLowerCase().contains('pastry'),
+            m.kategori.toLowerCase().contains('pastry') &&
+            (m.variants?.any((v) => v.effectiveTakeawayPackagingId.isNotEmpty) ??
+                false),
+      );
+      expect(pastryFood.takeawayPackagingInventoryItemId, isEmpty);
+      expect(
+        pastryFood.variants!.first.effectiveTakeawayPackagingName.toLowerCase(),
+        contains('bento'),
+      );
+
+      // Bundling menu links drink + food add-on groups cleanly.
+      final bundling = bundle.menus.firstWhere(
+        (m) => m.hasCategory('Paket Bundling'),
       );
       expect(
-        pastryFood.takeawayPackagingNamaBahan.toLowerCase(),
-        contains('bento'),
+        bundling.addonGroupIds,
+        ['grp_gula', 'grp_es', 'grp_topping_makanan'],
+      );
+
+      // Multi-branch buildSampleOrders distributes across branches & uses grouped add-ons.
+      final multiBranchSettings = seededSettings.copyWith(
+        branches: const [
+          CafeBranch(branchId: 'cabang_utama', nama: 'Cafe Mayra Utama'),
+          CafeBranch(branchId: 'cabang_2', nama: 'Cafe Mayra Cabang 2'),
+        ],
+      );
+      final sampleOrders = DebugResetService.buildSampleOrders(
+        count: 40,
+        menus: bundle.menus,
+        settings: multiBranchSettings,
+      );
+      expect(
+        sampleOrders.any((o) => o.branchId == 'cabang_utama'),
+        isTrue,
+      );
+      expect(
+        sampleOrders.any((o) => o.branchId == 'cabang_2'),
+        isTrue,
+      );
+      expect(
+        sampleOrders.every(
+          (o) => o.items.every((it) => it.sugarLevel == '-' && it.iceLevel == '-'),
+        ),
+        isTrue,
+      );
+      expect(
+        sampleOrders.any(
+          (o) => o.items.any(
+            (it) => it.selectedAddons.any((a) => a.startsWith('Level Gula:')),
+          ),
+        ),
+        isTrue,
       );
     });
 

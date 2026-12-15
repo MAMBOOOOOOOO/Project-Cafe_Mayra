@@ -9,6 +9,7 @@ import '../models/menu_item.dart';
 import '../models/order_model.dart';
 import '../utils/order_calculator.dart';
 import 'auth_service.dart';
+import 'inventory_repository.dart';
 import 'settings_repository.dart';
 
 class DebugResetResult {
@@ -262,9 +263,7 @@ class DebugResetService {
       'Desi Fitriani',
       'Maya Anggraini',
     ];
-    const sugarOpts = ['Normal', 'Less Sugar', 'No Sugar'];
-    const iceOpts = ['Normal', 'Less Ice', 'No Ice', 'Hot'];
-
+    final branches = settings.resolveBranches();
     final Map<String, int> dailyQueue = {};
     final generated = <OrderModel>[];
 
@@ -292,6 +291,17 @@ class DebugResetService {
         minute,
       );
 
+      // Distribute across all configured branches (65% primary, 35% secondary)
+      final String orderBranchId;
+      if (branches.length <= 1) {
+        orderBranchId = settings.primaryBranchId;
+      } else if (rng.nextInt(100) < 65) {
+        orderBranchId = branches.first.branchId;
+      } else {
+        orderBranchId =
+            branches[1 + rng.nextInt(branches.length - 1)].branchId;
+      }
+
       final itemCount = 1 + rng.nextInt(3);
       final items = <OrderItem>[];
       for (int j = 0; j < itemCount; j++) {
@@ -299,13 +309,39 @@ class DebugResetService {
             ? rng.nextInt(math.min(4, catalog.length))
             : rng.nextInt(catalog.length);
         final menu = catalog[pickIdx];
-        final isDrink = settings.categoryUsesDrinkOptions(menu.kategori);
+        final isDrink = settings.menuUsesDrinkOptions(menu);
         final variants = menu.effectiveVariants(isDrink: isDrink);
         final pickedVariant =
             variants.isNotEmpty ? variants[rng.nextInt(variants.length)] : null;
-        final unitPrice = pickedVariant != null
+        final basePrice = pickedVariant != null
             ? menu.discountedPriceFor(pickedVariant.harga)
             : menu.hargaSetelahDiskon;
+
+        final selectedAddons = <String>[];
+        double addonsExtra = 0;
+        final activeGroups = settings.resolveAddonGroupsForMenu(menu);
+        for (final g in activeGroups) {
+          if (g.options.isEmpty) continue;
+          if (!g.allowMultiple) {
+            if (g.isRequired || rng.nextInt(100) < 60) {
+              final opt = g.options[rng.nextInt(g.options.length)];
+              selectedAddons.add(g.selectionLabelFor(opt));
+              addonsExtra += opt.harga;
+            }
+          } else if (rng.nextInt(100) < 35) {
+            final opt = g.options[rng.nextInt(g.options.length)];
+            selectedAddons.add(g.selectionLabelFor(opt));
+            addonsExtra += opt.harga;
+          }
+        }
+        final standaloneAddons = settings.resolveAddonsForMenu(menu);
+        if (standaloneAddons.isNotEmpty && rng.nextInt(100) < 30) {
+          final opt = standaloneAddons[rng.nextInt(standaloneAddons.length)];
+          selectedAddons.add(opt.nama);
+          addonsExtra += opt.harga;
+        }
+
+        final unitPrice = basePrice + addonsExtra;
         final qty = rng.nextInt(100) < 75 ? 1 : 2;
         items.add(
           OrderItem(
@@ -315,8 +351,9 @@ class DebugResetService {
             qty: qty,
             doneQty: qty,
             cupSize: pickedVariant?.nama ?? '',
-            sugarLevel: isDrink ? sugarOpts[rng.nextInt(sugarOpts.length)] : '-',
-            iceLevel: isDrink ? iceOpts[rng.nextInt(iceOpts.length)] : '-',
+            sugarLevel: '-',
+            iceLevel: '-',
+            selectedAddons: selectedAddons,
           ),
         );
       }
@@ -397,7 +434,7 @@ class DebugResetService {
           customerId: resolvedCustomerId,
           customerName: resolvedCustomerName,
           kasirId: staffUid,
-          branchId: settings.primaryBranchId,
+          branchId: orderBranchId,
           tipeOrder: tipeOrder,
           tipeLayanan: tipeLayanan,
           items: items,
@@ -433,6 +470,7 @@ class DebugResetService {
   }) async {
     List<MenuItemModel> menus = menuCatalog ?? const [];
     List<AppUser> resolvedCustomers = customers ?? const [];
+    CafeSettings effectiveSettings = settings;
     int existingOrderCount = 0;
 
     await Future.wait([
@@ -453,6 +491,10 @@ class DebugResetService {
               .map((d) => AppUser.fromMap(d.data(), id: d.id))
               .toList();
         }),
+      if (effectiveSettings.addonGroups.isEmpty)
+        SettingsRepository(firestore: _firestore).fetchSettings().then((s) {
+          effectiveSettings = s;
+        }),
       _countCollection('orders').then((n) => existingOrderCount = n),
     ]);
 
@@ -462,7 +504,7 @@ class DebugResetService {
       count: count,
       menus: menus,
       customers: resolvedCustomers,
-      settings: settings,
+      settings: effectiveSettings,
       staffUid: staffUid,
       orderNumberOffset: offset,
     );
@@ -1198,11 +1240,31 @@ class DebugResetService {
         'https://images.unsplash.com/photo-1604908176997-125f25cc6f3d?auto=format&fit=crop&w=900&h=750&q=80',
         [(['beras'], 180), (['katsu'], 1)],
       ),
+      (
+        'Paket Bundling Kopi Susu + Katsu Bowl',
+        ['Paket Bundling', 'Signature Mayra'],
+        48000,
+        'Best Seller',
+        false,
+        0,
+        10,
+        'Paket hemat Es Kopi Susu Mayra 16oz + Chicken Katsu Rice Bowl lengkap.',
+        'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&h=750&q=80',
+        [
+          (['kopi'], 18),
+          (['susu uht'], 150),
+          (['gula aren'], 20),
+          (['beras'], 180),
+          (['katsu'], 1),
+        ],
+      ),
     ];
 
     return [
       for (int i = 0; i < defs.length; i++)
         () {
+          final isBundling =
+              defs[i].$2.any((c) => c.toLowerCase().contains('bundling'));
           final isFoodBowl =
               defs[i].$2.any((c) => c.toLowerCase().contains('makanan'));
           final isPastrySnack = defs[i].$2.any(
@@ -1211,8 +1273,40 @@ class DebugResetService {
                 c.toLowerCase().contains('snack'),
           );
           final builtRecipe = buildRecipe(defs[i].$10);
-          final takeawayPack =
-              isFoodBowl ? paperBowl : (isPastrySnack ? kotakBento : null);
+          final takeawayPack = (isFoodBowl || isBundling)
+              ? paperBowl
+              : (isPastrySnack ? kotakBento : null);
+          final builtVariants = buildCupVariants(
+            name: defs[i].$1,
+            hasSize: defs[i].$5,
+            price: defs[i].$3,
+            upcharge: defs[i].$6,
+            baseRecipe: builtRecipe,
+          );
+          final effectiveVariants = builtVariants ??
+              (takeawayPack != null
+                  ? [
+                      MenuVariantOption(
+                        nama: 'Regular',
+                        harga: defs[i].$3,
+                        dineInPackagingInventoryItemId:
+                            isBundling ? (cupIced16?.itemId ?? '') : '',
+                        dineInPackagingNamaBahan:
+                            isBundling ? (cupIced16?.namaBahan ?? '') : '',
+                        dineInPackagingQty: 1,
+                        takeawayPackagingInventoryItemId: takeawayPack.itemId,
+                        takeawayPackagingNamaBahan: takeawayPack.namaBahan,
+                        takeawayPackagingQty: 1,
+                      ),
+                    ]
+                  : null);
+          final addonGroupIds = isBundling
+              ? const ['grp_gula', 'grp_es', 'grp_topping_makanan']
+              : (defs[i].$5
+                  ? const ['grp_gula', 'grp_es', 'grp_topping_minuman']
+                  : (isFoodBowl
+                      ? const ['grp_topping_makanan']
+                      : const <String>[]));
           return MenuItemModel(
             menuId: 'sample_menu_${seedOffset + i + 1}',
             nama: defs[i].$1,
@@ -1222,25 +1316,17 @@ class DebugResetService {
             labelVisual: defs[i].$4,
             hasSizeOption: defs[i].$5,
             largeUpcharge: defs[i].$6,
-            variants: buildCupVariants(
-              name: defs[i].$1,
-              hasSize: defs[i].$5,
-              price: defs[i].$3,
-              upcharge: defs[i].$6,
-              baseRecipe: builtRecipe,
-            ),
+            variants: effectiveVariants,
             diskonTipe: PromoType.persen,
             diskonNilai: defs[i].$7,
-            addonGroupIds: defs[i].$5
-                ? const ['grp_gula', 'grp_es', 'grp_topping_minuman']
-                : (isFoodBowl ? const ['grp_topping_makanan'] : const []),
+            addonGroupIds: addonGroupIds,
             customAddons: const [],
             deskripsi: defs[i].$8,
             gambarUrl: defs[i].$9,
             isAvailable: true,
             resep: builtRecipe,
-            takeawayPackagingInventoryItemId: takeawayPack?.itemId ?? '',
-            takeawayPackagingNamaBahan: takeawayPack?.namaBahan ?? '',
+            takeawayPackagingInventoryItemId: '',
+            takeawayPackagingNamaBahan: '',
             takeawayPackagingQty: 1,
             updatedAt: now,
           );
@@ -1494,11 +1580,55 @@ class DebugResetService {
     ];
   }
 
+  /// Writes reusable linked Add-On Group Templates (`Level Gula`, `Es / Suhu`,
+  /// `Topping Minuman`, `Topping Makanan`) into `settings/cafe_profile`.
+  Future<int> seedAddonGroups({
+    List<InventoryItem>? inventoryCatalog,
+    String branchId = '',
+    String defaultBranchId = '',
+  }) async {
+    List<InventoryItem> inventory = inventoryCatalog ?? const [];
+    if (inventory.isEmpty) {
+      final invSnap = await _firestore.collection('inventory').get();
+      inventory = invSnap.docs
+          .map((d) => InventoryItem.fromMap(d.data(), id: d.id))
+          .toList();
+    }
+    final cleanBranch = branchId.trim();
+    final effectiveDefault = defaultBranchId.trim().isEmpty
+        ? 'cabang_utama'
+        : defaultBranchId.trim();
+    final scoped = cleanBranch.isEmpty
+        ? inventory
+        : inventory
+            .where(
+              (inv) => inv.belongsToBranch(
+                cleanBranch,
+                defaultBranchId: effectiveDefault,
+              ),
+            )
+            .toList();
+    final targetInventory = scoped.isNotEmpty ? scoped : inventory;
+    final groups = buildLinkedAddonGroups(targetInventory);
+    await _firestore.collection('settings').doc('cafe_profile').set(
+      {
+        'addon_groups': groups.map((g) => g.toMap()).toList(),
+        'addon_templates': const <Map<String, dynamic>>[],
+        'preset_drink_addons': const <Map<String, dynamic>>[],
+        'preset_food_addons': const <Map<String, dynamic>>[],
+      },
+      SetOptions(merge: true),
+    );
+    return groups.length;
+  }
+
   /// Writes realistic sample cafe menu products into Firestore `menus`.
-  /// Fetches existing `inventory` so recipe links populate HPP automatically.
+  /// Fetches existing `inventory` so recipe links populate HPP automatically,
+  /// and seeds `addon_groups` if not yet configured.
   Future<int> seedSampleMenus({List<InventoryItem>? inventoryCatalog}) async {
     List<InventoryItem> inventory = inventoryCatalog ?? const [];
     int existingMenuCount = 0;
+    CafeSettings currentSettings = const CafeSettings();
 
     await Future.wait([
       if (inventory.isEmpty)
@@ -1507,8 +1637,15 @@ class DebugResetService {
               .map((d) => InventoryItem.fromMap(d.data(), id: d.id))
               .toList();
         }),
+      SettingsRepository(firestore: _firestore).fetchSettings().then((s) {
+        currentSettings = s;
+      }),
       _countCollection('menus').then((n) => existingMenuCount = n),
     ]);
+
+    if (currentSettings.addonGroups.isEmpty) {
+      await seedAddonGroups(inventoryCatalog: inventory);
+    }
 
     final samples = buildSampleMenus(
       inventory: inventory,
@@ -1600,14 +1737,24 @@ class DebugResetService {
   }
 
   /// Replaces catalog & stock for [branchId] (or all when empty) with an
-  /// integrated sample bundle so recipes, HPP, stock-out, and missing-recipe
+  /// integrated sample bundle so recipes, HPP, Add-On Groups, Packaging,
+  /// Multi-Branch Global Auto-Copy (qty 0), stock-out, and missing-recipe
   /// labels work immediately end-to-end across POS and Customer apps.
-  Future<({int inventoryCount, int menuCount})> seedIntegratedStockAndMenus({
+  Future<({int inventoryCount, int menuCount, int addonGroupCount})>
+      seedIntegratedStockAndMenus({
     String branchId = '',
     String defaultBranchId = '',
     bool replaceExisting = true,
   }) async {
     final cleanBranch = branchId.trim();
+    final currentSettings =
+        await SettingsRepository(firestore: _firestore).fetchSettings();
+    final resolvedDefault = defaultBranchId.trim().isNotEmpty
+        ? defaultBranchId.trim()
+        : currentSettings.primaryBranchId;
+    final seedMenusAsGlobal =
+        cleanBranch.isEmpty || cleanBranch == resolvedDefault;
+
     if (replaceExisting) {
       final invSnap = await _firestore.collection('inventory').get();
       final menuSnap = await _firestore.collection('menus').get();
@@ -1617,13 +1764,11 @@ class DebugResetService {
           _deleteDocs(menuSnap.docs),
         ]);
       } else {
-        final effectiveDefault =
-            defaultBranchId.trim().isEmpty ? cleanBranch : defaultBranchId.trim();
         final branchInvDocs = invSnap.docs.where((d) {
           final item = InventoryItem.fromMap(d.data(), id: d.id);
           return item.belongsToBranch(
             cleanBranch,
-            defaultBranchId: effectiveDefault,
+            defaultBranchId: resolvedDefault,
           );
         }).toList();
         final branchMenuDocs = menuSnap.docs.where((d) {
@@ -1665,6 +1810,7 @@ class DebugResetService {
       invPayloads.add((docRef, savedInv.toMap()));
     }
 
+    final savedMenus = <MenuItemModel>[];
     final menuPayloads = <(DocumentReference<Map<String, dynamic>>, Map<String, dynamic>)>[];
     for (final menu in bundle.menus) {
       final docRef = menuCol.doc();
@@ -1711,26 +1857,23 @@ class DebugResetService {
       final remappedTakeawayInv =
           idMap[menu.takeawayPackagingInventoryItemId] ??
               menu.takeawayPackagingInventoryItemId;
-      menuPayloads.add((
-        docRef,
-        menu
-            .copyWith(
-              menuId: docRef.id,
-              resep: remappedRecipe,
-              variants: remappedVariants,
-              customAddons: remappedAddons,
-              takeawayPackagingInventoryItemId: remappedTakeawayInv,
-            )
-            .toMap(),
-      ));
+      final savedMenu = menu.copyWith(
+        menuId: docRef.id,
+        branchId: seedMenusAsGlobal ? '' : cleanBranch,
+        resep: remappedRecipe,
+        variants: remappedVariants,
+        customAddons: remappedAddons,
+        takeawayPackagingInventoryItemId: remappedTakeawayInv,
+      );
+      savedMenus.add(savedMenu);
+      menuPayloads.add((docRef, savedMenu.toMap()));
     }
 
     final savedInventoryList = invMap.values.toList();
-    await _firestore.collection('settings').doc('cafe').set(
+    final linkedGroups = buildLinkedAddonGroups(savedInventoryList);
+    await _firestore.collection('settings').doc('cafe_profile').set(
       {
-        'addon_groups': buildLinkedAddonGroups(savedInventoryList)
-            .map((g) => g.toMap())
-            .toList(),
+        'addon_groups': linkedGroups.map((g) => g.toMap()).toList(),
         'addon_templates': const <Map<String, dynamic>>[],
         'preset_drink_addons': const <Map<String, dynamic>>[],
         'preset_food_addons': const <Map<String, dynamic>>[],
@@ -1755,9 +1898,25 @@ class DebugResetService {
     }
     await Future.wait(commits);
 
+    // If multiple branches exist and global menus were seeded, clone missing
+    // ingredients/packaging/add-on stocks to secondary branches with qty = 0.
+    if (seedMenusAsGlobal && currentSettings.resolveBranches().length > 1) {
+      final allInvSnap = await _firestore.collection('inventory').get();
+      final allInventory = allInvSnap.docs
+          .map((d) => InventoryItem.fromMap(d.data(), id: d.id))
+          .toList();
+      await InventoryRepository(firestore: _firestore)
+          .syncGlobalMenuIngredientsToBranches(
+        menus: savedMenus,
+        inventory: allInventory,
+        settings: currentSettings.copyWith(addonGroups: linkedGroups),
+      );
+    }
+
     return (
       inventoryCount: bundle.inventory.length,
       menuCount: bundle.menus.length,
+      addonGroupCount: linkedGroups.length,
     );
   }
 }

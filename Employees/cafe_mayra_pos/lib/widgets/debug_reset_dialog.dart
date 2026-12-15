@@ -22,6 +22,7 @@ class DebugResetDialog extends StatefulWidget {
     this.onSeedSampleCustomers,
     this.onSeedSampleInventory,
     this.onSeedSampleMenus,
+    this.onSeedAddonGroups,
     this.onSeedIntegratedStockAndMenus,
     this.onClearCustomerUsers,
   });
@@ -34,8 +35,9 @@ class DebugResetDialog extends StatefulWidget {
   final Future<int> Function()? onSeedSampleCustomers;
   final Future<int> Function()? onSeedSampleInventory;
   final Future<int> Function()? onSeedSampleMenus;
-  final Future<({int inventoryCount, int menuCount})> Function()?
-      onSeedIntegratedStockAndMenus;
+  final Future<int> Function()? onSeedAddonGroups;
+  final Future<({int inventoryCount, int menuCount, int addonGroupCount})>
+      Function()? onSeedIntegratedStockAndMenus;
   final Future<int> Function()? onClearCustomerUsers;
 
   @override
@@ -187,6 +189,7 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
         widget.onSeedSampleCustomers != null ||
         widget.onSeedSampleInventory != null ||
         widget.onSeedSampleMenus != null ||
+        widget.onSeedAddonGroups != null ||
         widget.onSeedIntegratedStockAndMenus != null;
 
     return AlertDialog(
@@ -237,15 +240,34 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
                       actionKey: 'integrated_catalog',
                       icon: Icons.layers_outlined,
                       isSoftCream: true,
-                      label: 'Generate Paket Bahan Baku & Produk (Terintegrasi)',
-                      onPressed: () =>
-                          _runGenerator<({int inventoryCount, int menuCount})>(
+                      label:
+                          'Generate Paket Lengkap (Stok, Kemasan, Add-On & Produk)',
+                      onPressed: () => _runGenerator<
+                          ({
+                            int inventoryCount,
+                            int menuCount,
+                            int addonGroupCount,
+                          })>(
                         actionKey: 'integrated_catalog',
                         actionLabel:
-                            'Generate Paket Bahan Baku & Produk (Terintegrasi)',
+                            'Generate Paket Lengkap (Stok, Kemasan, Add-On & Produk)',
                         runner: widget.onSeedIntegratedStockAndMenus!,
                         successMessage: (res) =>
-                            '${res.inventoryCount} bahan baku & ${res.menuCount} produk terintegrasi berhasil dibuat (termasuk stok habis & tanpa resep).',
+                            '${res.inventoryCount} stok bahan/kemasan, ${res.addonGroupCount} template add-on, & ${res.menuCount} produk terintegrasi berhasil dibuat (termasuk bundling, stok habis & tanpa resep).',
+                      ),
+                    ),
+                  if (widget.onSeedAddonGroups != null)
+                    _buildActionButton(
+                      actionKey: 'addon_groups',
+                      icon: Icons.tune_rounded,
+                      label: 'Generate Template Add-On (Gula, Es, Topping)',
+                      onPressed: () => _runGenerator(
+                        actionKey: 'addon_groups',
+                        actionLabel:
+                            'Generate Template Add-On (Gula, Es, Topping)',
+                        runner: widget.onSeedAddonGroups!,
+                        successMessage: (c) =>
+                            '$c template grup add-on berbasis bahan baku berhasil dibuat.',
                       ),
                     ),
                   if (widget.onSeedSampleOrders != null)

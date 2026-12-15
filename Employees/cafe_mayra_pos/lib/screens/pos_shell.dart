@@ -856,6 +856,13 @@ class _PosShellState extends State<PosShell> {
                   inventoryCatalog: _inventory,
                 )
             : null,
+        onSeedAddonGroups: role.canManageCatalogAndStock
+            ? () => _debugResetService.seedAddonGroups(
+                  inventoryCatalog: _inventory,
+                  branchId: _activeBranchId,
+                  defaultBranchId: _settings.primaryBranchId,
+                )
+            : null,
         onSeedIntegratedStockAndMenus: role.canManageCatalogAndStock
             ? () => _debugResetService.seedIntegratedStockAndMenus(
                   branchId: _activeBranchId,
