@@ -251,6 +251,10 @@ class _InventoryPageState extends State<InventoryPage> {
   Future<void> _confirmDelete(InventoryItem item) async {
     final relationCheck = RelationGuards.checkInventoryDelete(
       itemId: item.itemId,
+      sourceItemId: item.sourceItemId,
+      branchId: item.branchId.trim().isNotEmpty
+          ? item.branchId
+          : _activeBranch.branchId,
       itemName: item.namaBahan,
       menus: widget.menus,
       settings: widget.settings,
@@ -1112,6 +1116,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
           branchId: widget.existing?.branchId.trim().isNotEmpty == true
               ? widget.existing!.branchId
               : widget.activeBranchId,
+          sourceItemId: widget.existing?.sourceItemId ?? '',
           updatedAt: DateTime.now(),
         ),
         delta: null,

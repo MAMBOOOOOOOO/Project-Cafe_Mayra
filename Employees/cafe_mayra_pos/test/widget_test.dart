@@ -5157,6 +5157,104 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+      'MenuManagementPage auto-copies global menu ingredients to Cafe 2 with qty 0 on save',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime(2026, 12, 15);
+    const settings = CafeSettings(
+      branches: [
+        CafeBranch(branchId: 'cabang_utama', nama: 'Cafe 1'),
+        CafeBranch(branchId: 'cabang_2', nama: 'Cafe 2'),
+      ],
+    );
+    final inventory = [
+      InventoryItem(
+        itemId: 'inv_kopi',
+        namaBahan: 'Biji Kopi Espresso',
+        namaBrand: 'Otten',
+        kategori: InventoryCategory.bahanBaku,
+        stokSaatIni: 1000,
+        satuan: 'gram',
+        batasMinimum: 200,
+        hargaPerSatuan: 260,
+        branchId: 'cabang_utama',
+        updatedAt: now,
+      ),
+    ];
+
+    MenuItemModel? savedMenu;
+    List<InventoryItem> copiedItems = const [];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuManagementPage(
+            menus: const [],
+            inventory: inventory,
+            settings: settings,
+            activeBranchId: 'cabang_utama',
+            onSaveMenu: (m) async => savedMenu = m,
+            onCopyMissingBranchInventory: (items) async => copiedItems = items,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Tambah Menu'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Menu'),
+      'Americano Multi Cabang',
+    );
+    // Switch Target Cabang to Global ('Semua Cabang (Global)')
+    await tester.tap(
+      find.widgetWithText(DropdownButtonFormField<String>, 'Target Cabang'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Semua Cabang (Global)').last);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga Normal (Rp)'),
+      '22000',
+    );
+
+    // Add Biji Kopi Espresso (14 gram) to recipe
+    final addRecipeBtn = find.byTooltip('Tambah Bahan ke Resep');
+    final dialogScrollView = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(SingleChildScrollView),
+    );
+    await tester.drag(dialogScrollView.first, const Offset(0, -1400));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(addRecipeBtn);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Takaran'), '14');
+    await tester.tap(addRecipeBtn);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(savedMenu, isNotNull);
+    expect(savedMenu!.isGlobal, isTrue);
+    expect(copiedItems.length, 1);
+    expect(copiedItems.first.branchId, 'cabang_2');
+    expect(copiedItems.first.sourceItemId, 'inv_kopi');
+    expect(copiedItems.first.namaBahan, 'Biji Kopi Espresso');
+    expect(copiedItems.first.stokSaatIni, 0);
+    expect(
+      find.textContaining('disalin ke cabang lain (stok awal 0)'),
+      findsOneWidget,
+    );
+  });
 }
 
 OrderModel _buildSampleTestOrder({

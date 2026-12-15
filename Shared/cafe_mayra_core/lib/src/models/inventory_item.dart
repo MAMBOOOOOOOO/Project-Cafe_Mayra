@@ -55,6 +55,7 @@ class InventoryItem {
     this.isiPerBrand = 0,
     this.hargaPerSatuan = 0,
     this.branchId = '',
+    this.sourceItemId = '',
     required this.updatedAt,
   });
 
@@ -69,7 +70,67 @@ class InventoryItem {
   final double isiPerBrand;
   final double hargaPerSatuan;
   final String branchId;
+  /// Canonical template item ID when this row is a branch-level copy created
+  /// for global menus (e.g. copied from Cafe 1 to Cafe 2 with initial qty 0).
+  final String sourceItemId;
   final DateTime updatedAt;
+
+  /// Canonical inventory ID shared by a template item and its branch copies.
+  String get canonicalId =>
+      sourceItemId.trim().isNotEmpty ? sourceItemId.trim() : itemId.trim();
+
+  /// Deterministic document ID for a branch copy of [sourceId] in [targetBranchId].
+  static String branchCopyId(String sourceId, String targetBranchId) {
+    return '${sourceId.trim()}__br__${targetBranchId.trim()}';
+  }
+
+  /// Builds a lookup map indexed by exact [itemId] AND (when present)
+  /// [sourceItemId], so global menu recipes resolve seamlessly to a branch's
+  /// own copied inventory rows.
+  static Map<String, InventoryItem> buildLookupMap(
+    Iterable<InventoryItem> inventory,
+  ) {
+    final map = <String, InventoryItem>{};
+    for (final item in inventory) {
+      map[item.itemId] = item;
+    }
+    for (final item in inventory) {
+      final src = item.sourceItemId.trim();
+      if (src.isNotEmpty) {
+        map.putIfAbsent(src, () => item);
+      }
+    }
+    return map;
+  }
+
+  /// Resolves [targetItemId] in [inventory], matching exact [itemId] first,
+  /// then [sourceItemId] (branch clone), and finally case-insensitive
+  /// [namaBahan] if provided.
+  static InventoryItem? findMatch(
+    Iterable<InventoryItem> inventory,
+    String targetItemId, {
+    Map<String, InventoryItem>? lookupMap,
+    String namaBahan = '',
+  }) {
+    final cleanId = targetItemId.trim();
+    if (cleanId.isNotEmpty) {
+      final direct = lookupMap?[cleanId];
+      if (direct != null) return direct;
+      for (final item in inventory) {
+        if (item.itemId == cleanId) return item;
+      }
+      for (final item in inventory) {
+        if (item.sourceItemId.trim() == cleanId) return item;
+      }
+    }
+    final cleanName = namaBahan.trim().toLowerCase();
+    if (cleanName.isNotEmpty) {
+      for (final item in inventory) {
+        if (item.namaBahan.trim().toLowerCase() == cleanName) return item;
+      }
+    }
+    return null;
+  }
 
   bool belongsToBranch(
     String targetBranchId, {
@@ -126,6 +187,7 @@ class InventoryItem {
       isiPerBrand: sanitizedBrandQty,
       hargaPerSatuan: sanitizedCost < 0 ? 0 : sanitizedCost,
       branchId: ((map['branch_id'] as String?) ?? '').trim(),
+      sourceItemId: ((map['source_item_id'] as String?) ?? '').trim(),
       updatedAt: parseFirestoreDate(map['updated_at']),
     );
   }
@@ -143,6 +205,8 @@ class InventoryItem {
       'isi_per_brand': isiPerBrand < 0 ? 0.0 : isiPerBrand,
       'harga_per_satuan': hargaPerSatuan < 0 ? 0.0 : hargaPerSatuan,
       if (branchId.trim().isNotEmpty) 'branch_id': branchId.trim(),
+      if (sourceItemId.trim().isNotEmpty)
+        'source_item_id': sourceItemId.trim(),
       'updated_at': Timestamp.fromDate(updatedAt),
     };
   }
@@ -158,6 +222,7 @@ class InventoryItem {
     double? isiPerBrand,
     double? hargaPerSatuan,
     String? branchId,
+    String? sourceItemId,
     DateTime? updatedAt,
   }) {
     return InventoryItem(
@@ -172,6 +237,7 @@ class InventoryItem {
       isiPerBrand: isiPerBrand ?? this.isiPerBrand,
       hargaPerSatuan: hargaPerSatuan ?? this.hargaPerSatuan,
       branchId: branchId ?? this.branchId,
+      sourceItemId: sourceItemId ?? this.sourceItemId,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }

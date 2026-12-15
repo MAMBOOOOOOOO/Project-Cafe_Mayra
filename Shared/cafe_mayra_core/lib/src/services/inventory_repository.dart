@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../models/cafe_settings.dart';
 import '../models/inventory_item.dart';
 import '../models/menu_item.dart';
 import '../utils/relation_guards.dart';
@@ -58,9 +59,152 @@ class InventoryRepository {
       isiPerBrand: sanitizedBrandQty,
       hargaPerSatuan: sanitizedCost < 0 ? 0.0 : sanitizedCost,
       branchId: item.branchId.trim(),
+      sourceItemId: item.sourceItemId.trim(),
       updatedAt: DateTime.now(),
     );
     await docRef.set(toSave.toMap());
+  }
+
+  /// Pure planner that computes missing branch inventory copies (with
+  /// `stokSaatIni = 0`) for all ingredients, packaging, and add-ons referenced
+  /// by global menus (`menu.branchId.isEmpty`).
+  ///
+  /// Existing items in a branch (matched by `itemId`, `sourceItemId`, or
+  /// same normalized `namaBahan` + `kategori`) are never overwritten.
+  static List<InventoryItem> buildMissingGlobalBranchCopies({
+    required List<MenuItemModel> menus,
+    required List<InventoryItem> inventory,
+    required CafeSettings settings,
+    String? targetBranchId,
+    DateTime? now,
+  }) {
+    final branches = settings.resolveBranches();
+    if (branches.isEmpty || inventory.isEmpty) return const [];
+
+    final globalMenus = menus.where((m) => m.isGlobal).toList();
+    if (globalMenus.isEmpty) return const [];
+
+    final referencedIds = <String>{};
+    for (final menu in globalMenus) {
+      referencedIds.addAll(menu.referencedInventoryIds);
+      for (final addon in settings.resolveAddonsForMenu(menu)) {
+        if (addon.hasInventoryLink) {
+          referencedIds.add(addon.inventoryItemId.trim());
+        }
+      }
+    }
+    if (referencedIds.isEmpty) return const [];
+
+    // Resolve one canonical template InventoryItem per referenced ID.
+    final templatesByCanonical = <String, InventoryItem>{};
+    for (final refId in referencedIds) {
+      InventoryItem? template;
+      for (final item in inventory) {
+        if (item.itemId == refId) {
+          template = item;
+          break;
+        }
+      }
+      template ??= inventory.cast<InventoryItem?>().firstWhere(
+            (item) => item?.sourceItemId.trim() == refId,
+            orElse: () => null,
+          );
+      if (template == null) continue;
+      final canonical = template.canonicalId;
+      if (canonical.isEmpty) continue;
+      templatesByCanonical.putIfAbsent(canonical, () => template!);
+    }
+    if (templatesByCanonical.isEmpty) return const [];
+
+    final cleanTarget = targetBranchId?.trim() ?? '';
+    final targetBranchIds = cleanTarget.isNotEmpty
+        ? [cleanTarget]
+        : branches.map((b) => b.branchId).toList();
+    final primaryBranchId = settings.primaryBranchId;
+    final stamp = now ?? DateTime.now();
+    final toCreate = <InventoryItem>[];
+
+    for (final branchId in targetBranchIds) {
+      if (branchId.trim().isEmpty) continue;
+      final branchItems = inventory
+          .where(
+            (i) => i.belongsToBranch(
+              branchId,
+              defaultBranchId: primaryBranchId,
+            ),
+          )
+          .toList();
+
+      for (final entry in templatesByCanonical.entries) {
+        final canonicalId = entry.key;
+        final template = entry.value;
+        final tplNameLower = template.namaBahan.trim().toLowerCase();
+
+        final alreadyExists = branchItems.any(
+          (i) =>
+              i.itemId == canonicalId ||
+              i.sourceItemId.trim() == canonicalId ||
+              (i.namaBahan.trim().toLowerCase() == tplNameLower &&
+                  i.kategori == template.kategori),
+        );
+        if (alreadyExists) continue;
+
+        final copyId = InventoryItem.branchCopyId(canonicalId, branchId);
+        if (inventory.any((i) => i.itemId == copyId)) continue;
+
+        final copy = InventoryItem(
+          itemId: copyId,
+          namaBahan: template.namaBahan,
+          namaBrand: template.namaBrand,
+          kategori: template.kategori,
+          stokSaatIni: 0,
+          satuan: template.satuan,
+          batasMinimum: template.batasMinimum,
+          hargaBeliPerBrand: template.hargaBeliPerBrand,
+          isiPerBrand: template.isiPerBrand,
+          hargaPerSatuan: template.hargaPerSatuan,
+          branchId: branchId,
+          sourceItemId: canonicalId,
+          updatedAt: stamp,
+        );
+        toCreate.add(copy);
+        branchItems.add(copy);
+      }
+    }
+
+    return toCreate;
+  }
+
+  /// Persists all missing branch inventory copies (initial qty = 0) for global
+  /// menus across configured branches (or only [targetBranchId] when specified).
+  Future<List<InventoryItem>> syncGlobalMenuIngredientsToBranches({
+    required List<MenuItemModel> menus,
+    required List<InventoryItem> inventory,
+    required CafeSettings settings,
+    String? targetBranchId,
+  }) async {
+    final missing = buildMissingGlobalBranchCopies(
+      menus: menus,
+      inventory: inventory,
+      settings: settings,
+      targetBranchId: targetBranchId,
+    );
+    if (missing.isEmpty) return const [];
+
+    // Write in chunks of 400 to stay safely below Firestore's 500-op batch limit.
+    const chunkSize = 400;
+    for (int i = 0; i < missing.length; i += chunkSize) {
+      final chunk = missing.sublist(
+        i,
+        i + chunkSize > missing.length ? missing.length : i + chunkSize,
+      );
+      final batch = _firestore.batch();
+      for (final item in chunk) {
+        batch.set(_ref.doc(item.itemId), item.toMap());
+      }
+      await batch.commit();
+    }
+    return missing;
   }
 
   Future<void> adjustStock(
@@ -103,12 +247,18 @@ class InventoryRepository {
   }
 
   Future<void> deleteItem(String itemId) async {
+    final itemSnap = await _ref.doc(itemId).get();
+    final itemData = itemSnap.data();
+    final sourceItemId = ((itemData?['source_item_id'] as String?) ?? '').trim();
+    final itemBranchId = ((itemData?['branch_id'] as String?) ?? '').trim();
     final menuSnap = await _firestore.collection('menus').get();
     final menus = menuSnap.docs
         .map((d) => MenuItemModel.fromMap(d.data(), id: d.id))
         .toList();
     final check = RelationGuards.checkInventoryDelete(
       itemId: itemId,
+      sourceItemId: sourceItemId,
+      branchId: itemBranchId,
       menus: menus,
     );
     if (check.hasRelations) {

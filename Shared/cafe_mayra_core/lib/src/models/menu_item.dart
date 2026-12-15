@@ -55,12 +55,12 @@ class MenuAddonOption {
     Map<String, InventoryItem>? inventoryById,
   }) {
     if (!hasInventoryLink) return true;
-    final inv = inventoryById != null
-        ? inventoryById[inventoryItemId]
-        : inventory.cast<InventoryItem?>().firstWhere(
-              (i) => i?.itemId == inventoryItemId,
-              orElse: () => null,
-            );
+    final inv = InventoryItem.findMatch(
+      inventory,
+      inventoryItemId,
+      lookupMap: inventoryById,
+      namaBahan: namaBahan,
+    );
     return inv != null && inv.stokSaatIni >= jumlahPakai;
   }
 
@@ -296,12 +296,11 @@ class MenuVariantOption {
 
     int? minPossible;
     for (final entry in requiredById.entries) {
-      final inv = inventoryById != null
-          ? inventoryById[entry.key]
-          : inventory.cast<InventoryItem?>().firstWhere(
-                (i) => i?.itemId == entry.key,
-                orElse: () => null,
-              );
+      final inv = InventoryItem.findMatch(
+        inventory,
+        entry.key,
+        lookupMap: inventoryById,
+      );
       if (inv == null) return 0;
       final possible =
           (inv.stokSaatIni / entry.value).floor().clamp(0, 999999);
@@ -488,6 +487,32 @@ class MenuItemModel {
       takeawayPackagingInventoryItemId.trim().isNotEmpty &&
       takeawayPackagingQty > 0;
 
+  bool get isGlobal => branchId.trim().isEmpty;
+
+  /// All inventory item IDs referenced by this menu's base recipe, variant
+  /// extra recipes, variant packaging (Dine-In/Takeaway), takeaway bowl
+  /// packaging, and custom add-ons.
+  Set<String> get referencedInventoryIds {
+    final ids = <String>{};
+    for (final ing in resep) {
+      if (ing.inventoryItemId.trim().isNotEmpty && ing.jumlahPakai > 0) {
+        ids.add(ing.inventoryItemId.trim());
+      }
+    }
+    for (final v in variants ?? const <MenuVariantOption>[]) {
+      ids.addAll(v.referencedInventoryIds);
+    }
+    if (hasTakeawayPackaging) {
+      ids.add(takeawayPackagingInventoryItemId.trim());
+    }
+    for (final addon in customAddons ?? const <MenuAddonOption>[]) {
+      if (addon.hasInventoryLink) {
+        ids.add(addon.inventoryItemId.trim());
+      }
+    }
+    return ids;
+  }
+
   bool isAvailableInBranch(String targetBranchId) {
     final scope = branchId.trim();
     final target = targetBranchId.trim();
@@ -672,10 +697,15 @@ class MenuItemModel {
         (inventory.isEmpty && inventoryById == null)) {
       return 0;
     }
-    final invById = inventoryById ?? {for (final i in inventory) i.itemId: i};
+    final invById = inventoryById ?? InventoryItem.buildLookupMap(inventory);
     double cost = 0;
     for (final ing in effectiveRecipe) {
-      final inv = invById[ing.inventoryItemId];
+      final inv = InventoryItem.findMatch(
+        inventory,
+        ing.inventoryItemId,
+        lookupMap: invById,
+        namaBahan: ing.namaBahan,
+      );
       if (inv != null && ing.jumlahPakai > 0 && inv.hargaPerSatuan > 0) {
         cost += ing.jumlahPakai * inv.hargaPerSatuan;
       }
@@ -701,45 +731,60 @@ class MenuItemModel {
     if (!hasRecipe) {
       return null;
     }
-    final invById = inventoryById ?? {for (final i in inventory) i.itemId: i};
+    final invById = inventoryById ?? InventoryItem.buildLookupMap(inventory);
 
     int computeForCombo(
       List<RecipeIngredient> recipe,
       MenuVariantOption? variant,
     ) {
       final requiredById = <String, double>{};
-      void addReq(String id, double qty) {
+      final nameById = <String, String>{};
+      void addReq(String id, double qty, [String name = '']) {
         final clean = id.trim();
         if (clean.isEmpty || qty <= 0) return;
         requiredById[clean] = (requiredById[clean] ?? 0) + qty;
+        if (name.trim().isNotEmpty) {
+          nameById.putIfAbsent(clean, () => name.trim());
+        }
       }
 
       for (final ing in recipe) {
-        addReq(ing.inventoryItemId, ing.jumlahPakai);
+        addReq(ing.inventoryItemId, ing.jumlahPakai, ing.namaBahan);
       }
 
       if (variant != null) {
         if (serviceType != null) {
           final p = variant.packagingForService(serviceType);
-          if (p != null) addReq(p.inventoryItemId, p.qty);
+          if (p != null) addReq(p.inventoryItemId, p.qty, p.namaBahan);
         } else {
           final dine = variant.packagingForService(ServiceType.dineIn);
-          if (dine != null) addReq(dine.inventoryItemId, dine.qty);
+          if (dine != null) {
+            addReq(dine.inventoryItemId, dine.qty, dine.namaBahan);
+          }
           final take = variant.packagingForService(ServiceType.takeaway);
           if (take != null && take.inventoryItemId != dine?.inventoryItemId) {
-            addReq(take.inventoryItemId, take.qty);
+            addReq(take.inventoryItemId, take.qty, take.namaBahan);
           }
         }
       }
 
       if (serviceType == ServiceType.takeaway && hasTakeawayPackaging) {
-        addReq(takeawayPackagingInventoryItemId, takeawayPackagingQty);
+        addReq(
+          takeawayPackagingInventoryItemId,
+          takeawayPackagingQty,
+          takeawayPackagingNamaBahan,
+        );
       }
 
       if (requiredById.isEmpty) return 0;
       int? minServings;
       for (final entry in requiredById.entries) {
-        final inv = invById[entry.key];
+        final inv = InventoryItem.findMatch(
+          inventory,
+          entry.key,
+          lookupMap: invById,
+          namaBahan: nameById[entry.key] ?? '',
+        );
         if (inv == null) return 0;
         final possible =
             (inv.stokSaatIni / entry.value).floor().clamp(0, 999999);

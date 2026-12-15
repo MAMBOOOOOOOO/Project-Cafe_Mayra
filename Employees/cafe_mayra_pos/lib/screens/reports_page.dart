@@ -419,7 +419,7 @@ class _ReportsPageState extends State<ReportsPage> {
         : widget.inventory
             .where((i) => i.belongsToBranch(branchId, defaultBranchId: defaultBranchId))
             .toList();
-    final invById = {for (final i in branchInventory) i.itemId: i};
+    final invById = InventoryItem.buildLookupMap(branchInventory);
     final menuById = <String, MenuItemModel>{};
     final menuByName = <String, MenuItemModel>{};
     for (final m in branchMenus) {

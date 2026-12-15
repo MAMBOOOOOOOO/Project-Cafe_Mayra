@@ -117,7 +117,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
     }
     if (widget.inventory.isNotEmpty) {
       final menuById = {for (final m in widget.menuCatalog) m.menuId: m};
-      final invById = {for (final i in widget.inventory) i.itemId: i};
+      final invById = InventoryItem.buildLookupMap(widget.inventory);
       final stockIssue = _stockIssueForCart(menuById, invById);
       if (stockIssue != null) {
         messenger.showSnackBar(
@@ -314,7 +314,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
           builder: (context, _) {
             final branch = _activeBranch;
             final menuById = {for (final m in widget.menuCatalog) m.menuId: m};
-            final invById = {for (final i in widget.inventory) i.itemId: i};
+            final invById = InventoryItem.buildLookupMap(widget.inventory);
             final stockIssue = _stockIssueForCart(menuById, invById);
             final totals = OrderCalculator.calculateTotals(
               items: widget.cart.items,

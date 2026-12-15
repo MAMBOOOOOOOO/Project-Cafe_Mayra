@@ -395,7 +395,7 @@ class _MenuTabState extends State<MenuTab> {
           ),
         )
         .toList();
-    final invById = {for (final i in branchInventory) i.itemId: i};
+    final invById = InventoryItem.buildLookupMap(branchInventory);
     final allMenus = widget.menus
         .where((m) => m.isAvailableInBranch(activeBranch.branchId))
         .toList();

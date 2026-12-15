@@ -101,6 +101,8 @@ class _PosShellState extends State<PosShell> {
   late _NavId _selectedNav;
   int _resetVersion = 0;
   String _selectedBranchId = '';
+  bool _syncingGlobalInventory = false;
+  String _lastSyncedGlobalInventorySig = '';
 
   CafeSettings _settings = const CafeSettings();
   List<MenuItemModel> _menus = const [];
@@ -201,6 +203,9 @@ class _PosShellState extends State<PosShell> {
             })) {
           setState(() {});
         }
+        _scheduleGlobalInventorySync(
+          targetBranchId: branchListChanged ? null : _activeBranchId,
+        );
       }),
     );
     _subs.add(
@@ -218,6 +223,7 @@ class _PosShellState extends State<PosShell> {
         })) {
           setState(() {});
         }
+        _scheduleGlobalInventorySync(targetBranchId: _activeBranchId);
       }),
     );
     _subs.add(
@@ -258,8 +264,57 @@ class _PosShellState extends State<PosShell> {
             })) {
           setState(() {});
         }
+        _scheduleGlobalInventorySync(targetBranchId: _activeBranchId);
       }),
     );
+  }
+
+  Future<void> _scheduleGlobalInventorySync({
+    String? targetBranchId,
+    bool showNotice = false,
+  }) async {
+    if (_syncingGlobalInventory) return;
+    if (_menus.isEmpty || _inventory.isEmpty) return;
+
+    final missing = InventoryRepository.buildMissingGlobalBranchCopies(
+      menus: _menus,
+      inventory: _inventory,
+      settings: _settings,
+      targetBranchId: targetBranchId,
+    );
+    if (missing.isEmpty) return;
+
+    final sortedIds = missing.map((m) => m.itemId).toList()..sort();
+    final sig = '${targetBranchId ?? 'all'}::${sortedIds.join('|')}';
+    if (sig == _lastSyncedGlobalInventorySig) return;
+
+    _syncingGlobalInventory = true;
+    try {
+      final created = await _inventoryRepo.syncGlobalMenuIngredientsToBranches(
+        menus: _menus,
+        inventory: _inventory,
+        settings: _settings,
+        targetBranchId: targetBranchId,
+      );
+      _lastSyncedGlobalInventorySig = sig;
+      if (showNotice && created.isNotEmpty && mounted) {
+        final branchLabel = targetBranchId != null && targetBranchId.isNotEmpty
+            ? _settings.resolveBranchById(targetBranchId).nama
+            : 'cabang terkait';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: PosColors.sage,
+            content: Text(
+              '${created.length} bahan/kemasan menu global otomatis disalin ke $branchLabel dengan stok awal 0.',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      // Ignore best-effort sync failures (e.g. offline or fake test repos).
+    } finally {
+      _syncingGlobalInventory = false;
+    }
   }
 
   /// Lazily attaches non-badge Firestore streams only when the user opens a
@@ -473,6 +528,7 @@ class _PosShellState extends State<PosShell> {
       _recomputeBranchBadges();
     });
     await _settingsRepo.saveSettings(nextSettings);
+    await _scheduleGlobalInventorySync(showNotice: true);
   }
 
   Future<void> _openBranchSwitcherDialog() async {
@@ -547,6 +603,10 @@ class _PosShellState extends State<PosShell> {
                                       'Cabang aktif dipindah ke ${branch.nama}',
                                     ),
                                   ),
+                                );
+                                _scheduleGlobalInventorySync(
+                                  targetBranchId: branch.branchId,
+                                  showNotice: true,
                                 );
                               },
                               leading: CircleAvatar(

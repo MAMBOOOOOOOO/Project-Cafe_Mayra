@@ -19,6 +19,7 @@ class MenuManagementPage extends StatefulWidget {
     this.initialMedia,
     this.onPickImage,
     this.onSaveMenu,
+    this.onCopyMissingBranchInventory,
     this.onDeleteMenu,
     this.onToggleAvailability,
     this.onSaveCategories,
@@ -37,6 +38,8 @@ class MenuManagementPage extends StatefulWidget {
   final InventoryRepository? inventoryRepo;
   final SettingsRepository? settingsRepo;
   final Future<void> Function(MenuItemModel item)? onSaveMenu;
+  final Future<void> Function(List<InventoryItem> items)?
+      onCopyMissingBranchInventory;
   final Future<void> Function(String menuId)? onDeleteMenu;
   final Future<void> Function(String menuId, bool isAvailable)?
       onToggleAvailability;
@@ -270,6 +273,35 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
     } else {
       await widget.menuRepo?.upsertMenu(result.menu);
     }
+
+    if (result.menu.isGlobal) {
+      final missingCopies = InventoryRepository.buildMissingGlobalBranchCopies(
+        menus: [result.menu],
+        inventory: widget.inventory,
+        settings: widget.settings,
+      );
+      if (missingCopies.isNotEmpty) {
+        if (widget.onCopyMissingBranchInventory != null) {
+          await widget.onCopyMissingBranchInventory!(missingCopies);
+        } else if (widget.inventoryRepo != null) {
+          await widget.inventoryRepo!.syncGlobalMenuIngredientsToBranches(
+            menus: [result.menu],
+            inventory: widget.inventory,
+            settings: widget.settings,
+          );
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: PosColors.sage,
+              content: Text(
+                '${missingCopies.length} bahan/kemasan produk global disalin ke cabang lain (stok awal 0).',
+              ),
+            ),
+          );
+        }
+      }
+    }
   }
 
   Future<void> _confirmDelete(MenuItemModel menu) async {
@@ -466,9 +498,8 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
                   )
                 : Builder(
                     builder: (context) {
-                      final invById = {
-                        for (final inv in branchInventory) inv.itemId: inv,
-                      };
+                      final invById =
+                          InventoryItem.buildLookupMap(branchInventory);
                       return ListView.separated(
                         controller: _listScrollCtrl,
                         itemCount: filtered.length,
@@ -1630,7 +1661,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       _selectedInvId =
           bahanBakuItems.isNotEmpty ? bahanBakuItems.first.itemId : null;
       if (_takeawayPackInvId.isNotEmpty &&
-          !_scopedInventory.any((i) => i.itemId == _takeawayPackInvId)) {
+          InventoryItem.findMatch(_scopedInventory, _takeawayPackInvId) ==
+              null) {
         _takeawayPackInvId = '';
         _takeawayPackName = '';
       }
@@ -1638,6 +1670,21 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       _takeawayPackInvId = '';
       _takeawayPackName = '';
     }
+  }
+
+  String _canonicalizeIdForMenu(String rawId) {
+    final clean = rawId.trim();
+    if (clean.isEmpty || _branchId.trim().isNotEmpty) return clean;
+    final matched = InventoryItem.findMatch(_scopedInventory, clean) ??
+        InventoryItem.findMatch(widget.allInventory, clean);
+    return matched?.canonicalId ?? clean;
+  }
+
+  String _resolveDropdownInvId(String savedId) {
+    final clean = savedId.trim();
+    if (clean.isEmpty) return '';
+    final matched = InventoryItem.findMatch(_scopedInventory, clean);
+    return matched?.itemId ?? '';
   }
 
   /// Strictly filters [_scopedInventory] to [category]. If [includeItemId]
@@ -1651,11 +1698,9 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     final filtered = source.where((i) => i.kategori == category).toList();
     final cleanId = includeItemId.trim();
     if (cleanId.isNotEmpty && !filtered.any((i) => i.itemId == cleanId)) {
-      for (final inv in source) {
-        if (inv.itemId == cleanId) {
-          filtered.add(inv);
-          break;
-        }
+      final matched = InventoryItem.findMatch(source, cleanId);
+      if (matched != null && !filtered.any((i) => i.itemId == matched.itemId)) {
+        filtered.add(matched);
       }
     }
     return filtered;
@@ -1697,13 +1742,9 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   }
 
   String _unitFor(String invId) {
-    for (final inv in _scopedInventory) {
-      if (inv.itemId == invId) return inv.satuan;
-    }
-    for (final inv in widget.allInventory) {
-      if (inv.itemId == invId) return inv.satuan;
-    }
-    return '';
+    final matched = InventoryItem.findMatch(_scopedInventory, invId) ??
+        InventoryItem.findMatch(widget.allInventory, invId);
+    return matched?.satuan ?? '';
   }
 
   double get _parsedPrice {
@@ -1725,14 +1766,23 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
             nama: nama,
             harga: harga,
             dineInPackagingInventoryItemId:
-                row.dineInPackagingInventoryItemId,
+                _canonicalizeIdForMenu(row.dineInPackagingInventoryItemId),
             dineInPackagingNamaBahan: row.dineInPackagingNamaBahan,
             dineInPackagingQty: 1,
             takeawayPackagingInventoryItemId:
-                row.takeawayPackagingInventoryItemId,
+                _canonicalizeIdForMenu(row.takeawayPackagingInventoryItemId),
             takeawayPackagingNamaBahan: row.takeawayPackagingNamaBahan,
             takeawayPackagingQty: 1,
-            extraResep: List<RecipeIngredient>.from(row.extraResep),
+            extraResep: row.extraResep
+                .map(
+                  (ing) => RecipeIngredient(
+                    inventoryItemId:
+                        _canonicalizeIdForMenu(ing.inventoryItemId),
+                    namaBahan: ing.namaBahan,
+                    jumlahPakai: ing.jumlahPakai,
+                  ),
+                )
+                .toList(),
           ),
         );
       }
@@ -1779,13 +1829,30 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
               hasVariantExtraResep)
           ? variants
           : const [],
-      customAddons: _addons,
+      customAddons: _addons
+          .map(
+            (a) => a.hasInventoryLink
+                ? a.copyWith(
+                    inventoryItemId: _canonicalizeIdForMenu(a.inventoryItemId),
+                  )
+                : a,
+          )
+          .toList(),
       deskripsi: _descCtrl.text.trim(),
       gambarUrl: widget.settings.resolveMediaImageUrl(_imgCtrl.text),
       isAvailable: _isAvailable,
       branchId: _branchId,
-      resep: _recipes,
-      takeawayPackagingInventoryItemId: _takeawayPackInvId,
+      resep: _recipes
+          .map(
+            (r) => RecipeIngredient(
+              inventoryItemId: _canonicalizeIdForMenu(r.inventoryItemId),
+              namaBahan: r.namaBahan,
+              jumlahPakai: r.jumlahPakai,
+            ),
+          )
+          .toList(),
+      takeawayPackagingInventoryItemId:
+          _canonicalizeIdForMenu(_takeawayPackInvId),
       takeawayPackagingNamaBahan: _takeawayPackName,
       takeawayPackagingQty: 1,
     );
@@ -1912,13 +1979,17 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     }
     if (inv == null) return;
     final selected = inv;
+    final storedId = _canonicalizeIdForMenu(selected.itemId);
 
     setState(() {
       _formError = null;
-      final existingIdx =
-          _recipes.indexWhere((r) => r.inventoryItemId == selected.itemId);
+      final existingIdx = _recipes.indexWhere(
+        (r) =>
+            r.inventoryItemId == storedId ||
+            r.inventoryItemId == selected.itemId,
+      );
       final next = RecipeIngredient(
-        inventoryItemId: selected.itemId,
+        inventoryItemId: storedId,
         namaBahan: selected.namaBahan,
         jumlahPakai: amount,
       );
@@ -1933,9 +2004,12 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   List<InventoryItem> _orderedVariantExtraBahanBaku() {
     final bahanBakuRaw = _inventoryForCategory(InventoryCategory.bahanBaku);
     final baseIds = {for (final r in _recipes) r.inventoryItemId};
+    bool isInBase(InventoryItem i) =>
+        baseIds.contains(i.itemId) ||
+        (i.sourceItemId.isNotEmpty && baseIds.contains(i.sourceItemId));
     return [
-      ...bahanBakuRaw.where((i) => baseIds.contains(i.itemId)),
-      ...bahanBakuRaw.where((i) => !baseIds.contains(i.itemId)),
+      ...bahanBakuRaw.where(isInBase),
+      ...bahanBakuRaw.where((i) => !isInBase(i)),
     ];
   }
 
@@ -1963,21 +2037,25 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     }
     if (inv == null) return;
     final selected = inv;
+    final storedId = _canonicalizeIdForMenu(selected.itemId);
 
     setState(() {
       _formError = null;
-      final existingIdx =
-          row.extraResep.indexWhere((r) => r.inventoryItemId == selected.itemId);
+      final existingIdx = row.extraResep.indexWhere(
+        (r) =>
+            r.inventoryItemId == storedId ||
+            r.inventoryItemId == selected.itemId,
+      );
       if (existingIdx >= 0) {
         row.extraResep[existingIdx] = RecipeIngredient(
-          inventoryItemId: selected.itemId,
+          inventoryItemId: storedId,
           namaBahan: selected.namaBahan,
           jumlahPakai: row.extraResep[existingIdx].jumlahPakai + amount,
         );
       } else {
         row.extraResep.add(
           RecipeIngredient(
-            inventoryItemId: selected.itemId,
+            inventoryItemId: storedId,
             namaBahan: selected.namaBahan,
             jumlahPakai: amount,
           ),
@@ -2317,13 +2395,9 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
 
   String _inventoryNameById(String id) {
     if (id.isEmpty) return '';
-    for (final inv in _scopedInventory) {
-      if (inv.itemId == id) return inv.namaBahan;
-    }
-    for (final inv in widget.allInventory) {
-      if (inv.itemId == id) return inv.namaBahan;
-    }
-    return '';
+    final matched = InventoryItem.findMatch(_scopedInventory, id) ??
+        InventoryItem.findMatch(widget.allInventory, id);
+    return matched?.namaBahan ?? '';
   }
 
   @override
@@ -2637,20 +2711,12 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                           ..._variantRows.asMap().entries.map((entry) {
                             final idx = entry.key;
                             final row = entry.value;
-                            final validDineInv = scopedInventory.any(
-                              (i) =>
-                                  i.itemId ==
-                                  row.dineInPackagingInventoryItemId,
-                            )
-                                ? row.dineInPackagingInventoryItemId
-                                : '';
-                            final validTakeInv = scopedInventory.any(
-                              (i) =>
-                                  i.itemId ==
-                                  row.takeawayPackagingInventoryItemId,
-                            )
-                                ? row.takeawayPackagingInventoryItemId
-                                : '';
+                            final validDineInv = _resolveDropdownInvId(
+                              row.dineInPackagingInventoryItemId,
+                            );
+                            final validTakeInv = _resolveDropdownInvId(
+                              row.takeawayPackagingInventoryItemId,
+                            );
                             final dineKemasanItems = _inventoryForCategory(
                               InventoryCategory.kemasan,
                               includeItemId: validDineInv,
@@ -3390,10 +3456,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               'Kemasan Takeaway Tambahan / Bowl (Opsional)',
                             ),
                             DropdownButtonFormField<String>(
-                              initialValue: scopedInventory.any(
-                                      (i) => i.itemId == _takeawayPackInvId)
-                                  ? _takeawayPackInvId
-                                  : '',
+                              initialValue:
+                                  _resolveDropdownInvId(_takeawayPackInvId),
                               isExpanded: true,
                               decoration: _cleanInputDecoration(
                                 labelText: 'Pilih Kemasan Takeaway',

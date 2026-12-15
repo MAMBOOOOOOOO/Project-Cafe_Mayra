@@ -476,7 +476,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
     super.initState();
     final variants =
         widget.menu.effectiveVariants(isDrink: widget.useDrinkOptions);
-    final invById = {for (final i in widget.inventory) i.itemId: i};
+    final invById = InventoryItem.buildLookupMap(widget.inventory);
     final orderableVariant = variants.cast<MenuVariantOption?>().firstWhere(
           (v) => v!.isAvailableWithInventory(
             widget.inventory,
@@ -664,7 +664,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
     final availableVariants =
         widget.menu.effectiveVariants(isDrink: widget.useDrinkOptions);
     final availableAddons = widget.settings.resolveAddonsForMenu(widget.menu);
-    final invById = {for (final i in widget.inventory) i.itemId: i};
+    final invById = InventoryItem.buildLookupMap(widget.inventory);
     int? computedMax = widget.isOrderable
         ? (widget.inventory.isNotEmpty
             ? (widget.menu.maxServingsFromInventory(

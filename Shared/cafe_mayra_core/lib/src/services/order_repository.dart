@@ -336,25 +336,70 @@ class OrderRepository {
     final usage = computeInventoryUsage(order, menuCatalog, settings: settings);
     if (usage.isEmpty) return;
 
+    final orderBranch = order.branchId.trim();
+    final defaultBranch = settings?.primaryBranchId ?? 'cabang_utama';
+
     await _firestore.runTransaction((tx) async {
       final ids = usage.keys.toList();
-      final fetchedSnaps = await Future.wait(
+      final primarySnaps = await Future.wait(
         ids.map((id) => tx.get(_inventoryRef.doc(id))),
       );
-      final snapshots = <String, DocumentSnapshot<Map<String, dynamic>>>{
-        for (int i = 0; i < ids.length; i++) ids[i]: fetchedSnaps[i],
-      };
+      final branchSnaps = orderBranch.isNotEmpty
+          ? await Future.wait(
+              ids.map(
+                (id) => tx.get(
+                  _inventoryRef.doc(
+                    InventoryItem.branchCopyId(id, orderBranch),
+                  ),
+                ),
+              ),
+            )
+          : const <DocumentSnapshot<Map<String, dynamic>>>[];
+
       final nowDt = DateTime.now();
       final now = Timestamp.fromDate(nowDt);
       final logsRef = _firestore.collection('stock_logs');
-      for (final entry in usage.entries) {
-        final snap = snapshots[entry.key];
-        if (snap == null || !snap.exists || snap.data() == null) continue;
-        final data = snap.data()!;
+
+      for (int i = 0; i < ids.length; i++) {
+        final canonicalId = ids[i];
+        final amount = usage[canonicalId] ?? 0;
+        if (amount <= 0) continue;
+
+        DocumentSnapshot<Map<String, dynamic>>? targetSnap;
+        String targetDocId = canonicalId;
+
+        if (orderBranch.isNotEmpty) {
+          final bSnap = branchSnaps[i];
+          if (bSnap.exists && bSnap.data() != null) {
+            targetSnap = bSnap;
+            targetDocId = bSnap.id;
+          } else {
+            final pSnap = primarySnaps[i];
+            final pData = pSnap.data();
+            if (pSnap.exists && pData != null) {
+              final pBranch = ((pData['branch_id'] as String?) ?? '').trim();
+              final belongsHere = pBranch == orderBranch ||
+                  (pBranch.isEmpty && orderBranch == defaultBranch);
+              if (belongsHere) {
+                targetSnap = pSnap;
+                targetDocId = pSnap.id;
+              }
+            }
+          }
+        } else {
+          final pSnap = primarySnaps[i];
+          if (pSnap.exists && pSnap.data() != null) {
+            targetSnap = pSnap;
+            targetDocId = pSnap.id;
+          }
+        }
+
+        if (targetSnap == null || targetSnap.data() == null) continue;
+        final data = targetSnap.data()!;
         final current = ((data['stok_saat_ini'] as num?) ?? 0).toDouble();
         final next =
-            (current - entry.value).clamp(0, double.infinity).toDouble();
-        tx.update(_inventoryRef.doc(entry.key), {
+            (current - amount).clamp(0, double.infinity).toDouble();
+        tx.update(_inventoryRef.doc(targetDocId), {
           'stok_saat_ini': next,
           'updated_at': now,
         });
@@ -362,7 +407,7 @@ class OrderRepository {
         final logDoc = logsRef.doc();
         final log = StockMutationLog(
           logId: logDoc.id,
-          inventoryItemId: entry.key,
+          inventoryItemId: targetDocId,
           namaBahan: (data['nama_bahan'] as String?) ?? '',
           satuan: (data['satuan'] as String?) ?? 'pcs',
           delta: next - current,
@@ -370,7 +415,7 @@ class OrderRepository {
           stokSesudah: next,
           tipe: 'penjualan',
           catatan: 'Order ${order.orderNumber}',
-          branchId: ((data['branch_id'] as String?) ?? order.branchId).trim(),
+          branchId: ((data['branch_id'] as String?) ?? orderBranch).trim(),
           createdAt: nowDt,
         );
         tx.set(logDoc, log.toMap());

@@ -2650,4 +2650,186 @@ void main() {
       );
     });
   });
+
+  group('Global menu multi-branch inventory auto-copy (qty 0)', () {
+    test('copies missing global menu ingredients/packaging to Cafe 2 with qty 0 and links stock checks & HPP', () {
+      final now = DateTime(2026, 12, 15);
+      const settings = CafeSettings(
+        branches: [
+          CafeBranch(branchId: 'cabang_utama', nama: 'Cafe 1'),
+          CafeBranch(branchId: 'cabang_2', nama: 'Cafe 2'),
+        ],
+      );
+
+      final cafe1Inventory = [
+        InventoryItem(
+          itemId: 'inv_kopi',
+          namaBahan: 'Biji Kopi Arabica',
+          namaBrand: 'Otten',
+          kategori: InventoryCategory.bahanBaku,
+          stokSaatIni: 1000,
+          satuan: 'gram',
+          batasMinimum: 200,
+          hargaBeliPerBrand: 260000,
+          isiPerBrand: 1000,
+          hargaPerSatuan: 260,
+          branchId: 'cabang_utama',
+          updatedAt: now,
+        ),
+        InventoryItem(
+          itemId: 'inv_cup_16',
+          namaBahan: 'Cup Iced 16oz',
+          namaBrand: 'StarSide',
+          kategori: InventoryCategory.kemasan,
+          stokSaatIni: 100,
+          satuan: 'pcs',
+          batasMinimum: 20,
+          hargaPerSatuan: 750,
+          branchId: 'cabang_utama',
+          updatedAt: now,
+        ),
+        InventoryItem(
+          itemId: 'inv_khusus_c1',
+          namaBahan: 'Sirup Khusus Cafe 1',
+          kategori: InventoryCategory.bahanBaku,
+          stokSaatIni: 500,
+          satuan: 'ml',
+          batasMinimum: 50,
+          hargaPerSatuan: 40,
+          branchId: 'cabang_utama',
+          updatedAt: now,
+        ),
+      ];
+
+      const globalAmericano = MenuItemModel(
+        menuId: 'm_global_ame',
+        nama: 'Americano Global',
+        kategori: 'Kopi Klasik',
+        harga: 20000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+        branchId: '', // Global menu
+        resep: [
+          RecipeIngredient(
+            inventoryItemId: 'inv_kopi',
+            namaBahan: 'Biji Kopi Arabica',
+            jumlahPakai: 14,
+          ),
+        ],
+        variants: [
+          MenuVariantOption(
+            nama: 'Regular',
+            harga: 20000,
+            dineInPackagingInventoryItemId: 'inv_cup_16',
+            dineInPackagingNamaBahan: 'Cup Iced 16oz',
+            takeawayPackagingInventoryItemId: 'inv_cup_16',
+            takeawayPackagingNamaBahan: 'Cup Iced 16oz',
+          ),
+        ],
+      );
+
+      const cafe1OnlyMenu = MenuItemModel(
+        menuId: 'm_c1_only',
+        nama: 'Menu Khusus Cafe 1',
+        kategori: 'Signature Mayra',
+        harga: 28000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+        branchId: 'cabang_utama',
+        resep: [
+          RecipeIngredient(
+            inventoryItemId: 'inv_khusus_c1',
+            namaBahan: 'Sirup Khusus Cafe 1',
+            jumlahPakai: 20,
+          ),
+        ],
+      );
+
+      final copies = InventoryRepository.buildMissingGlobalBranchCopies(
+        menus: const [globalAmericano, cafe1OnlyMenu],
+        inventory: cafe1Inventory,
+        settings: settings,
+        now: now,
+      );
+
+      // Only global menu ingredients (inv_kopi & inv_cup_16) copied to Cafe 2 with qty 0.
+      expect(copies.length, 2);
+      expect(copies.every((c) => c.branchId == 'cabang_2'), isTrue);
+      expect(copies.every((c) => c.stokSaatIni == 0), isTrue);
+      expect(
+        copies.map((c) => c.sourceItemId).toSet(),
+        {'inv_kopi', 'inv_cup_16'},
+      );
+      expect(
+        copies.any((c) => c.sourceItemId == 'inv_khusus_c1'),
+        isFalse,
+      );
+
+      // Round-trip preserves source_item_id.
+      final roundTripCopy = InventoryItem.fromMap(copies.first.toMap());
+      expect(roundTripCopy.sourceItemId, copies.first.sourceItemId);
+      expect(roundTripCopy.stokSaatIni, 0);
+
+      // Re-running planner after copies exist produces 0 duplicates.
+      final combinedInventory = [...cafe1Inventory, ...copies];
+      final secondPass = InventoryRepository.buildMissingGlobalBranchCopies(
+        menus: const [globalAmericano, cafe1OnlyMenu],
+        inventory: combinedInventory,
+        settings: settings,
+        now: now,
+      );
+      expect(secondPass, isEmpty);
+
+      // In Cafe 2 with qty 0: Global Americano shows Bahan Habis (0 servings) and still computes HPP.
+      expect(
+        globalAmericano.isOrderableWithInventory(
+          copies,
+          serviceType: ServiceType.dineIn,
+        ),
+        isFalse,
+      );
+      expect(
+        globalAmericano.unavailableBadgeLabel(
+          copies,
+          serviceType: ServiceType.dineIn,
+        ),
+        'Bahan Habis',
+      );
+      expect(globalAmericano.calculateHpp(copies), 14 * 260);
+
+      // After Cafe 2 restocks its copied items: Global Americano becomes orderable in Cafe 2!
+      final restockedCafe2 = copies
+          .map(
+            (c) => c.copyWith(
+              stokSaatIni: c.sourceItemId == 'inv_kopi' ? 140 : 10,
+            ),
+          )
+          .toList();
+      expect(
+        globalAmericano.maxServingsFromInventory(
+          restockedCafe2,
+          serviceType: ServiceType.dineIn,
+        ),
+        10,
+      );
+      expect(
+        globalAmericano.isOrderableWithInventory(
+          restockedCafe2,
+          serviceType: ServiceType.dineIn,
+        ),
+        isTrue,
+      );
+
+      // RelationGuards blocks deleting Cafe 2's cloned item while used by Global Americano.
+      final delCheck = RelationGuards.checkInventoryDelete(
+        itemId: restockedCafe2.first.itemId,
+        sourceItemId: restockedCafe2.first.sourceItemId,
+        branchId: 'cabang_2',
+        menus: const [globalAmericano],
+      );
+      expect(delCheck.hasRelations, isTrue);
+    });
+  });
 }

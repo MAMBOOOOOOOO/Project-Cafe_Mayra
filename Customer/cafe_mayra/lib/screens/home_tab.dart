@@ -100,7 +100,7 @@ class _HomeTabState extends State<HomeTab> {
           ),
         )
         .toList();
-    final invById = {for (final i in branchInventory) i.itemId: i};
+    final invById = InventoryItem.buildLookupMap(branchInventory);
     final allMenus = widget.menus
         .where((m) => m.isAvailableInBranch(activeBranch.branchId))
         .toList();

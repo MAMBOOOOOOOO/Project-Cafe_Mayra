@@ -616,7 +616,7 @@ class _PosCashierPageState extends State<PosCashierPage>
     final isFood = !isDrink;
     final availableVariants = menu.effectiveVariants(isDrink: isDrink);
     final availableAddons = widget.settings.resolveAddonsForMenu(menu);
-    final invById = {for (final i in _branchInventory) i.itemId: i};
+    final invById = InventoryItem.buildLookupMap(_branchInventory);
     final orderableVariant = availableVariants.cast<MenuVariantOption?>().firstWhere(
           (v) => v!.isAvailableWithInventory(
             _branchInventory,
@@ -2702,7 +2702,7 @@ class _PosCashierPageState extends State<PosCashierPage>
   }) {
     final compactPane = paneWidth < 460;
     final branchInventory = _branchInventory;
-    final invById = {for (final item in branchInventory) item.itemId: item};
+    final invById = InventoryItem.buildLookupMap(branchInventory);
     final gridExtent = paneWidth >= 820
         ? 215.0
         : paneWidth >= 520

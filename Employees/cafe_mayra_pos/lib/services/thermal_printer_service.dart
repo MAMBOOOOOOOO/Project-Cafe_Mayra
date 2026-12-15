@@ -377,9 +377,15 @@ class ThermalPrinterService {
     final effectiveRecipe = menu.effectiveRecipeForVariant(item.cupSize);
     if (effectiveRecipe.isEmpty) return const [];
 
-    final unitByInvId = {for (final inv in inventory) inv.itemId: inv.satuan};
+    final invLookup = InventoryItem.buildLookupMap(inventory);
     return effectiveRecipe.map((ing) {
-      final unit = unitByInvId[ing.inventoryItemId] ?? '';
+      final inv = InventoryItem.findMatch(
+        inventory,
+        ing.inventoryItemId,
+        lookupMap: invLookup,
+        namaBahan: ing.namaBahan,
+      );
+      final unit = inv?.satuan ?? '';
       final unitSuffix = unit.isNotEmpty ? ' $unit' : '';
       final totalAmount = ing.jumlahPakai * item.qty;
       if (item.qty > 1) {

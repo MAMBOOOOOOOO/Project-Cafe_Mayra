@@ -33,20 +33,33 @@ class RelationGuards {
   /// menu, kemasan varian cup, kemasan takeaway (bowl), atau add-on.
   static RelationCheckResult checkInventoryDelete({
     required String itemId,
+    String sourceItemId = '',
+    String branchId = '',
     String itemName = '',
     required List<MenuItemModel> menus,
     CafeSettings settings = const CafeSettings(),
   }) {
     if (itemId.trim().isEmpty) return const RelationCheckResult();
 
+    final matchIds = <String>{
+      itemId.trim(),
+      if (sourceItemId.trim().isNotEmpty) sourceItemId.trim(),
+    };
+
     final usedByMenus = menus.where((menu) {
-      final inRecipe = menu.resep.any((ing) => ing.inventoryItemId == itemId);
-      final inVariant = (menu.variants ?? const []).any(
-        (v) => v.referencedInventoryIds.contains(itemId),
+      if (branchId.trim().isNotEmpty && !menu.isAvailableInBranch(branchId)) {
+        return false;
+      }
+      final inRecipe = menu.resep.any(
+        (ing) => matchIds.contains(ing.inventoryItemId.trim()),
       );
-      final inTakeaway = menu.takeawayPackagingInventoryItemId == itemId;
+      final inVariant = (menu.variants ?? const []).any(
+        (v) => v.referencedInventoryIds.any(matchIds.contains),
+      );
+      final inTakeaway =
+          matchIds.contains(menu.takeawayPackagingInventoryItemId.trim());
       final inCustomAddon = (menu.customAddons ?? const []).any(
-        (a) => a.inventoryItemId == itemId,
+        (a) => matchIds.contains(a.inventoryItemId.trim()),
       );
       return inRecipe || inVariant || inTakeaway || inCustomAddon;
     }).toList();
@@ -54,7 +67,7 @@ class RelationGuards {
     final usedByPresetAddons = [
       ...settings.presetDrinkAddons,
       ...settings.presetFoodAddons,
-    ].where((a) => a.inventoryItemId == itemId).toList();
+    ].where((a) => matchIds.contains(a.inventoryItemId.trim())).toList();
 
     if (usedByMenus.isEmpty && usedByPresetAddons.isEmpty) {
       return const RelationCheckResult();
