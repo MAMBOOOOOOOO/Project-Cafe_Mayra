@@ -4386,10 +4386,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('BAHAN HABIS'), findsNothing);
 
-    // Open Cafe Latte Varian: Hot 12oz cup and Oat Milk add-on show (Habis).
+    // Open Cafe Latte Varian: Hot 12oz cup and Oat Milk add-on show Habis.
     await tester.tap(find.text('Cafe Latte Varian'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Hot 12oz (Habis)'), findsOneWidget);
+    expect(find.text('Ukuran'), findsOneWidget);
+    expect(find.text('Hot 12oz'), findsOneWidget);
+    expect(find.text('Habis'), findsOneWidget);
     expect(find.text('Oat Milk (Habis)'), findsOneWidget);
     expect(find.textContaining('Tambah •'), findsOneWidget);
   });

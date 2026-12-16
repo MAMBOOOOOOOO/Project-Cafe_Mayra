@@ -336,6 +336,27 @@ class _AddonManagementPageState extends State<AddonManagementPage> {
                                           color: PosColors.mutedText,
                                         ),
                                       ),
+                                      if (group.isTopGroup)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: PosColors.caramel
+                                                .withValues(alpha: 0.14),
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                          ),
+                                          child: const Text(
+                                            'Paling Atas',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: PosColors.caramel,
+                                            ),
+                                          ),
+                                        ),
                                       Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 8,
@@ -499,6 +520,7 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
   late final TextEditingController _judulCtrl;
   late bool _allowMultiple;
   late bool _isRequired;
+  late bool _showAtTop;
   late List<MenuAddonOption> _options;
 
   final _optNameCtrl = TextEditingController();
@@ -514,6 +536,7 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
     _judulCtrl = TextEditingController(text: e?.judul ?? '');
     _allowMultiple = e?.allowMultiple ?? false;
     _isRequired = e?.isRequired ?? true;
+    _showAtTop = e?.isTopGroup ?? false;
     _options = List<MenuAddonOption>.from(e?.options ?? const []);
   }
 
@@ -652,6 +675,7 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
         judul: cleanJudul,
         allowMultiple: _allowMultiple,
         isRequired: !_allowMultiple && _isRequired,
+        showAtTop: _showAtTop,
         options: _options,
       ),
     );
@@ -723,10 +747,16 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                     TextField(
                       controller: _judulCtrl,
                       inputFormatters: InputValidators.maxLength(50),
-                      onChanged: (_) => setState(() => _error = null),
+                      onChanged: (v) => setState(() {
+                        _error = null;
+                        final lower = v.trim().toLowerCase();
+                        if (lower == 'varian' || lower.startsWith('varian ')) {
+                          _showAtTop = true;
+                        }
+                      }),
                       decoration: _inputDec(
                         label: 'Judul Add-On',
-                        hint: 'Mis. Level Gula, Es / Suhu, Topping Minuman',
+                        hint: 'Mis. Varian, Level Gula, Topping Minuman',
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -848,6 +878,39 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                         ),
                       ),
                     ],
+                    const SizedBox(height: 10),
+                    Material(
+                      color: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: const BorderSide(color: PosColors.border),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: SwitchListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 2,
+                        ),
+                        title: const Text(
+                          'Tampilkan paling atas (di atas Ukuran)',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: PosColors.espresso,
+                          ),
+                        ),
+                        subtitle: const Text(
+                          'Cocok untuk grup seperti Varian (Iced / Hot).',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: PosColors.mutedText,
+                          ),
+                        ),
+                        value: _showAtTop,
+                        onChanged: (v) => setState(() => _showAtTop = v),
+                      ),
+                    ),
                     const SizedBox(height: 16),
                     Container(
                       padding: const EdgeInsets.all(14),

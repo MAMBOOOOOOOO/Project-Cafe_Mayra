@@ -119,6 +119,7 @@ class AddonGroupTemplate {
     required this.judul,
     this.allowMultiple = false,
     this.isRequired = true,
+    this.showAtTop = false,
     this.options = const [],
   });
 
@@ -128,7 +129,16 @@ class AddonGroupTemplate {
   final bool allowMultiple;
   /// When single-select and required, the first available option is selected by default.
   final bool isRequired;
+  /// When `true`, renders this group at the very top (above `Ukuran`) in
+  /// Customer App & POS Cashier (e.g. `Varian`: Iced / Hot).
+  final bool showAtTop;
   final List<MenuAddonOption> options;
+
+  bool get isTopGroup {
+    if (showAtTop) return true;
+    final lower = judul.trim().toLowerCase();
+    return lower == 'varian' || lower.startsWith('varian ');
+  }
 
   String get ruleBadgeLabel {
     if (allowMultiple) return 'Opsional';
@@ -146,6 +156,7 @@ class AddonGroupTemplate {
     String? judul,
     bool? allowMultiple,
     bool? isRequired,
+    bool? showAtTop,
     List<MenuAddonOption>? options,
   }) {
     return AddonGroupTemplate(
@@ -153,6 +164,7 @@ class AddonGroupTemplate {
       judul: judul ?? this.judul,
       allowMultiple: allowMultiple ?? this.allowMultiple,
       isRequired: isRequired ?? this.isRequired,
+      showAtTop: showAtTop ?? this.showAtTop,
       options: options ?? this.options,
     );
   }
@@ -168,6 +180,7 @@ class AddonGroupTemplate {
       judul: judul,
       allowMultiple: (map['allow_multiple'] as bool?) ?? false,
       isRequired: (map['is_required'] as bool?) ?? true,
+      showAtTop: (map['show_at_top'] as bool?) ?? false,
       options: rawOptions
           .whereType<Map<String, dynamic>>()
           .map(MenuAddonOption.fromMap)
@@ -182,6 +195,7 @@ class AddonGroupTemplate {
       'judul': judul,
       'allow_multiple': allowMultiple,
       'is_required': isRequired,
+      if (showAtTop) 'show_at_top': showAtTop,
       'options': options.map((o) => o.toMap()).toList(),
     };
   }

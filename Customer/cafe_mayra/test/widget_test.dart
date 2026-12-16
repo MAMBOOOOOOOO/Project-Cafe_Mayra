@@ -2073,11 +2073,22 @@ void main() {
   });
 
   testWidgets(
-      'showCustomizeMenuSheet renders AddonGroupTemplate cards (Pilih 1 & Opsional) like Ukuran/Varian',
+      'showCustomizeMenuSheet renders Varian at the very top above Ukuran and AddonGroupTemplate cards below',
       (tester) async {
     final cart = CartController();
     const settings = CafeSettings(
       addonGroups: [
+        AddonGroupTemplate(
+          groupId: 'grp_varian',
+          judul: 'Varian',
+          allowMultiple: false,
+          isRequired: true,
+          showAtTop: true,
+          options: [
+            MenuAddonOption(nama: 'Iced', harga: 0),
+            MenuAddonOption(nama: 'Hot', harga: 0),
+          ],
+        ),
         AddonGroupTemplate(
           groupId: 'grp_gula',
           judul: 'Level Gula',
@@ -2107,8 +2118,11 @@ void main() {
       deskripsi: 'Espresso + susu',
       gambarUrl: '',
       isAvailable: true,
-      variants: [MenuVariantOption(nama: 'Regular', harga: 25000)],
-      addonGroupIds: ['grp_gula', 'grp_topping'],
+      variants: [
+        MenuVariantOption(nama: 'Regular', harga: 25000),
+        MenuVariantOption(nama: 'Large', harga: 30000),
+      ],
+      addonGroupIds: ['grp_varian', 'grp_gula', 'grp_topping'],
     );
 
     await tester.pumpWidget(
@@ -2132,11 +2146,23 @@ void main() {
     await tester.tap(find.text('Buka Latte'));
     await tester.pumpAndSettle();
 
+    // Varian MUST appear above Ukuran, and Level Gula below Ukuran
+    expect(find.text('Varian'), findsOneWidget);
+    expect(find.text('Ukuran'), findsOneWidget);
+    expect(find.text('Ukuran / Varian'), findsNothing);
     expect(find.text('Level Gula'), findsOneWidget);
     expect(find.text('Topping Minuman'), findsOneWidget);
-    expect(find.text('Less Sugar'), findsOneWidget);
-    expect(find.text('Extra Espresso Shot'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Varian')).dy,
+      lessThan(tester.getTopLeft(find.text('Ukuran')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('Ukuran')).dy,
+      lessThan(tester.getTopLeft(find.text('Level Gula')).dy),
+    );
 
+    await tester.ensureVisible(find.text('Hot'));
+    await tester.tap(find.text('Hot'));
     await tester.ensureVisible(find.text('Less Sugar'));
     await tester.tap(find.text('Less Sugar'));
     await tester.ensureVisible(find.text('Extra Espresso Shot'));
@@ -2149,7 +2175,11 @@ void main() {
     expect(cart.items.length, 1);
     expect(
       cart.items.first.selectedAddons,
-      ['Level Gula: Less Sugar', 'Topping Minuman: Extra Espresso Shot'],
+      [
+        'Varian: Hot',
+        'Level Gula: Less Sugar',
+        'Topping Minuman: Extra Espresso Shot',
+      ],
     );
     expect(cart.items.first.hargaSatuan, 30000);
   });

@@ -2150,13 +2150,14 @@ void main() {
 
       final latte = bundle.menus.firstWhere(
         (m) =>
-            m.nama.toLowerCase().contains('latte') ||
+            !m.nama.toLowerCase().contains('hot') &&
             (m.variants?.length ?? 0) >= 3,
       );
       final latteVariants = latte.variants ?? const [];
+      // Ukuran is cleanly separated from Varian (no "Hot 12oz" mixed into Ukuran)
       expect(
-        latteVariants.any((v) => v.nama.contains('Hot') && v.hasPackaging),
-        isTrue,
+        latteVariants.map((v) => v.nama).toList(),
+        ['Regular', 'Medium', 'Large'],
       );
       expect(latteVariants.every((v) => v.hasPackaging), isTrue);
       // Medium & Large carry additive extraResep and distinct cup sizes.
@@ -2196,7 +2197,12 @@ void main() {
       final latteGroups = seededSettings.resolveAddonGroupsForMenu(latte);
       expect(
         latteGroups.map((g) => g.judul).toList(),
-        ['Level Gula', 'Es / Suhu', 'Topping Minuman'],
+        ['Varian', 'Level Gula', 'Topping Minuman'],
+      );
+      expect(latteGroups.first.isTopGroup, isTrue);
+      expect(
+        latteGroups.first.options.map((o) => o.nama).toList(),
+        ['Iced', 'Hot'],
       );
       final latteGroupOptions =
           latteGroups.expand((g) => g.options).toList();

@@ -676,55 +676,137 @@ class _PosCashierPageState extends State<PosCashierPage>
             serviceType: _serviceType,
             variantName: selectedVariantName,
           );
-          Widget optionPill({
-            required String label,
-            required bool selected,
-            required VoidCallback onTap,
-            IconData? icon,
-          }) {
-            return InkWell(
-              borderRadius: BorderRadius.circular(999),
-              onTap: onTap,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: BoxDecoration(
-                  color: selected ? PosColors.espresso : Colors.white,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: selected ? PosColors.espresso : PosColors.border,
-                    width: selected ? 1.5 : 1,
+          final topAddonGroups =
+              availableAddonGroups.where((g) => g.isTopGroup).toList();
+          final otherAddonGroups =
+              availableAddonGroups.where((g) => !g.isTopGroup).toList();
+
+          List<Widget> buildAddonGroupWidgets(AddonGroupTemplate group) {
+            return [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    group.judul,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                      color: PosColors.espresso,
+                    ),
                   ),
-                ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (icon != null) ...[
-                        Icon(
-                          icon,
-                          size: 15,
-                          color: selected ? Colors.white : PosColors.mutedText,
-                        ),
-                        const SizedBox(width: 5),
-                      ],
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w600,
-                          color: selected ? Colors.white : PosColors.espresso,
+                  const SizedBox(width: 8),
+                  Text(
+                    group.ruleBadgeLabel,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: PosColors.mutedText,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: group.options.map((opt) {
+                  final optAvailable = opt.isAvailableWithInventory(
+                    _branchInventory,
+                    inventoryById: invById,
+                  );
+                  final chosenSet =
+                      chosenGroupOptionNames[group.groupId] ?? <String>{};
+                  final selected = optAvailable && chosenSet.contains(opt.nama);
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: optAvailable
+                        ? () {
+                            setDialogState(() {
+                              final set = chosenGroupOptionNames.putIfAbsent(
+                                group.groupId,
+                                () => <String>{},
+                              );
+                              if (!group.allowMultiple) {
+                                if (selected && !group.isRequired) {
+                                  set.remove(opt.nama);
+                                } else {
+                                  set
+                                    ..clear()
+                                    ..add(opt.nama);
+                                }
+                              } else {
+                                if (selected) {
+                                  set.remove(opt.nama);
+                                } else {
+                                  set.add(opt.nama);
+                                }
+                              }
+                            });
+                          }
+                        : null,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      constraints: const BoxConstraints(minWidth: 108),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: !optAvailable
+                            ? Colors.grey.shade200
+                            : (selected ? Colors.white : PosColors.softCream),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: !optAvailable
+                              ? Colors.grey.shade300
+                              : (selected
+                                  ? PosColors.caramel
+                                  : Colors.transparent),
+                          width: selected ? 1.8 : 1,
                         ),
                       ),
-                    ],
-                  ),
-                ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            opt.nama,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight:
+                                  selected ? FontWeight.w800 : FontWeight.w600,
+                              color: !optAvailable
+                                  ? Colors.grey.shade500
+                                  : (selected
+                                      ? PosColors.espresso
+                                      : PosColors.mutedText),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            optAvailable ? opt.formattedPriceLabel : 'Habis',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: selected || !optAvailable
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: !optAvailable
+                                  ? PosColors.danger
+                                  : (selected
+                                      ? PosColors.caramel
+                                      : PosColors.mutedText),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
               ),
-            );
+              const SizedBox(height: 12),
+            ];
           }
 
           Widget quickNoteChip(String tag) {
@@ -999,22 +1081,33 @@ class _PosCashierPageState extends State<PosCashierPage>
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                              for (final group in topAddonGroups)
+                                ...buildAddonGroupWidgets(group),
                               if (availableVariants.isNotEmpty) ...[
                                 const Row(
+                                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                                  textBaseline: TextBaseline.alphabetic,
                                   children: [
-                                    Icon(Icons.local_drink_outlined,
-                                        size: 16, color: PosColors.caramel),
-                                    SizedBox(width: 6),
                                     Text(
-                                      'Ukuran / Varian',
+                                      'Ukuran',
                                       style: TextStyle(
                                         fontWeight: FontWeight.w800,
-                                        fontSize: 13.5,
+                                        fontSize: 14,
+                                        color: PosColors.espresso,
+                                      ),
+                                    ),
+                                    SizedBox(width: 8),
+                                    Text(
+                                      'Pilih 1',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: PosColors.mutedText,
                                       ),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 7),
+                                const SizedBox(height: 8),
                                 Wrap(
                                   spacing: 8,
                                   runSpacing: 8,
@@ -1028,13 +1121,10 @@ class _PosCashierPageState extends State<PosCashierPage>
                                       serviceType: _serviceType,
                                       baseResep: menu.resep,
                                     );
-                                    final label = variantAvailable
-                                        ? '${variant.nama} (${CurrencyFormatter.formatIdr(discountedVariantPrice)})'
-                                        : '${variant.nama} (Habis)';
-                                    return optionPill(
-                                      label: label,
-                                      selected: variantAvailable &&
-                                          selectedVariantName == variant.nama,
+                                    final selected = variantAvailable &&
+                                        selectedVariantName == variant.nama;
+                                    return InkWell(
+                                      borderRadius: BorderRadius.circular(14),
                                       onTap: variantAvailable
                                           ? () => setDialogState(() {
                                                 selectedVariantName =
@@ -1052,80 +1142,6 @@ class _PosCashierPageState extends State<PosCashierPage>
                                                   qty = nextMax;
                                                 }
                                               })
-                                          : () {},
-                                    );
-                                  }).toList(),
-                                ),
-                                const SizedBox(height: 12),
-                              ],
-                              for (final group in availableAddonGroups) ...[
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                                  textBaseline: TextBaseline.alphabetic,
-                                  children: [
-                                    Text(
-                                      group.judul,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 14,
-                                        color: PosColors.espresso,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      group.ruleBadgeLabel,
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
-                                        color: PosColors.mutedText,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: group.options.map((opt) {
-                                    final optAvailable =
-                                        opt.isAvailableWithInventory(
-                                      _branchInventory,
-                                      inventoryById: invById,
-                                    );
-                                    final chosenSet =
-                                        chosenGroupOptionNames[group.groupId] ??
-                                            <String>{};
-                                    final selected = optAvailable &&
-                                        chosenSet.contains(opt.nama);
-                                    return InkWell(
-                                      borderRadius: BorderRadius.circular(14),
-                                      onTap: optAvailable
-                                          ? () {
-                                              setDialogState(() {
-                                                final set =
-                                                    chosenGroupOptionNames
-                                                        .putIfAbsent(
-                                                  group.groupId,
-                                                  () => <String>{},
-                                                );
-                                                if (!group.allowMultiple) {
-                                                  if (selected &&
-                                                      !group.isRequired) {
-                                                    set.remove(opt.nama);
-                                                  } else {
-                                                    set
-                                                      ..clear()
-                                                      ..add(opt.nama);
-                                                  }
-                                                } else {
-                                                  if (selected) {
-                                                    set.remove(opt.nama);
-                                                  } else {
-                                                    set.add(opt.nama);
-                                                  }
-                                                }
-                                              });
-                                            }
                                           : null,
                                       child: AnimatedContainer(
                                         duration:
@@ -1138,7 +1154,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                           vertical: 10,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: !optAvailable
+                                          color: !variantAvailable
                                               ? Colors.grey.shade200
                                               : (selected
                                                   ? Colors.white
@@ -1146,7 +1162,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                           borderRadius:
                                               BorderRadius.circular(14),
                                           border: Border.all(
-                                            color: !optAvailable
+                                            color: !variantAvailable
                                                 ? Colors.grey.shade300
                                                 : (selected
                                                     ? PosColors.caramel
@@ -1158,14 +1174,14 @@ class _PosCashierPageState extends State<PosCashierPage>
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Text(
-                                              opt.nama,
+                                              variant.nama,
                                               textAlign: TextAlign.center,
                                               style: TextStyle(
                                                 fontSize: 13.5,
                                                 fontWeight: selected
                                                     ? FontWeight.w800
                                                     : FontWeight.w600,
-                                                color: !optAvailable
+                                                color: !variantAvailable
                                                     ? Colors.grey.shade500
                                                     : (selected
                                                         ? PosColors.espresso
@@ -1174,17 +1190,19 @@ class _PosCashierPageState extends State<PosCashierPage>
                                             ),
                                             const SizedBox(height: 2),
                                             Text(
-                                              optAvailable
-                                                  ? opt.formattedPriceLabel
+                                              variantAvailable
+                                                  ? CurrencyFormatter.formatIdr(
+                                                      discountedVariantPrice,
+                                                    )
                                                   : 'Habis',
                                               textAlign: TextAlign.center,
                                               style: TextStyle(
                                                 fontSize: 11.5,
                                                 fontWeight: selected ||
-                                                        !optAvailable
+                                                        !variantAvailable
                                                     ? FontWeight.w700
                                                     : FontWeight.w500,
-                                                color: !optAvailable
+                                                color: !variantAvailable
                                                     ? PosColors.danger
                                                     : (selected
                                                         ? PosColors.caramel
@@ -1199,6 +1217,8 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 ),
                                 const SizedBox(height: 12),
                               ],
+                              for (final group in otherAddonGroups)
+                                ...buildAddonGroupWidgets(group),
                               if (availableAddons.isNotEmpty) ...[
                                 const Row(
                                   children: [

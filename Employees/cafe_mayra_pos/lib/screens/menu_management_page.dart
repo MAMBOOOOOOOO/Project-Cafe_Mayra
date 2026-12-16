@@ -3195,10 +3195,10 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                       ),
                     ),
 
-                    // 4. Ukuran / Varian, Harga & Kemasan (Dine-In + Takeaway)
+                    // 4. Ukuran, Harga & Kemasan (Dine-In + Takeaway)
                     _buildSectionCard(
                       icon: Icons.straighten_rounded,
-                      title: 'Ukuran / Varian & Kemasan',
+                      title: 'Ukuran & Kemasan',
                       subtitle:
                           'Atur harga dan stok kemasan per ukuran untuk pesanan Dine-In dan Takeaway.',
                       child: Column(
