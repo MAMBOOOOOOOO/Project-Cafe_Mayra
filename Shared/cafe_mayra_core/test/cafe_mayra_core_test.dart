@@ -2235,14 +2235,12 @@ void main() {
         contains('bento'),
       );
 
-      // Bundling menu links drink + food add-on groups cleanly.
+      // Bundling menu is a fixed bundle with no customizable add-ons.
       final bundling = bundle.menus.firstWhere(
         (m) => m.hasCategory('Paket Bundling'),
       );
-      expect(
-        bundling.addonGroupIds,
-        ['grp_gula', 'grp_es', 'grp_topping_makanan'],
-      );
+      expect(bundling.addonGroupIds, isEmpty);
+      expect(bundling.customAddons ?? const [], isEmpty);
 
       // Multi-branch buildSampleOrders distributes across branches & uses grouped add-ons.
       final multiBranchSettings = seededSettings.copyWith(

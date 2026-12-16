@@ -1248,7 +1248,7 @@ class DebugResetService {
         false,
         0,
         10,
-        'Paket hemat Es Kopi Susu Mayra 16oz + Chicken Katsu Rice Bowl lengkap.',
+        'Paket hemat Es Kopi Susu Mayra 16oz + Chicken Katsu Rice Bowl lengkap (paket tetap tanpa custom add-on).',
         'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&h=750&q=80',
         [
           (['kopi'], 18),
@@ -1301,7 +1301,7 @@ class DebugResetService {
                     ]
                   : null);
           final addonGroupIds = isBundling
-              ? const ['grp_gula', 'grp_es', 'grp_topping_makanan']
+              ? const <String>[]
               : (defs[i].$5
                   ? const ['grp_gula', 'grp_es', 'grp_topping_minuman']
                   : (isFoodBowl
