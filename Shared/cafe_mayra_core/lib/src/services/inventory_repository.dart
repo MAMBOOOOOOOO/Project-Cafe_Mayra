@@ -214,6 +214,201 @@ class InventoryRepository {
     return missing;
   }
 
+  /// Pure planner that clones ALL primary-branch inventory items (bahan baku &
+  /// kemasan) with `stokSaatIni = 0` plus any primary-branch-exclusive menus
+  /// into [targetBranchId]. Global menus (`branchId.isEmpty`) are already
+  /// visible in every branch so they are not duplicated.
+  static ({
+    List<InventoryItem> inventoryCopies,
+    List<MenuItemModel> menuCopies,
+  }) buildPrimaryBranchClonePlan({
+    required String targetBranchId,
+    required List<InventoryItem> inventory,
+    required List<MenuItemModel> menus,
+    required CafeSettings settings,
+    DateTime? now,
+  }) {
+    final cleanTarget = targetBranchId.trim();
+    final primaryBranchId = settings.primaryBranchId;
+    if (cleanTarget.isEmpty || cleanTarget == primaryBranchId) {
+      return (inventoryCopies: const [], menuCopies: const []);
+    }
+
+    final stamp = now ?? DateTime.now();
+    final primaryInventory = inventory
+        .where(
+          (i) => i.belongsToBranch(
+            primaryBranchId,
+            defaultBranchId: primaryBranchId,
+          ),
+        )
+        .toList();
+    final targetInventory = inventory
+        .where(
+          (i) => i.belongsToBranch(
+            cleanTarget,
+            defaultBranchId: primaryBranchId,
+          ),
+        )
+        .toList();
+
+    final invCopies = <InventoryItem>[];
+    final invIdRemap = <String, String>{};
+
+    for (final src in primaryInventory) {
+      final canonical = src.canonicalId;
+      final srcNameLower = src.namaBahan.trim().toLowerCase();
+      InventoryItem? existingMatch;
+      for (final t in targetInventory) {
+        if (t.itemId == canonical ||
+            t.sourceItemId.trim() == canonical ||
+            (t.namaBahan.trim().toLowerCase() == srcNameLower &&
+                t.kategori == src.kategori)) {
+          existingMatch = t;
+          break;
+        }
+      }
+      if (existingMatch != null) {
+        invIdRemap[src.itemId] = existingMatch.itemId;
+        invIdRemap[canonical] = existingMatch.itemId;
+        continue;
+      }
+
+      final copyId = InventoryItem.branchCopyId(canonical, cleanTarget);
+      final copy = InventoryItem(
+        itemId: copyId,
+        namaBahan: src.namaBahan,
+        namaBrand: src.namaBrand,
+        kategori: src.kategori,
+        stokSaatIni: 0,
+        satuan: src.satuan,
+        batasMinimum: src.batasMinimum,
+        hargaBeliPerBrand: src.hargaBeliPerBrand,
+        isiPerBrand: src.isiPerBrand,
+        hargaPerSatuan: src.hargaPerSatuan,
+        branchId: cleanTarget,
+        sourceItemId: canonical,
+        updatedAt: stamp,
+      );
+      invCopies.add(copy);
+      targetInventory.add(copy);
+      invIdRemap[src.itemId] = copy.itemId;
+      invIdRemap[canonical] = copy.itemId;
+    }
+
+    String remapInv(String rawId) {
+      final clean = rawId.trim();
+      if (clean.isEmpty) return '';
+      return invIdRemap[clean] ?? clean;
+    }
+
+    final existingTargetMenuNames = menus
+        .where((m) => m.branchId.trim() == cleanTarget)
+        .map((m) => m.nama.trim().toLowerCase())
+        .toSet();
+
+    final menuCopies = <MenuItemModel>[];
+    for (final m in menus) {
+      if (m.branchId.trim() != primaryBranchId) continue;
+      if (existingTargetMenuNames.contains(m.nama.trim().toLowerCase())) {
+        continue;
+      }
+      final copyMenuId = '${m.menuId}__branch_$cleanTarget';
+      menuCopies.add(
+        m.copyWith(
+          menuId: copyMenuId,
+          branchId: cleanTarget,
+          resep: m.resep
+              .map(
+                (r) => RecipeIngredient(
+                  inventoryItemId: remapInv(r.inventoryItemId),
+                  namaBahan: r.namaBahan,
+                  jumlahPakai: r.jumlahPakai,
+                ),
+              )
+              .toList(),
+          variants: m.variants
+              ?.map(
+                (v) => v.copyWith(
+                  packagingInventoryItemId:
+                      remapInv(v.packagingInventoryItemId),
+                  dineInPackagingInventoryItemId:
+                      remapInv(v.dineInPackagingInventoryItemId),
+                  takeawayPackagingInventoryItemId:
+                      remapInv(v.takeawayPackagingInventoryItemId),
+                  extraResep: v.extraResep
+                      .map(
+                        (r) => RecipeIngredient(
+                          inventoryItemId: remapInv(r.inventoryItemId),
+                          namaBahan: r.namaBahan,
+                          jumlahPakai: r.jumlahPakai,
+                        ),
+                      )
+                      .toList(),
+                ),
+              )
+              .toList(),
+          takeawayPackagingInventoryItemId:
+              remapInv(m.takeawayPackagingInventoryItemId),
+          customAddons: m.customAddons
+              ?.map(
+                (a) => a.hasInventoryLink
+                    ? a.copyWith(inventoryItemId: remapInv(a.inventoryItemId))
+                    : a,
+              )
+              .toList(),
+          updatedAt: stamp,
+        ),
+      );
+      existingTargetMenuNames.add(m.nama.trim().toLowerCase());
+    }
+
+    return (inventoryCopies: invCopies, menuCopies: menuCopies);
+  }
+
+  /// Persists cloned primary-branch inventory (qty = 0) and branch-exclusive
+  /// menus into [targetBranchId].
+  Future<({int inventoryCount, int menuCount})>
+      clonePrimaryBranchCatalogAndStock({
+    required String targetBranchId,
+    required List<InventoryItem> inventory,
+    required List<MenuItemModel> menus,
+    required CafeSettings settings,
+  }) async {
+    final plan = buildPrimaryBranchClonePlan(
+      targetBranchId: targetBranchId,
+      inventory: inventory,
+      menus: menus,
+      settings: settings,
+    );
+    if (plan.inventoryCopies.isEmpty && plan.menuCopies.isEmpty) {
+      return (inventoryCount: 0, menuCount: 0);
+    }
+
+    final menusRef = _firestore.collection('menus');
+    final ops = <(DocumentReference<Map<String, dynamic>>, Map<String, dynamic>)>[
+      for (final item in plan.inventoryCopies) (_ref.doc(item.itemId), item.toMap()),
+      for (final menu in plan.menuCopies) (menusRef.doc(menu.menuId), menu.toMap()),
+    ];
+
+    const chunkSize = 400;
+    for (int i = 0; i < ops.length; i += chunkSize) {
+      final chunk = ops.sublist(
+        i,
+        i + chunkSize > ops.length ? ops.length : i + chunkSize,
+      );
+      final batch = _firestore.batch();
+      for (final op in chunk) {
+        batch.set(op.$1, op.$2);
+      }
+      await batch.commit();
+    }
+    return (
+      inventoryCount: plan.inventoryCopies.length,
+      menuCount: plan.menuCopies.length,
+    );
+  }
+
   Future<void> adjustStock(
     String itemId,
     double delta, {

@@ -392,7 +392,8 @@ class _PosShellState extends State<PosShell> {
     }
   }
 
-  Future<CafeBranch?> _showBranchEditorDialog([CafeBranch? existing]) async {
+  Future<({CafeBranch branch, bool copyFromPrimary})?>
+      _showBranchEditorDialog([CafeBranch? existing]) async {
     final nameCtrl = TextEditingController(text: existing?.nama ?? '');
     final addressCtrl = TextEditingController(text: existing?.alamat ?? '');
     final phoneCtrl = TextEditingController(text: existing?.telepon ?? '');
@@ -400,15 +401,16 @@ class _PosShellState extends State<PosShell> {
         ? existing!.jamOperasional.trim()
         : '08.00 - 22.00 WIB';
     var isOpen = existing?.isOpen ?? true;
+    var copyFromPrimary = true;
     String? error;
 
-    final saved = await showDialog<CafeBranch>(
+    final saved = await showDialog<({CafeBranch branch, bool copyFromPrimary})>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
           title: Text(existing == null ? 'Tambah Cabang Baru' : 'Edit Cabang'),
           content: SizedBox(
-            width: 420,
+            width: 440,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -460,9 +462,48 @@ class _PosShellState extends State<PosShell> {
                     onChanged: (v) => setDlg(() => isOpen = v),
                     title: const Text(
                       'Status Cabang Buka',
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
                     ),
                   ),
+                  if (existing == null) ...[
+                    const SizedBox(height: 6),
+                    Material(
+                      color: PosColors.softCream,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: const BorderSide(color: PosColors.border),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: SwitchListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                        value: copyFromPrimary,
+                        activeTrackColor: PosColors.caramel,
+                        onChanged: (v) => setDlg(() => copyFromPrimary = v),
+                        title: const Text(
+                          'Samakan menu & bahan baku dengan cabang utama?',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            color: PosColors.espresso,
+                          ),
+                        ),
+                        subtitle: Text(
+                          copyFromPrimary
+                              ? 'Semua menu cabang utama & seluruh stok bahan baku/kemasan akan disalin ke cabang ini (stok awal 0).'
+                              : 'Cabang baru mulai kosong (hanya menu Global yang tetap tampil).',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: PosColors.mutedText,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -499,15 +540,18 @@ class _PosShellState extends State<PosShell> {
                     'cabang_${DateTime.now().millisecondsSinceEpoch}';
                 Navigator.pop(
                   ctx,
-                  CafeBranch(
-                    branchId: generatedId,
-                    nama: cleanName,
-                    alamat: addressCtrl.text.trim(),
-                    telepon: phoneCtrl.text.trim(),
-                    jamOperasional: hours.trim().isEmpty
-                        ? '08.00 - 22.00 WIB'
-                        : hours.trim(),
-                    isOpen: isOpen,
+                  (
+                    branch: CafeBranch(
+                      branchId: generatedId,
+                      nama: cleanName,
+                      alamat: addressCtrl.text.trim(),
+                      telepon: phoneCtrl.text.trim(),
+                      jamOperasional: hours.trim().isEmpty
+                          ? '08.00 - 22.00 WIB'
+                          : hours.trim(),
+                      isOpen: isOpen,
+                    ),
+                    copyFromPrimary: existing == null && copyFromPrimary,
                   ),
                 );
               },
@@ -523,7 +567,11 @@ class _PosShellState extends State<PosShell> {
     return saved;
   }
 
-  Future<void> _saveBranches(List<CafeBranch> updatedBranches) async {
+  Future<void> _saveBranches(
+    List<CafeBranch> updatedBranches, {
+    CafeBranch? newlyAddedBranch,
+    bool copyFromPrimary = false,
+  }) async {
     final nextSettings = _settings.copyWith(branches: updatedBranches);
     setState(() {
       _settings = nextSettings;
@@ -533,7 +581,38 @@ class _PosShellState extends State<PosShell> {
       _recomputeBranchBadges();
     });
     await _settingsRepo.saveSettings(nextSettings);
-    await _scheduleGlobalInventorySync(showNotice: true);
+
+    if (newlyAddedBranch != null && copyFromPrimary) {
+      try {
+        final cloned = await _inventoryRepo.clonePrimaryBranchCatalogAndStock(
+          targetBranchId: newlyAddedBranch.branchId,
+          inventory: _inventory,
+          menus: _menus,
+          settings: nextSettings,
+        );
+        if (mounted &&
+            (cloned.inventoryCount > 0 || cloned.menuCount > 0)) {
+          final parts = <String>[
+            if (cloned.inventoryCount > 0)
+              '${cloned.inventoryCount} stok bahan/kemasan (stok awal 0)',
+            if (cloned.menuCount > 0) '${cloned.menuCount} menu cabang',
+          ];
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: PosColors.sage,
+              content: Text(
+                'Cabang "${newlyAddedBranch.nama}" disamakan dengan cabang utama: ${parts.join(' & ')} disalin.',
+              ),
+            ),
+          );
+        }
+      } catch (_) {}
+      return;
+    }
+
+    if (newlyAddedBranch == null) {
+      await _scheduleGlobalInventorySync(showNotice: true);
+    }
   }
 
   Future<void> _openBranchSwitcherDialog() async {
@@ -719,7 +798,7 @@ class _PosShellState extends State<PosShell> {
                                               for (final item in branches)
                                                 if (item.branchId ==
                                                     branch.branchId)
-                                                  edited
+                                                  edited.branch
                                                 else
                                                   item,
                                             ];
@@ -793,8 +872,12 @@ class _PosShellState extends State<PosShell> {
                   onPressed: () async {
                     final created = await _showBranchEditorDialog();
                     if (created == null) return;
-                    final nextList = [...branches, created];
-                    await _saveBranches(nextList);
+                    final nextList = [...branches, created.branch];
+                    await _saveBranches(
+                      nextList,
+                      newlyAddedBranch: created.branch,
+                      copyFromPrimary: created.copyFromPrimary,
+                    );
                     if (ctx.mounted) setDlg(() {});
                   },
                   icon: const Icon(Icons.add_business_outlined, size: 17),
@@ -1034,6 +1117,7 @@ class _PosShellState extends State<PosShell> {
           orders: _orders,
           activeBranchId: _activeBranchId,
           settingsRepo: _settingsRepo,
+          inventoryRepo: _inventoryRepo,
         );
       case _NavId.secondDisplayConfig:
         return SecondDisplayConfigPage(

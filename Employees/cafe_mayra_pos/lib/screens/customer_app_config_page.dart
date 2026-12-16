@@ -17,10 +17,12 @@ class CustomerAppConfigPage extends StatefulWidget {
     this.orders = const [],
     this.activeBranchId = '',
     this.settingsRepo,
+    this.inventoryRepo,
     this.mediaRepo,
     this.initialMedia,
     this.onPickImage,
     this.onSaveSettings,
+    this.onCloneBranchFromPrimary,
   });
 
   final CafeSettings settings;
@@ -29,10 +31,15 @@ class CustomerAppConfigPage extends StatefulWidget {
   final List<OrderModel> orders;
   final String activeBranchId;
   final SettingsRepository? settingsRepo;
+  final InventoryRepository? inventoryRepo;
   final MediaRepository? mediaRepo;
   final List<MediaImageItem>? initialMedia;
   final Future<String?> Function()? onPickImage;
   final Future<void> Function(CafeSettings updated)? onSaveSettings;
+  final Future<({int inventoryCount, int menuCount})> Function(
+    String targetBranchId,
+    CafeSettings updatedSettings,
+  )? onCloneBranchFromPrimary;
 
   @override
   State<CustomerAppConfigPage> createState() => _CustomerAppConfigPageState();
@@ -70,6 +77,7 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
 
   late CafeSettings _baseline;
   late List<CafeBranch> _branches;
+  final Set<String> _pendingCloneBranchIds = {};
   late bool _customerShowBanner;
   late List<DisplayCustomSlide> _customerBanners;
   late bool _customizedShelves;
@@ -299,12 +307,40 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
         final repo = widget.settingsRepo ?? SettingsRepository();
         await repo.saveSettings(updated);
       }
+      int totalClonedInv = 0;
+      int totalClonedMenus = 0;
+      if (_pendingCloneBranchIds.isNotEmpty) {
+        final targetIds = List<String>.from(_pendingCloneBranchIds);
+        for (final targetId in targetIds) {
+          if (!updated.branches.any((b) => b.branchId == targetId)) continue;
+          if (widget.onCloneBranchFromPrimary != null) {
+            final res =
+                await widget.onCloneBranchFromPrimary!(targetId, updated);
+            totalClonedInv += res.inventoryCount;
+            totalClonedMenus += res.menuCount;
+          } else if (widget.inventoryRepo != null) {
+            final res = await widget.inventoryRepo!
+                .clonePrimaryBranchCatalogAndStock(
+              targetBranchId: targetId,
+              inventory: widget.inventory,
+              menus: widget.menus,
+              settings: updated,
+            );
+            totalClonedInv += res.inventoryCount;
+            totalClonedMenus += res.menuCount;
+          }
+        }
+        _pendingCloneBranchIds.clear();
+      }
       if (!mounted) return;
       setState(() => _baseline = updated);
+      final cloneSuffix = (totalClonedInv > 0 || totalClonedMenus > 0)
+          ? ' ($totalClonedInv stok bahan/kemasan & $totalClonedMenus menu cabang disalin, stok awal 0).'
+          : '.';
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           backgroundColor: PosColors.sage,
-          content: Text('Pengaturan Aplikasi Customer disimpan.'),
+          content: Text('Pengaturan Aplikasi Customer disimpan$cloneSuffix'),
         ),
       );
     } catch (e) {
@@ -340,16 +376,19 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
 
   Future<void> _openBranchDialog({int? editIndex}) async {
     final existing = editIndex != null ? _branches[editIndex] : null;
-    final saved = await showDialog<CafeBranch>(
+    final saved = await showDialog<({CafeBranch branch, bool copyFromPrimary})>(
       context: context,
       builder: (_) => _BranchEditorDialog(existing: existing),
     );
     if (mounted && saved != null) {
       setState(() {
         if (editIndex != null) {
-          _branches[editIndex] = saved;
+          _branches[editIndex] = saved.branch;
         } else {
-          _branches.add(saved);
+          _branches.add(saved.branch);
+          if (saved.copyFromPrimary) {
+            _pendingCloneBranchIds.add(saved.branch.branchId);
+          }
         }
       });
     }
@@ -1524,6 +1563,7 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
           ? widget.existing!.jamOperasional.trim()
           : '08.00 - 22.00 WIB';
   late bool _isOpen = widget.existing?.isOpen ?? true;
+  bool _copyFromPrimary = true;
   String? _error;
 
   @override
@@ -1591,6 +1631,44 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
                 activeTrackColor: PosColors.caramel,
                 onChanged: (v) => setState(() => _isOpen = v),
               ),
+              if (widget.existing == null) ...[
+                const SizedBox(height: 6),
+                Material(
+                  color: PosColors.softCream,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: const BorderSide(color: PosColors.border),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: SwitchListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    value: _copyFromPrimary,
+                    activeTrackColor: PosColors.caramel,
+                    onChanged: (v) => setState(() => _copyFromPrimary = v),
+                    title: const Text(
+                      'Samakan menu & bahan baku dengan cabang utama?',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: PosColors.espresso,
+                      ),
+                    ),
+                    subtitle: Text(
+                      _copyFromPrimary
+                          ? 'Semua menu cabang utama & seluruh stok bahan baku/kemasan akan disalin ke cabang ini (stok awal 0).'
+                          : 'Cabang baru mulai kosong (hanya menu Global yang tetap tampil).',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: PosColors.mutedText,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               if (_error != null) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -1637,13 +1715,16 @@ class _BranchEditorDialogState extends State<_BranchEditorDialog> {
                 : 'cabang_${DateTime.now().millisecondsSinceEpoch}';
             Navigator.pop(
               context,
-              CafeBranch(
-                branchId: id,
-                nama: cleanName,
-                alamat: _addrCtrl.text.trim(),
-                telepon: _phoneCtrl.text.trim(),
-                jamOperasional: _hours.trim(),
-                isOpen: _isOpen,
+              (
+                branch: CafeBranch(
+                  branchId: id,
+                  nama: cleanName,
+                  alamat: _addrCtrl.text.trim(),
+                  telepon: _phoneCtrl.text.trim(),
+                  jamOperasional: _hours.trim(),
+                  isOpen: _isOpen,
+                ),
+                copyFromPrimary: widget.existing == null && _copyFromPrimary,
               ),
             );
           },

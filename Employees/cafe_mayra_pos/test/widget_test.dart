@@ -5663,6 +5663,82 @@ void main() {
     expect(savedMenu, isNotNull);
     expect(savedMenu!.addonGroupIds, [createdGroup.groupId]);
   });
+
+  testWidgets(
+      'Tambah Cabang Baru toggle controls whether menu & inventory are cloned from primary branch',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 960);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final clonedTargets = <String>[];
+    CafeSettings? savedSettings;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomerAppConfigPage(
+            settings: const CafeSettings(
+              branches: [
+                CafeBranch(branchId: 'cabang_utama', nama: 'Cafe Mayra Utama'),
+              ],
+            ),
+            menus: const [],
+            onSaveSettings: (s) async => savedSettings = s,
+            onCloneBranchFromPrimary: (targetId, _) async {
+              clonedTargets.add(targetId);
+              return (inventoryCount: 5, menuCount: 2);
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1) Add branch with toggle ON (default) -> triggers cloning on save
+    await tester.ensureVisible(find.text('Tambah Cabang'));
+    await tester.tap(find.text('Tambah Cabang'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Samakan menu & bahan baku dengan cabang utama?'),
+      findsOneWidget,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Cabang'),
+      'Cabang Kemang',
+    );
+    await tester.tap(find.text('Simpan Cabang'));
+    await tester.pumpAndSettle();
+
+    // 2) Add another branch with toggle switched OFF -> skips cloning on save
+    await tester.ensureVisible(find.text('Tambah Cabang'));
+    await tester.tap(find.text('Tambah Cabang'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Cabang'),
+      'Cabang Mandiri',
+    );
+    await tester.tap(
+      find.text('Samakan menu & bahan baku dengan cabang utama?'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Simpan Cabang'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Simpan pengaturan ini'));
+    await tester.pumpAndSettle();
+
+    expect(savedSettings, isNotNull);
+    expect(savedSettings!.branches.length, 3);
+    final kemang = savedSettings!.branches
+        .firstWhere((b) => b.nama == 'Cabang Kemang');
+    final mandiri = savedSettings!.branches
+        .firstWhere((b) => b.nama == 'Cabang Mandiri');
+    expect(clonedTargets, [kemang.branchId]);
+    expect(clonedTargets.contains(mandiri.branchId), isFalse);
+  });
 }
 
 OrderModel _buildSampleTestOrder({

@@ -3072,5 +3072,105 @@ void main() {
       expect(guard.hasRelations, isTrue);
       expect(guard.message, contains('Level Gula: Normal'));
     });
+
+    test(
+        'InventoryRepository.buildPrimaryBranchClonePlan clones primary inventory (qty 0) and branch-exclusive menus without duplicating global menus',
+        () {
+      final now = DateTime(2026, 12, 16);
+      const settings = CafeSettings(
+        branches: [
+          CafeBranch(branchId: 'cabang_utama', nama: 'Cabang Utama'),
+          CafeBranch(branchId: 'cabang_baru', nama: 'Cabang Kemang'),
+        ],
+      );
+      final inventory = [
+        InventoryItem(
+          itemId: 'inv_kopi',
+          namaBahan: 'Biji Kopi',
+          kategori: InventoryCategory.bahanBaku,
+          stokSaatIni: 1500,
+          satuan: 'gram',
+          batasMinimum: 200,
+          hargaPerSatuan: 250,
+          branchId: 'cabang_utama',
+          updatedAt: now,
+        ),
+        InventoryItem(
+          itemId: 'inv_cup',
+          namaBahan: 'Cup 16oz',
+          kategori: InventoryCategory.kemasan,
+          stokSaatIni: 200,
+          satuan: 'pcs',
+          batasMinimum: 30,
+          hargaPerSatuan: 600,
+          branchId: 'cabang_utama',
+          updatedAt: now,
+        ),
+      ];
+      const menus = [
+        MenuItemModel(
+          menuId: 'm_global',
+          nama: 'Americano Global',
+          kategori: 'Kopi Klasik',
+          harga: 20000,
+          deskripsi: '',
+          gambarUrl: '',
+          isAvailable: true,
+          branchId: '',
+        ),
+        MenuItemModel(
+          menuId: 'm_primary_only',
+          nama: 'Signature Khusus Utama',
+          kategori: 'Signature Mayra',
+          harga: 28000,
+          deskripsi: '',
+          gambarUrl: '',
+          isAvailable: true,
+          branchId: 'cabang_utama',
+          resep: [
+            RecipeIngredient(
+              inventoryItemId: 'inv_kopi',
+              namaBahan: 'Biji Kopi',
+              jumlahPakai: 18,
+            ),
+          ],
+          variants: [
+            MenuVariantOption(
+              nama: 'Regular',
+              harga: 28000,
+              dineInPackagingInventoryItemId: 'inv_cup',
+              dineInPackagingNamaBahan: 'Cup 16oz',
+            ),
+          ],
+        ),
+      ];
+
+      final plan = InventoryRepository.buildPrimaryBranchClonePlan(
+        targetBranchId: 'cabang_baru',
+        inventory: inventory,
+        menus: menus,
+        settings: settings,
+        now: now,
+      );
+
+      expect(plan.inventoryCopies.length, 2);
+      expect(plan.inventoryCopies.every((i) => i.stokSaatIni == 0), isTrue);
+      expect(
+        plan.inventoryCopies.every((i) => i.branchId == 'cabang_baru'),
+        isTrue,
+      );
+      expect(plan.menuCopies.length, 1);
+      final clonedMenu = plan.menuCopies.first;
+      expect(clonedMenu.nama, 'Signature Khusus Utama');
+      expect(clonedMenu.branchId, 'cabang_baru');
+      expect(
+        clonedMenu.resep.first.inventoryItemId,
+        InventoryItem.branchCopyId('inv_kopi', 'cabang_baru'),
+      );
+      expect(
+        clonedMenu.variants!.first.effectiveDineInPackagingId,
+        InventoryItem.branchCopyId('inv_cup', 'cabang_baru'),
+      );
+    });
   });
 }
