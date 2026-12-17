@@ -2194,15 +2194,23 @@ void main() {
         addonGroups:
             DebugResetService.buildLinkedAddonGroups(bundle.inventory),
       );
+      expect(
+        seededSettings.addonGroups.any((g) => g.groupId == 'grp_varian'),
+        isFalse,
+      );
+      expect(
+        (latte.requiredGroups ?? const []).first.options.map((t) => t.nama).toList(),
+        ['Ice', 'Hot'],
+      );
       final latteGroups = seededSettings.resolveAddonGroupsForMenu(latte);
       expect(
         latteGroups.map((g) => g.judul).toList(),
-        ['Varian', 'Level Gula', 'Topping Minuman'],
+        ['Temperatur', 'Level Gula', 'Topping Minuman'],
       );
       expect(latteGroups.first.isTopGroup, isTrue);
       expect(
         latteGroups.first.options.map((o) => o.nama).toList(),
-        ['Iced', 'Hot'],
+        ['Ice', 'Hot'],
       );
       final latteGroupOptions =
           latteGroups.expand((g) => g.options).toList();

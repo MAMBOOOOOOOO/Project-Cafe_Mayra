@@ -643,17 +643,35 @@ class CafeSettings {
   /// Mengembalikan daftar Grup Add-On aktif untuk [menu] sesuai `addonGroupIds`
   /// yang dinyalakan pada produk, menjaga urutan dari [addonGroups].
   List<AddonGroupTemplate> resolveAddonGroupsForMenu(MenuItemModel menu) {
-    if (menu.addonGroupIds.isEmpty || addonGroups.isEmpty) return const [];
-    final enabled = menu.addonGroupIds
-        .map((id) => id.trim())
-        .where((id) => id.isNotEmpty)
-        .toSet();
-    if (enabled.isEmpty) return const [];
-    return addonGroups
-        .where(
-          (g) => enabled.contains(g.groupId.trim()) && g.options.isNotEmpty,
-        )
-        .toList();
+    final resolved = <AddonGroupTemplate>[];
+    for (final group in menu.requiredGroups ?? const <AddonGroupTemplate>[]) {
+      final validOptions =
+          group.options.where((o) => o.nama.trim().isNotEmpty).toList();
+      if (group.judul.trim().isNotEmpty && validOptions.isNotEmpty) {
+        resolved.add(
+          group.copyWith(
+            allowMultiple: false,
+            isRequired: true,
+            showAtTop: true,
+            options: validOptions,
+          ),
+        );
+      }
+    }
+    if (menu.addonGroupIds.isNotEmpty && addonGroups.isNotEmpty) {
+      final enabled = menu.addonGroupIds
+          .map((id) => id.trim())
+          .where((id) => id.isNotEmpty)
+          .toSet();
+      if (enabled.isNotEmpty) {
+        resolved.addAll(
+          addonGroups.where(
+            (g) => enabled.contains(g.groupId.trim()) && g.options.isNotEmpty,
+          ),
+        );
+      }
+    }
+    return resolved;
   }
 
   /// Mengembalikan daftar Add-On lepas (non-grup) efektif untuk [menu].

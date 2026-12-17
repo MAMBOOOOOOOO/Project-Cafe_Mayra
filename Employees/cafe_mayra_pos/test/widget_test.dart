@@ -1249,13 +1249,13 @@ void main() {
   });
 
   testWidgets(
-      'MenuManagementPage manages global add-on templates and quick notes via Template Add-On',
+      'MenuManagementPage hides Template Add-On button and configures custom Pilihan Wajib Customer per product',
       (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    CafeSettings? savedCustomization;
+    MenuItemModel? savedMenu;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -1264,17 +1264,17 @@ void main() {
             menus: const [],
             inventory: [
               InventoryItem(
-                itemId: 'inv_gula',
-                namaBahan: 'Sirup Gula Aren',
+                itemId: 'inv_es_batu',
+                namaBahan: 'Es Batu',
                 stokSaatIni: 2000,
-                satuan: 'ml',
+                satuan: 'gram',
                 batasMinimum: 300,
                 updatedAt: DateTime(2026, 12, 16),
               ),
             ],
             settings: const CafeSettings(),
-            onSaveCustomization: (updated) async {
-              savedCustomization = updated;
+            onSaveMenu: (menu) async {
+              savedMenu = menu;
             },
           ),
         ),
@@ -1282,53 +1282,55 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Template Add-On'));
-    await tester.pumpAndSettle();
+    expect(find.text('Template Add-On'), findsNothing);
 
-    expect(find.text('Template Add-On & Catatan Cepat'), findsOneWidget);
-    expect(find.text('Template Add-On (Berbasis Bahan Baku)'), findsOneWidget);
-    expect(find.text('Pilihan Level Gula'), findsNothing);
+    await tester.tap(find.text('Tambah Menu'));
+    await tester.pumpAndSettle();
 
     await tester.enterText(
-      find.widgetWithText(TextField, 'Nama Add-On').first,
-      'Gula',
+      find.widgetWithText(TextField, 'Nama Menu'),
+      'Americano Klasik',
     );
-    await tester.tap(
-      find.byTooltip('Tambah ke Template Add-On (Berbasis Bahan Baku)'),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.scrollUntilVisible(
-      find.widgetWithText(TextField, 'Tambah Catatan Cepat'),
-      200,
-      scrollable: find
+    final dialogScrollState = tester.state<ScrollableState>(
+      find
           .descendant(
             of: find.byType(Dialog),
-            matching: find.byType(Scrollable),
+            matching: find.byWidgetPredicate(
+              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+            ),
           )
           .first,
     );
+    dialogScrollState.position.jumpTo(250);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Tambah Temperatur'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tambah Temperatur'));
+    await tester.pumpAndSettle();
+
+    dialogScrollState.position.jumpTo(1050);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.widgetWithText(TextField, 'Harga Normal (Rp)'),
+    );
+    await tester.pumpAndSettle();
     await tester.enterText(
-      find.widgetWithText(TextField, 'Tambah Catatan Cepat'),
-      'Tanpa Sedotan',
+      find.widgetWithText(TextField, 'Harga Normal (Rp)'),
+      '22000',
     );
-    await tester.ensureVisible(find.byTooltip('Tambah Catatan Cepat Kasir'));
-    await tester.tap(find.byTooltip('Tambah Catatan Cepat Kasir'));
+    await tester.tap(find.text('Simpan'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Simpan Template'));
-    await tester.pumpAndSettle();
-
-    expect(savedCustomization, isNotNull);
+    expect(savedMenu, isNotNull);
+    expect(savedMenu!.requiredGroups, isNotNull);
+    expect(savedMenu!.requiredGroups!.first.judul, 'Temperatur');
     expect(
-      savedCustomization!.addonTemplates.any(
-        (a) => a.nama == 'Gula' && a.harga == 0,
-      ),
-      isTrue,
+      savedMenu!.requiredGroups!.first.options.map((t) => t.nama).toList(),
+      ['Ice', 'Hot'],
     );
     expect(
-      savedCustomization!.quickNotePresets.contains('Tanpa Sedotan'),
-      isTrue,
+      savedMenu!.requiredGroups!.first.options.first.inventoryItemId,
+      'inv_es_batu',
     );
   });
 
@@ -3323,6 +3325,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Edit Produk'), findsOneWidget);
+    final dialogScrollable = find
+        .descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('LABEL VISUAL'),
+      250,
+      scrollable: dialogScrollable,
+    );
+    await tester.pumpAndSettle();
     final katLabelBottom =
         tester.getBottomLeft(find.text('KATEGORI (BISA PILIH > 1)')).dy;
     final labelVisualTop = tester.getTopLeft(find.text('LABEL VISUAL')).dy;
@@ -3332,6 +3346,7 @@ void main() {
       of: find.byType(Dialog),
       matching: find.widgetWithText(FilterChip, 'Coffee Classic'),
     );
+    await tester.ensureVisible(secondChip);
     await tester.tap(secondChip);
     await tester.pumpAndSettle();
 
@@ -4047,16 +4062,26 @@ void main() {
       find.widgetWithText(TextField, 'Nama Menu'),
       'Latte Spesial',
     );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Harga Normal (Rp)'),
-      '25000',
-    );
     await tester.ensureVisible(find.text('Ubah'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ubah'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Kopi Susu Gula Aren'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Harga Normal (Rp)'),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(Dialog),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Harga Normal (Rp)'),
+      '25000',
+    );
 
     await tester.tap(find.text('Simpan'));
     await tester.pumpAndSettle();
@@ -4391,8 +4416,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Ukuran'), findsOneWidget);
     expect(find.text('Hot 12oz'), findsOneWidget);
-    expect(find.text('Habis'), findsOneWidget);
-    expect(find.text('Oat Milk (Habis)'), findsOneWidget);
+    expect(find.text('Oat Milk'), findsOneWidget);
+    expect(find.text('Habis'), findsNWidgets(2));
     expect(find.textContaining('Tambah •'), findsOneWidget);
   });
 

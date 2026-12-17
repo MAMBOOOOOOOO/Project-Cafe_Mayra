@@ -871,6 +871,7 @@ class DebugResetService {
     final cupHot16 = findInv(const ['hot paper 16', '16oz large']);
     final paperBowl = findInv(const ['paper bowl', 'bowl']);
     final kotakBento = findInv(const ['kotak bento', 'bento']);
+    final esBatu = findInv(const ['es batu']);
 
     List<RecipeIngredient> buildExtraRecipe(
       List<RecipeIngredient> baseRecipe,
@@ -1291,12 +1292,33 @@ class DebugResetService {
                     ]
                   : null);
           final isHotOnly = defs[i].$1.toLowerCase().contains('hot');
+          final requiredGroups = (!isBundling && defs[i].$5)
+              ? [
+                  AddonGroupTemplate(
+                    groupId: 'req_temperatur',
+                    judul: 'Temperatur',
+                    allowMultiple: false,
+                    isRequired: true,
+                    showAtTop: true,
+                    options: isHotOnly
+                        ? const [MenuAddonOption(nama: 'Hot', harga: 0)]
+                        : [
+                            MenuAddonOption(
+                              nama: 'Ice',
+                              harga: 0,
+                              inventoryItemId: esBatu?.itemId ?? '',
+                              namaBahan: esBatu?.namaBahan ?? '',
+                              jumlahPakai: esBatu != null ? 100 : 0,
+                            ),
+                            const MenuAddonOption(nama: 'Hot', harga: 0),
+                          ],
+                  ),
+                ]
+              : const <AddonGroupTemplate>[];
           final addonGroupIds = isBundling
               ? const <String>[]
               : (defs[i].$5
-                  ? (isHotOnly
-                      ? const ['grp_gula', 'grp_topping_minuman']
-                      : const ['grp_varian', 'grp_gula', 'grp_topping_minuman'])
+                  ? const ['grp_gula', 'grp_topping_minuman']
                   : (isFoodBowl
                       ? const ['grp_topping_makanan']
                       : const <String>[]));
@@ -1310,6 +1332,7 @@ class DebugResetService {
             hasSizeOption: defs[i].$5,
             largeUpcharge: defs[i].$6,
             variants: effectiveVariants,
+            requiredGroups: requiredGroups,
             diskonTipe: PromoType.persen,
             diskonNilai: defs[i].$7,
             addonGroupIds: addonGroupIds,
@@ -1425,8 +1448,8 @@ class DebugResetService {
     ];
   }
 
-  /// Builds reusable Add-On Group Templates (`Varian` at top, `Level Gula`,
-  /// `Level Es`, `Topping Minuman`, `Topping Makanan`) linked to [inventory].
+  /// Builds reusable Add-On Group Templates (`Level Gula`, `Level Es`,
+  /// `Topping Minuman`, `Topping Makanan`) linked to [inventory].
   static List<AddonGroupTemplate> buildLinkedAddonGroups(
     List<InventoryItem> inventory,
   ) {
@@ -1448,23 +1471,6 @@ class DebugResetService {
     final keju = findInv(const ['keju']);
 
     return [
-      AddonGroupTemplate(
-        groupId: 'grp_varian',
-        judul: 'Varian',
-        allowMultiple: false,
-        isRequired: true,
-        showAtTop: true,
-        options: [
-          MenuAddonOption(
-            nama: 'Iced',
-            harga: 0,
-            inventoryItemId: esBatu?.itemId ?? '',
-            namaBahan: esBatu?.namaBahan ?? '',
-            jumlahPakai: esBatu != null ? 100 : 0,
-          ),
-          const MenuAddonOption(nama: 'Hot', harga: 0),
-        ],
-      ),
       AddonGroupTemplate(
         groupId: 'grp_gula',
         judul: 'Level Gula',

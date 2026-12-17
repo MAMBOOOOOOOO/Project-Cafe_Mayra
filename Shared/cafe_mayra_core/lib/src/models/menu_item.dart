@@ -537,6 +537,7 @@ class MenuItemModel {
     this.useDrinkOptions,
     this.largeUpcharge = 5000,
     this.variants,
+    this.requiredGroups,
     this.addonGroupIds = const [],
     this.customAddons,
     required this.deskripsi,
@@ -564,6 +565,10 @@ class MenuItemModel {
   final bool? useDrinkOptions;
   final double largeUpcharge;
   final List<MenuVariantOption>? variants;
+  /// Per-product required single-select customer choices ("Pilihan Wajib Customer",
+  /// e.g. `Temperatur`, `Ukuran`, `Beans`, `Level Gula`) configured directly on
+  /// the menu item rather than via shared add-on templates.
+  final List<AddonGroupTemplate>? requiredGroups;
   /// IDs of [AddonGroupTemplate]s enabled for this menu product.
   final List<String> addonGroupIds;
   final List<MenuAddonOption>? customAddons;
@@ -595,6 +600,13 @@ class MenuItemModel {
     }
     for (final v in variants ?? const <MenuVariantOption>[]) {
       ids.addAll(v.referencedInventoryIds);
+    }
+    for (final group in requiredGroups ?? const <AddonGroupTemplate>[]) {
+      for (final opt in group.options) {
+        if (opt.hasInventoryLink) {
+          ids.add(opt.inventoryItemId.trim());
+        }
+      }
     }
     if (hasTakeawayPackaging) {
       ids.add(takeawayPackagingInventoryItemId.trim());
@@ -972,6 +984,8 @@ class MenuItemModel {
     final rawResep = map['resep'] as List<dynamic>? ?? const [];
     final hasVariantsKey = map.containsKey('variants');
     final rawVariants = map['variants'] as List<dynamic>?;
+    final hasReqGroupsKey = map.containsKey('required_groups');
+    final rawReqGroups = map['required_groups'] as List<dynamic>?;
     final hasAddonsKey = map.containsKey('addons');
     final rawAddons = map['addons'] as List<dynamic>?;
     final rawKategori = ((map['kategori'] as String?) ?? '').trim();
@@ -1004,6 +1018,13 @@ class MenuItemModel {
               .whereType<Map<String, dynamic>>()
               .map(MenuVariantOption.fromMap)
               .where((v) => v.nama.isNotEmpty)
+              .toList()
+          : null,
+      requiredGroups: hasReqGroupsKey && rawReqGroups != null
+          ? rawReqGroups
+              .whereType<Map<String, dynamic>>()
+              .map(AddonGroupTemplate.fromMap)
+              .where((g) => g.judul.isNotEmpty && g.options.isNotEmpty)
               .toList()
           : null,
       addonGroupIds: (map['addon_group_ids'] as List<dynamic>?)
@@ -1059,6 +1080,8 @@ class MenuItemModel {
       'large_upcharge': largeUpcharge,
       if (variants != null)
         'variants': variants!.map((v) => v.toMap()).toList(),
+      if (requiredGroups != null)
+        'required_groups': requiredGroups!.map((g) => g.toMap()).toList(),
       if (addonGroupIds.isNotEmpty) 'addon_group_ids': addonGroupIds,
       if (customAddons != null)
         'addons': customAddons!.map((a) => a.toMap()).toList(),
@@ -1092,6 +1115,7 @@ class MenuItemModel {
     bool? useDrinkOptions,
     double? largeUpcharge,
     List<MenuVariantOption>? variants,
+    List<AddonGroupTemplate>? requiredGroups,
     List<String>? addonGroupIds,
     List<MenuAddonOption>? customAddons,
     String? deskripsi,
@@ -1117,6 +1141,7 @@ class MenuItemModel {
       useDrinkOptions: useDrinkOptions ?? this.useDrinkOptions,
       largeUpcharge: largeUpcharge ?? this.largeUpcharge,
       variants: variants ?? this.variants,
+      requiredGroups: requiredGroups ?? this.requiredGroups,
       addonGroupIds: addonGroupIds ?? this.addonGroupIds,
       customAddons: customAddons ?? this.customAddons,
       deskripsi: deskripsi ?? this.deskripsi,

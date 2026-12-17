@@ -707,7 +707,105 @@ class _PosCashierPageState extends State<PosCashierPage>
                 ],
               ),
               const SizedBox(height: 8),
-              Wrap(
+              if (group.allowMultiple)
+                ...group.options.map((opt) {
+                  final optAvailable = opt.isAvailableWithInventory(
+                    _branchInventory,
+                    inventoryById: invById,
+                  );
+                  final chosenSet =
+                      chosenGroupOptionNames[group.groupId] ?? <String>{};
+                  final selected = optAvailable && chosenSet.contains(opt.nama);
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: optAvailable
+                          ? () {
+                              setDialogState(() {
+                                final set = chosenGroupOptionNames.putIfAbsent(
+                                  group.groupId,
+                                  () => <String>{},
+                                );
+                                if (selected) {
+                                  set.remove(opt.nama);
+                                } else {
+                                  set.add(opt.nama);
+                                }
+                              });
+                            }
+                          : null,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: !optAvailable
+                              ? Colors.grey.shade200
+                              : (selected ? Colors.white : PosColors.softCream),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: !optAvailable
+                                ? Colors.grey.shade300
+                                : (selected
+                                    ? PosColors.caramel
+                                    : PosColors.border),
+                            width: selected ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                opt.nama,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  color: !optAvailable
+                                      ? Colors.grey.shade500
+                                      : PosColors.espresso,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              optAvailable ? opt.formattedPriceLabel : 'Habis',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: selected || !optAvailable
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: !optAvailable
+                                    ? PosColors.danger
+                                    : (selected
+                                        ? PosColors.caramel
+                                        : PosColors.mutedText),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Icon(
+                              selected
+                                  ? Icons.check_box_rounded
+                                  : Icons.check_box_outline_blank_rounded,
+                              size: 20,
+                              color: !optAvailable
+                                  ? Colors.grey.shade400
+                                  : (selected
+                                      ? PosColors.caramel
+                                      : PosColors.mutedText),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                })
+              else
+                Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: group.options.map((opt) {
@@ -1235,18 +1333,17 @@ class _PosCashierPageState extends State<PosCashierPage>
                                   ],
                                 ),
                                 const SizedBox(height: 7),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 6,
-                                  children: availableAddons.map((addon) {
-                                    final addonAvailable =
-                                        addon.isAvailableWithInventory(
-                                      _branchInventory,
-                                      inventoryById: invById,
-                                    );
-                                    final selected = addonAvailable &&
-                                        chosenAddonNames.contains(addon.nama);
-                                    return InkWell(
+                                ...availableAddons.map((addon) {
+                                  final addonAvailable =
+                                      addon.isAvailableWithInventory(
+                                    _branchInventory,
+                                    inventoryById: invById,
+                                  );
+                                  final selected = addonAvailable &&
+                                      chosenAddonNames.contains(addon.nama);
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 6),
+                                    child: InkWell(
                                       borderRadius: BorderRadius.circular(12),
                                       onTap: addonAvailable
                                           ? () {
@@ -1265,62 +1362,79 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         duration:
                                             const Duration(milliseconds: 150),
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 7,
+                                          horizontal: 12,
+                                          vertical: 10,
                                         ),
                                         decoration: BoxDecoration(
                                           color: !addonAvailable
                                               ? Colors.grey.shade200
                                               : (selected
-                                                  ? PosColors.espresso
-                                                  : PosColors.canvas),
+                                                  ? Colors.white
+                                                  : PosColors.softCream),
                                           borderRadius:
                                               BorderRadius.circular(12),
                                           border: Border.all(
                                             color: !addonAvailable
                                                 ? Colors.grey.shade300
                                                 : (selected
-                                                    ? PosColors.espresso
+                                                    ? PosColors.caramel
                                                     : PosColors.border),
+                                            width: selected ? 1.5 : 1,
                                           ),
                                         ),
                                         child: Row(
-                                          mainAxisSize: MainAxisSize.min,
                                           children: [
+                                            Expanded(
+                                              child: Text(
+                                                addon.nama,
+                                                style: TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: selected
+                                                      ? FontWeight.w700
+                                                      : FontWeight.w600,
+                                                  color: !addonAvailable
+                                                      ? Colors.grey.shade500
+                                                      : PosColors.espresso,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Text(
+                                              addonAvailable
+                                                  ? addon.formattedPriceLabel
+                                                  : 'Habis',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight:
+                                                    selected || !addonAvailable
+                                                        ? FontWeight.w700
+                                                        : FontWeight.w600,
+                                                color: !addonAvailable
+                                                    ? PosColors.danger
+                                                    : (selected
+                                                        ? PosColors.caramel
+                                                        : PosColors.mutedText),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
                                             Icon(
-                                              !addonAvailable
-                                                  ? Icons.block_rounded
-                                                  : (selected
-                                                      ? Icons.check_circle_rounded
-                                                      : Icons.add_rounded),
-                                              size: 15,
+                                              selected
+                                                  ? Icons.check_box_rounded
+                                                  : Icons
+                                                      .check_box_outline_blank_rounded,
+                                              size: 20,
                                               color: !addonAvailable
-                                                  ? Colors.grey.shade500
+                                                  ? Colors.grey.shade400
                                                   : (selected
                                                       ? PosColors.caramel
                                                       : PosColors.mutedText),
                                             ),
-                                            const SizedBox(width: 5),
-                                            Text(
-                                              addonAvailable
-                                                  ? '${addon.nama} (${addon.formattedPriceLabel})'
-                                                  : '${addon.nama} (Habis)',
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w700,
-                                                color: !addonAvailable
-                                                    ? Colors.grey.shade600
-                                                    : (selected
-                                                        ? Colors.white
-                                                        : PosColors.espresso),
-                                              ),
-                                            ),
                                           ],
                                         ),
                                       ),
-                                    );
-                                  }).toList(),
-                                ),
+                                    ),
+                                  );
+                                }),
                                 const SizedBox(height: 12),
                               ],
                               const Row(

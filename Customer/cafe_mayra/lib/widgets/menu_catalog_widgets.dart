@@ -760,7 +760,151 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
     final heroHeight =
         media.padding.top + (media.size.height * 0.28).clamp(180.0, 260.0);
 
+    Widget buildCheckboxRow({
+      required String label,
+      required String priceLabel,
+      required bool selected,
+      required bool available,
+      required VoidCallback onTap,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: !available
+              ? Colors.grey.shade200
+              : (selected ? Colors.white : CustomerColors.surface),
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: available ? onTap : null,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: !available
+                      ? Colors.grey.shade300
+                      : (selected
+                          ? CustomerColors.caramel
+                          : CustomerColors.border),
+                  width: selected ? 1.6 : 1,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w600,
+                        color: !available
+                            ? Colors.grey.shade500
+                            : CustomerColors.espresso,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    available ? priceLabel : 'Habis',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight:
+                          selected || !available ? FontWeight.w700 : FontWeight.w600,
+                      color: !available
+                          ? CustomerColors.danger
+                          : (selected
+                              ? CustomerColors.caramel
+                              : CustomerColors.mutedText),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Icon(
+                    selected
+                        ? Icons.check_box_rounded
+                        : Icons.check_box_outline_blank_rounded,
+                    size: 22,
+                    color: !available
+                        ? Colors.grey.shade400
+                        : (selected
+                            ? CustomerColors.caramel
+                            : CustomerColors.mutedText),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     List<Widget> buildAddonGroupSection(AddonGroupTemplate group) {
+      void toggleGroupOption(MenuAddonOption opt, bool isSelected) {
+        setState(() {
+          final set = _selectedGroupOptions.putIfAbsent(
+            group.groupId,
+            () => <String>{},
+          );
+          if (!group.allowMultiple) {
+            if (isSelected && !group.isRequired) {
+              set.remove(opt.nama);
+            } else {
+              set
+                ..clear()
+                ..add(opt.nama);
+            }
+          } else {
+            if (isSelected) {
+              set.remove(opt.nama);
+            } else {
+              set.add(opt.nama);
+            }
+          }
+          if (opt.hasInventoryLink && widget.inventory.isNotEmpty) {
+            final inv = InventoryItem.findMatch(
+              widget.inventory,
+              opt.inventoryItemId,
+              lookupMap: invById,
+              namaBahan: opt.namaBahan,
+            );
+            final cap = inv == null || opt.jumlahPakai <= 0
+                ? 0
+                : (inv.stokSaatIni / opt.jumlahPakai).floor();
+            if (cap > 0 && _qty > cap) {
+              _qty = cap;
+            }
+          }
+        });
+      }
+
+      if (group.allowMultiple) {
+        return [
+          const SizedBox(height: 20),
+          _buildSectionHeader(
+            group.judul,
+            'Opsional · Bisa pilih banyak',
+          ),
+          const SizedBox(height: 10),
+          ...group.options.map((opt) {
+            final optAvailable = opt.isAvailableWithInventory(
+              widget.inventory,
+              inventoryById: invById,
+            );
+            final chosen =
+                _selectedGroupOptions[group.groupId] ?? const <String>{};
+            final isSelected = optAvailable && chosen.contains(opt.nama);
+            return buildCheckboxRow(
+              label: opt.nama,
+              priceLabel: opt.formattedPriceLabel,
+              selected: isSelected,
+              available: widget.isOrderable && optAvailable,
+              onTap: () => toggleGroupOption(opt, isSelected),
+            );
+          }),
+        ];
+      }
+
       return [
         const SizedBox(height: 20),
         _buildSectionHeader(group.judul, group.ruleBadgeLabel),
@@ -779,43 +923,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
             return _OptionSelectCard(
               selected: isSelected,
               disabled: !widget.isOrderable || !optAvailable,
-              onTap: () {
-                setState(() {
-                  final set = _selectedGroupOptions.putIfAbsent(
-                    group.groupId,
-                    () => <String>{},
-                  );
-                  if (!group.allowMultiple) {
-                    if (isSelected && !group.isRequired) {
-                      set.remove(opt.nama);
-                    } else {
-                      set
-                        ..clear()
-                        ..add(opt.nama);
-                    }
-                  } else {
-                    if (isSelected) {
-                      set.remove(opt.nama);
-                    } else {
-                      set.add(opt.nama);
-                    }
-                  }
-                  if (opt.hasInventoryLink && widget.inventory.isNotEmpty) {
-                    final inv = InventoryItem.findMatch(
-                      widget.inventory,
-                      opt.inventoryItemId,
-                      lookupMap: invById,
-                      namaBahan: opt.namaBahan,
-                    );
-                    final cap = inv == null || opt.jumlahPakai <= 0
-                        ? 0
-                        : (inv.stokSaatIni / opt.jumlahPakai).floor();
-                    if (cap > 0 && _qty > cap) {
-                      _qty = cap;
-                    }
-                  }
-                });
-              },
+              onTap: () => toggleGroupOption(opt, isSelected),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -1122,68 +1230,47 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                               const SizedBox(height: 20),
                               _buildSectionHeader(
                                 'Add-On / Topping',
-                                'Opsional',
+                                'Opsional · Bisa pilih banyak',
                               ),
                               const SizedBox(height: 10),
-                              _buildOptionGrid(
-                                columns: 2,
-                                itemCount: availableAddons.length,
-                                itemBuilder: (idx) {
-                                  final addon = availableAddons[idx];
-                                  final addonAvailable =
-                                      addon.isAvailableWithInventory(
-                                    widget.inventory,
-                                    inventoryById: invById,
-                                  );
-                                  final selected = addonAvailable &&
-                                      _selectedAddonNames.contains(addon.nama);
-                                  return _OptionSelectCard(
-                                    selected: selected,
-                                    disabled: !addonAvailable,
-                                    onTap: () {
-                                      setState(() {
-                                        if (selected) {
-                                          _selectedAddonNames
-                                              .remove(addon.nama);
-                                        } else {
-                                          _selectedAddonNames.add(addon.nama);
-                                          if (addon.hasInventoryLink &&
-                                              widget.inventory.isNotEmpty) {
-                                            final inv =
-                                                invById[addon.inventoryItemId];
-                                            final cap = inv == null ||
-                                                    addon.jumlahPakai <= 0
-                                                ? 0
-                                                : (inv.stokSaatIni /
-                                                        addon.jumlahPakai)
-                                                    .floor();
-                                            if (cap > 0 && _qty > cap) {
-                                              _qty = cap;
-                                            }
+                              ...availableAddons.map((addon) {
+                                final addonAvailable =
+                                    addon.isAvailableWithInventory(
+                                  widget.inventory,
+                                  inventoryById: invById,
+                                );
+                                final selected = addonAvailable &&
+                                    _selectedAddonNames.contains(addon.nama);
+                                return buildCheckboxRow(
+                                  label: addon.nama,
+                                  priceLabel: addon.formattedPriceLabel,
+                                  selected: selected,
+                                  available: widget.isOrderable && addonAvailable,
+                                  onTap: () {
+                                    setState(() {
+                                      if (selected) {
+                                        _selectedAddonNames.remove(addon.nama);
+                                      } else {
+                                        _selectedAddonNames.add(addon.nama);
+                                        if (addon.hasInventoryLink &&
+                                            widget.inventory.isNotEmpty) {
+                                          final inv =
+                                              invById[addon.inventoryItemId];
+                                          final cap = inv == null ||
+                                                  addon.jumlahPakai <= 0
+                                              ? 0
+                                              : (inv.stokSaatIni /
+                                                      addon.jumlahPakai)
+                                                  .floor();
+                                          if (cap > 0 && _qty > cap) {
+                                            _qty = cap;
                                           }
                                         }
-                                      });
-                                    },
-                                    child: Text(
-                                      addonAvailable
-                                          ? '${addon.nama} (${addon.formattedPriceLabel})'
-                                          : '${addon.nama} (Habis)',
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: selected
-                                            ? FontWeight.w700
-                                            : FontWeight.w600,
-                                        color: !addonAvailable
-                                            ? Colors.grey.shade500
-                                            : (selected
-                                                ? CustomerColors.espresso
-                                                : CustomerColors.mutedText),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
+                                      }
+                                    });
+                                  },
+                                );
+                              }),
                             ],
                             const SizedBox(height: 20),
                             TextField(

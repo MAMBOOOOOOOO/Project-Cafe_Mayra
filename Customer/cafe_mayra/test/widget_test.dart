@@ -1045,13 +1045,15 @@ void main() {
 
     expect(find.text('Level Gula'), findsNothing);
     expect(find.text('Level Es / Suhu'), findsNothing);
-    expect(find.text('Gula (Gratis)'), findsOneWidget);
-    expect(find.text('Hazelnut Syrup (+Rp 6.000)'), findsOneWidget);
+    expect(find.text('Gula'), findsOneWidget);
+    expect(find.text('Gratis'), findsOneWidget);
+    expect(find.text('Hazelnut Syrup'), findsOneWidget);
+    expect(find.text('+Rp 6.000'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Gula (Gratis)'));
-    await tester.tap(find.text('Gula (Gratis)'));
-    await tester.ensureVisible(find.text('Hazelnut Syrup (+Rp 6.000)'));
-    await tester.tap(find.text('Hazelnut Syrup (+Rp 6.000)'));
+    await tester.ensureVisible(find.text('Gula'));
+    await tester.tap(find.text('Gula'));
+    await tester.ensureVisible(find.text('Hazelnut Syrup'));
+    await tester.tap(find.text('Hazelnut Syrup'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.textContaining('Tambah •'));
@@ -1815,8 +1817,8 @@ void main() {
     await tester.tap(find.text('Cafe Latte Varian'));
     await tester.pumpAndSettle();
     expect(find.text('Hot 12oz'), findsOneWidget);
-    expect(find.text('Habis'), findsOneWidget);
-    expect(find.text('Oat Milk (Habis)'), findsOneWidget);
+    expect(find.text('Oat Milk'), findsOneWidget);
+    expect(find.text('Habis'), findsNWidgets(2));
     expect(find.textContaining('Tambah •'), findsOneWidget);
   });
 
