@@ -309,13 +309,19 @@ class OrderRepository {
         );
       }
 
-      // 4) Selected add-on ingredients (both Add-On Groups & standalone custom add-ons)
+      // 4) Selected add-on ingredients & service packaging (Pilihan Wajib / Add-On)
       if (item.selectedAddons.isNotEmpty) {
         for (final chosenAddon in item.selectedAddons) {
           final matched =
               effectiveSettings.matchSelectedAddonOption(menu, chosenAddon);
-          if (matched != null && matched.hasInventoryLink) {
-            addUsage(matched.inventoryItemId, matched.jumlahPakai * item.qty);
+          if (matched != null) {
+            if (matched.hasInventoryLink) {
+              addUsage(matched.inventoryItemId, matched.jumlahPakai * item.qty);
+            }
+            final pack = matched.packagingForService(order.tipeLayanan);
+            if (pack != null) {
+              addUsage(pack.inventoryItemId, pack.qty * item.qty);
+            }
           }
         }
       }

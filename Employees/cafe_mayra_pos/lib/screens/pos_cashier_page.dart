@@ -712,6 +712,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                   final optAvailable = opt.isAvailableWithInventory(
                     _branchInventory,
                     inventoryById: invById,
+                    serviceType: _serviceType,
                   );
                   final chosenSet =
                       chosenGroupOptionNames[group.groupId] ?? <String>{};
@@ -812,6 +813,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                   final optAvailable = opt.isAvailableWithInventory(
                     _branchInventory,
                     inventoryById: invById,
+                    serviceType: _serviceType,
                   );
                   final chosenSet =
                       chosenGroupOptionNames[group.groupId] ?? <String>{};

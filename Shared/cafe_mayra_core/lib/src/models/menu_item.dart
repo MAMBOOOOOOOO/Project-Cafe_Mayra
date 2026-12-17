@@ -39,6 +39,12 @@ class MenuAddonOption {
     this.inventoryItemId = '',
     this.namaBahan = '',
     this.jumlahPakai = 0,
+    this.dineInPackagingInventoryItemId = '',
+    this.dineInPackagingNamaBahan = '',
+    this.dineInPackagingQty = 1,
+    this.takeawayPackagingInventoryItemId = '',
+    this.takeawayPackagingNamaBahan = '',
+    this.takeawayPackagingQty = 1,
   });
 
   final String nama;
@@ -46,9 +52,44 @@ class MenuAddonOption {
   final String inventoryItemId;
   final String namaBahan;
   final double jumlahPakai;
+  final String dineInPackagingInventoryItemId;
+  final String dineInPackagingNamaBahan;
+  final double dineInPackagingQty;
+  final String takeawayPackagingInventoryItemId;
+  final String takeawayPackagingNamaBahan;
+  final double takeawayPackagingQty;
 
   bool get hasInventoryLink =>
       inventoryItemId.trim().isNotEmpty && jumlahPakai > 0;
+
+  ({String inventoryItemId, String namaBahan, double qty})? packagingForService(
+    ServiceType serviceType,
+  ) {
+    if (serviceType == ServiceType.dineIn) {
+      final id = dineInPackagingInventoryItemId.trim();
+      if (id.isEmpty) return null;
+      return (
+        inventoryItemId: id,
+        namaBahan: dineInPackagingNamaBahan.trim(),
+        qty: dineInPackagingQty > 0 ? dineInPackagingQty : 1,
+      );
+    }
+    final id = takeawayPackagingInventoryItemId.trim();
+    if (id.isEmpty) return null;
+    return (
+      inventoryItemId: id,
+      namaBahan: takeawayPackagingNamaBahan.trim(),
+      qty: takeawayPackagingQty > 0 ? takeawayPackagingQty : 1,
+    );
+  }
+
+  List<String> get referencedInventoryIds => [
+        if (hasInventoryLink) inventoryItemId.trim(),
+        if (dineInPackagingInventoryItemId.trim().isNotEmpty)
+          dineInPackagingInventoryItemId.trim(),
+        if (takeawayPackagingInventoryItemId.trim().isNotEmpty)
+          takeawayPackagingInventoryItemId.trim(),
+      ];
 
   String get formattedPriceLabel =>
       harga <= 0 ? 'Gratis' : '+${CurrencyFormatter.formatIdr(harga)}';
@@ -56,15 +97,30 @@ class MenuAddonOption {
   bool isAvailableWithInventory(
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
+    ServiceType? serviceType,
   }) {
-    if (!hasInventoryLink) return true;
-    final inv = InventoryItem.findMatch(
-      inventory,
-      inventoryItemId,
-      lookupMap: inventoryById,
-      namaBahan: namaBahan,
-    );
-    return inv != null && inv.stokSaatIni >= jumlahPakai;
+    if (hasInventoryLink) {
+      final inv = InventoryItem.findMatch(
+        inventory,
+        inventoryItemId,
+        lookupMap: inventoryById,
+        namaBahan: namaBahan,
+      );
+      if (inv == null || inv.stokSaatIni < jumlahPakai) return false;
+    }
+    if (serviceType != null) {
+      final pack = packagingForService(serviceType);
+      if (pack != null) {
+        final packInv = InventoryItem.findMatch(
+          inventory,
+          pack.inventoryItemId,
+          lookupMap: inventoryById,
+          namaBahan: pack.namaBahan,
+        );
+        if (packInv == null || packInv.stokSaatIni < pack.qty) return false;
+      }
+    }
+    return true;
   }
 
   MenuAddonOption copyWith({
@@ -73,6 +129,12 @@ class MenuAddonOption {
     String? inventoryItemId,
     String? namaBahan,
     double? jumlahPakai,
+    String? dineInPackagingInventoryItemId,
+    String? dineInPackagingNamaBahan,
+    double? dineInPackagingQty,
+    String? takeawayPackagingInventoryItemId,
+    String? takeawayPackagingNamaBahan,
+    double? takeawayPackagingQty,
   }) {
     return MenuAddonOption(
       nama: nama ?? this.nama,
@@ -80,6 +142,16 @@ class MenuAddonOption {
       inventoryItemId: inventoryItemId ?? this.inventoryItemId,
       namaBahan: namaBahan ?? this.namaBahan,
       jumlahPakai: jumlahPakai ?? this.jumlahPakai,
+      dineInPackagingInventoryItemId:
+          dineInPackagingInventoryItemId ?? this.dineInPackagingInventoryItemId,
+      dineInPackagingNamaBahan:
+          dineInPackagingNamaBahan ?? this.dineInPackagingNamaBahan,
+      dineInPackagingQty: dineInPackagingQty ?? this.dineInPackagingQty,
+      takeawayPackagingInventoryItemId: takeawayPackagingInventoryItemId ??
+          this.takeawayPackagingInventoryItemId,
+      takeawayPackagingNamaBahan:
+          takeawayPackagingNamaBahan ?? this.takeawayPackagingNamaBahan,
+      takeawayPackagingQty: takeawayPackagingQty ?? this.takeawayPackagingQty,
     );
   }
 
@@ -90,12 +162,28 @@ class MenuAddonOption {
   static const List<MenuAddonOption> defaultFoodAddons = [];
 
   factory MenuAddonOption.fromMap(Map<String, dynamic> map) {
+    final dineQty =
+        ((map['dine_in_packaging_qty'] as num?) ?? 1).toDouble();
+    final takeQty =
+        ((map['takeaway_packaging_qty'] as num?) ?? 1).toDouble();
     return MenuAddonOption(
       nama: ((map['nama'] as String?) ?? '').trim(),
       harga: ((map['harga'] as num?) ?? 0).toDouble(),
       inventoryItemId: ((map['inventory_item_id'] as String?) ?? '').trim(),
       namaBahan: ((map['nama_bahan'] as String?) ?? '').trim(),
       jumlahPakai: ((map['jumlah_pakai'] as num?) ?? 0).toDouble(),
+      dineInPackagingInventoryItemId:
+          ((map['dine_in_packaging_inventory_item_id'] as String?) ?? '')
+              .trim(),
+      dineInPackagingNamaBahan:
+          ((map['dine_in_packaging_nama_bahan'] as String?) ?? '').trim(),
+      dineInPackagingQty: dineQty > 0 ? dineQty : 1,
+      takeawayPackagingInventoryItemId:
+          ((map['takeaway_packaging_inventory_item_id'] as String?) ?? '')
+              .trim(),
+      takeawayPackagingNamaBahan:
+          ((map['takeaway_packaging_nama_bahan'] as String?) ?? '').trim(),
+      takeawayPackagingQty: takeQty > 0 ? takeQty : 1,
     );
   }
 
@@ -107,6 +195,22 @@ class MenuAddonOption {
         'inventory_item_id': inventoryItemId.trim(),
       if (namaBahan.trim().isNotEmpty) 'nama_bahan': namaBahan.trim(),
       if (jumlahPakai > 0) 'jumlah_pakai': jumlahPakai,
+      if (dineInPackagingInventoryItemId.trim().isNotEmpty) ...{
+        'dine_in_packaging_inventory_item_id':
+            dineInPackagingInventoryItemId.trim(),
+        if (dineInPackagingNamaBahan.trim().isNotEmpty)
+          'dine_in_packaging_nama_bahan': dineInPackagingNamaBahan.trim(),
+        'dine_in_packaging_qty':
+            dineInPackagingQty > 0 ? dineInPackagingQty : 1,
+      },
+      if (takeawayPackagingInventoryItemId.trim().isNotEmpty) ...{
+        'takeaway_packaging_inventory_item_id':
+            takeawayPackagingInventoryItemId.trim(),
+        if (takeawayPackagingNamaBahan.trim().isNotEmpty)
+          'takeaway_packaging_nama_bahan': takeawayPackagingNamaBahan.trim(),
+        'takeaway_packaging_qty':
+            takeawayPackagingQty > 0 ? takeawayPackagingQty : 1,
+      },
     };
   }
 }
@@ -603,9 +707,7 @@ class MenuItemModel {
     }
     for (final group in requiredGroups ?? const <AddonGroupTemplate>[]) {
       for (final opt in group.options) {
-        if (opt.hasInventoryLink) {
-          ids.add(opt.inventoryItemId.trim());
-        }
+        ids.addAll(opt.referencedInventoryIds);
       }
     }
     if (hasTakeawayPackaging) {

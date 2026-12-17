@@ -890,6 +890,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
             final optAvailable = opt.isAvailableWithInventory(
               widget.inventory,
               inventoryById: invById,
+              serviceType: widget.serviceType,
             );
             final chosen =
                 _selectedGroupOptions[group.groupId] ?? const <String>{};
@@ -916,6 +917,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
             final optAvailable = opt.isAvailableWithInventory(
               widget.inventory,
               inventoryById: invById,
+              serviceType: widget.serviceType,
             );
             final chosen =
                 _selectedGroupOptions[group.groupId] ?? const <String>{};

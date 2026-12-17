@@ -5000,7 +5000,7 @@ void main() {
   });
 
   testWidgets(
-      'MenuManagementPage filters Kemasan dropdown strictly and saves additive extraResep per variant',
+      'MenuManagementPage filters Kemasan dropdown strictly and saves Dine-In & Takeaway packaging in Pilihan Wajib Customer',
       (tester) async {
     tester.view.physicalSize = const Size(1280, 960);
     tester.view.devicePixelRatio = 1.0;
@@ -5045,9 +5045,6 @@ void main() {
           jumlahPakai: 14,
         ),
       ],
-      variants: [
-        MenuVariantOption(nama: 'Regular', harga: 22000),
-      ],
     );
 
     MenuItemModel? savedMenu;
@@ -5069,9 +5066,25 @@ void main() {
     await tester.tap(find.byTooltip('Edit Menu & Resep').first);
     await tester.pumpAndSettle();
 
-    // Verify Kemasan Dine-In dropdown strictly contains ONLY Stok Kemasan (no Biji Kopi).
-    await tester.ensureVisible(find.text('Tanpa Kemasan Dine-In').first);
-    await tester.tap(find.text('Tanpa Kemasan Dine-In').first);
+    expect(find.text('Ukuran & Kemasan'), findsNothing);
+
+    await tester.ensureVisible(find.text('Tambah Grup Pilihan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tambah Grup Pilihan'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Nama Display'),
+      'Ukuran',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Opsi 1'),
+      'Regular',
+    );
+
+    // Verify Kemasan Dine-In dropdown in Pilihan Wajib Customer strictly contains ONLY Stok Kemasan.
+    await tester.ensureVisible(find.text('Tanpa Kemasan Dine-In').last);
+    await tester.tap(find.text('Tanpa Kemasan Dine-In').last);
     await tester.pumpAndSettle();
     expect(find.text('Cup Iced PET 16oz + Lid (pcs)'), findsOneWidget);
     expect(
@@ -5081,59 +5094,58 @@ void main() {
     await tester.tap(find.text('Cup Iced PET 16oz + Lid (pcs)').last);
     await tester.pumpAndSettle();
 
-    // Add variant 2 (Medium) and add +4 gram Biji Kopi on top of normal 14g.
-    await tester.ensureVisible(find.text('Tambah varian'));
-    await tester.tap(find.text('Tambah varian'));
+    // Select Kemasan Takeaway in Pilihan Wajib Customer as well.
+    await tester.ensureVisible(find.text('Tanpa Kemasan Takeaway').last);
+    await tester.tap(find.text('Tanpa Kemasan Takeaway').last);
     await tester.pumpAndSettle();
-
-    await tester.ensureVisible(find.text('Ukuran 2'));
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Nama Ukuran').last,
-      'Medium',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Harga Varian (Rp)').last,
-      '26000',
-    );
-    await Scrollable.ensureVisible(
-      tester.element(find.byTooltip('Tambah bahan ke varian').last),
-      alignment: 0.4,
-    );
+    await tester.tap(find.text('Cup Iced PET 16oz + Lid (pcs)').last);
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, '+ Takaran').last,
-      '4',
-    );
-    await tester.tap(find.byTooltip('Tambah bahan ke varian').last);
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text('+ 4 gram Biji Kopi Arabica (Total: 18 gram)'),
-      findsOneWidget,
-    );
 
     await tester.tap(find.text('Simpan'));
     await tester.pumpAndSettle();
 
     expect(savedMenu, isNotNull);
-    expect(savedMenu!.variants!.length, 2);
-    expect(savedMenu!.variants![1].nama, 'Medium');
-    expect(savedMenu!.variants![1].extraResep.length, 1);
-    expect(savedMenu!.variants![1].extraResep.first.jumlahPakai, 4);
+    expect(savedMenu!.requiredGroups, isNotNull);
+    expect(savedMenu!.requiredGroups!.first.judul, 'Ukuran');
+    final opt = savedMenu!.requiredGroups!.first.options.first;
+    expect(opt.nama, 'Regular');
+    expect(opt.dineInPackagingInventoryItemId, 'inv_cup16');
+    expect(opt.takeawayPackagingInventoryItemId, 'inv_cup16');
 
-    // Barista kitchen ticket reflects combined 18 gram for Medium Americano.
-    final lines = ThermalPrinterService.recipeLinesForItem(
-      const OrderItem(
-        menuId: 'm_ame',
-        namaMenu: 'Americano',
-        hargaSatuan: 26000,
-        qty: 1,
-        cupSize: 'Medium',
+    final usage = OrderRepository.computeInventoryUsage(
+      OrderModel(
+        orderId: 'ord_pack',
+        orderNumber: 'TRX-1',
+        customerId: 'c1',
+        customerName: 'Budi',
+        kasirId: 'k1',
+        tipeOrder: OrderType.posWeb,
+        tipeLayanan: ServiceType.dineIn,
+        items: const [
+          OrderItem(
+            menuId: 'm_ame',
+            namaMenu: 'Americano',
+            hargaSatuan: 22000,
+            qty: 2,
+            selectedAddons: ['Ukuran: Regular'],
+          ),
+        ],
+        subtotal: 44000,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: 44000,
+        metodeBayar: PaymentMethod.tunai,
+        uangDiterima: 44000,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.menunggu,
+        createdAt: now,
       ),
-      menus: [savedMenu!],
-      inventory: inventory,
+      [savedMenu!],
     );
-    expect(lines, contains('Biji Kopi Arabica: 18 gram'));
+    expect(usage['inv_kopi'], 28);
+    expect(usage['inv_cup16'], 2);
   });
 
   testWidgets(
