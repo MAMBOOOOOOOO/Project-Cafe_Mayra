@@ -3180,5 +3180,154 @@ void main() {
         InventoryItem.branchCopyId('inv_cup', 'cabang_baru'),
       );
     });
+
+    test(
+        'RequiredCombinationPackagingRule round-trips, enforces stock/availability, and deducts ICE vs HOT cups',
+        () {
+      final now = DateTime(2026, 12, 17);
+      final inventory = [
+        InventoryItem(
+          itemId: 'inv_ice_cup_20',
+          namaBahan: 'ICE CUP (20 Oz)',
+          kategori: InventoryCategory.kemasan,
+          stokSaatIni: 10,
+          satuan: 'pcs',
+          batasMinimum: 2,
+          updatedAt: now,
+        ),
+        InventoryItem(
+          itemId: 'inv_hot_cup_15',
+          namaBahan: 'HOT CUP (15 Oz)',
+          kategori: InventoryCategory.kemasan,
+          stokSaatIni: 0,
+          satuan: 'pcs',
+          batasMinimum: 2,
+          updatedAt: now,
+        ),
+      ];
+
+      const tempGroup = AddonGroupTemplate(
+        groupId: 'req_temp',
+        judul: 'Temperatur',
+        options: [
+          MenuAddonOption(nama: 'ICE', harga: 0),
+          MenuAddonOption(nama: 'HOT', harga: 0),
+        ],
+      );
+      const sizeGroup = AddonGroupTemplate(
+        groupId: 'req_size',
+        judul: 'SIZE',
+        options: [
+          MenuAddonOption(nama: 'NORMAL', harga: 0),
+          MenuAddonOption(nama: 'JUMBO', harga: 5000),
+        ],
+      );
+
+      final menu = MenuItemModel(
+        menuId: 'm_combo',
+        nama: 'Americano Custom',
+        kategori: 'Coffee',
+        harga: 20000,
+        deskripsi: 'Custom coffee',
+        gambarUrl: '',
+        isAvailable: true,
+        requiredGroups: const [tempGroup, sizeGroup],
+        requiredCombinationRules: const [
+          RequiredCombinationPackagingRule(
+            selections: {'req_temp': 'ICE', 'req_size': 'NORMAL'},
+            dineInPackagingInventoryItemId: 'inv_ice_cup_20',
+            dineInPackagingNamaBahan: 'ICE CUP (20 Oz)',
+            takeawayPackagingInventoryItemId: 'inv_ice_cup_20',
+            takeawayPackagingNamaBahan: 'ICE CUP (20 Oz)',
+          ),
+          RequiredCombinationPackagingRule(
+            selections: {'req_temp': 'HOT', 'req_size': 'NORMAL'},
+            dineInPackagingInventoryItemId: 'inv_hot_cup_15',
+            dineInPackagingNamaBahan: 'HOT CUP (15 Oz)',
+            takeawayPackagingInventoryItemId: 'inv_hot_cup_15',
+            takeawayPackagingNamaBahan: 'HOT CUP (15 Oz)',
+          ),
+          RequiredCombinationPackagingRule(
+            selections: {'req_temp': 'HOT', 'req_size': 'JUMBO'},
+            isAvailable: false,
+          ),
+        ],
+      );
+
+      final decoded = MenuItemModel.fromMap(menu.toMap());
+      expect(decoded.requiredCombinationRules.length, 3);
+      expect(
+        decoded.referencedInventoryIds,
+        containsAll(['inv_ice_cup_20', 'inv_hot_cup_15']),
+      );
+
+      // ICE + NORMAL is available (10 pcs ICE CUP 20oz)
+      final iceNormalCheck = decoded.checkRequiredOptionAvailability(
+        group: sizeGroup,
+        option: sizeGroup.options[0],
+        currentSelectionsByGroupId: const {'req_temp': 'ICE'},
+        inventory: inventory,
+        serviceType: ServiceType.dineIn,
+      );
+      expect(iceNormalCheck.available, isTrue);
+
+      // HOT + NORMAL is Habis (0 pcs HOT CUP 15oz)
+      final hotNormalCheck = decoded.checkRequiredOptionAvailability(
+        group: sizeGroup,
+        option: sizeGroup.options[0],
+        currentSelectionsByGroupId: const {'req_temp': 'HOT'},
+        inventory: inventory,
+        serviceType: ServiceType.dineIn,
+      );
+      expect(hotNormalCheck.available, isFalse);
+      expect(hotNormalCheck.unavailableLabel, 'Habis');
+
+      // HOT + JUMBO is Tidak Tersedia
+      final hotJumboCheck = decoded.checkRequiredOptionAvailability(
+        group: sizeGroup,
+        option: sizeGroup.options[1],
+        currentSelectionsByGroupId: const {'req_temp': 'HOT'},
+        inventory: inventory,
+        serviceType: ServiceType.dineIn,
+      );
+      expect(hotJumboCheck.available, isFalse);
+      expect(hotJumboCheck.unavailableLabel, 'Tidak Tersedia');
+
+      // Order usage deducts ICE CUP (20 Oz) for ICE + NORMAL
+      final usage = OrderRepository.computeInventoryUsage(
+        OrderModel(
+          orderId: 'o1',
+          orderNumber: 'TRX-1',
+          customerId: 'c1',
+          customerName: 'Budi',
+          kasirId: 'k1',
+          tipeOrder: OrderType.posWeb,
+          tipeLayanan: ServiceType.takeaway,
+          items: const [
+            OrderItem(
+              menuId: 'm_combo',
+              namaMenu: 'Americano Custom',
+              hargaSatuan: 20000,
+              qty: 3,
+              selectedAddons: ['Temperatur: ICE', 'SIZE: NORMAL'],
+            ),
+          ],
+          subtotal: 60000,
+          diskon: 0,
+          pajak: 0,
+          biayaLayanan: 0,
+          totalHarga: 60000,
+          metodeBayar: PaymentMethod.tunai,
+          uangDiterima: 60000,
+          kembalian: 0,
+          statusBayar: PaymentStatus.lunas,
+          statusPesanan: OrderStatus.menunggu,
+          createdAt: now,
+        ),
+        [decoded],
+      );
+      expect(usage['inv_ice_cup_20'], 3);
+      expect(usage['inv_hot_cup_15'], isNull);
+    });
   });
 }

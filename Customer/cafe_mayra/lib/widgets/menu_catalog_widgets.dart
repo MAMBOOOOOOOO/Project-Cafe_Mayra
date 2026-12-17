@@ -906,6 +906,14 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
         ];
       }
 
+      final currentReqSelections = <String, String>{
+        for (final rg in widget.menu.requiredGroups ?? const <AddonGroupTemplate>[])
+          if ((_selectedGroupOptions[rg.groupId] ?? const <String>{}).isNotEmpty)
+            rg.groupId: _selectedGroupOptions[rg.groupId]!.first,
+      };
+      final isRequiredGroup = (widget.menu.requiredGroups ?? const [])
+          .any((rg) => rg.groupId == group.groupId);
+
       return [
         const SizedBox(height: 20),
         _buildSectionHeader(group.judul, group.ruleBadgeLabel),
@@ -914,11 +922,24 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
           itemCount: group.options.length,
           itemBuilder: (idx) {
             final opt = group.options[idx];
-            final optAvailable = opt.isAvailableWithInventory(
-              widget.inventory,
-              inventoryById: invById,
-              serviceType: widget.serviceType,
-            );
+            final check = isRequiredGroup
+                ? widget.menu.checkRequiredOptionAvailability(
+                    group: group,
+                    option: opt,
+                    currentSelectionsByGroupId: currentReqSelections,
+                    inventory: widget.inventory,
+                    inventoryById: invById,
+                    serviceType: widget.serviceType,
+                  )
+                : (
+                    available: opt.isAvailableWithInventory(
+                      widget.inventory,
+                      inventoryById: invById,
+                      serviceType: widget.serviceType,
+                    ),
+                    unavailableLabel: 'Habis',
+                  );
+            final optAvailable = check.available;
             final chosen =
                 _selectedGroupOptions[group.groupId] ?? const <String>{};
             final isSelected = optAvailable && chosen.contains(opt.nama);
@@ -945,7 +966,9 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    optAvailable ? opt.formattedPriceLabel : 'Habis',
+                    optAvailable
+                        ? opt.formattedPriceLabel
+                        : (check.unavailableLabel ?? 'Habis'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11.5,

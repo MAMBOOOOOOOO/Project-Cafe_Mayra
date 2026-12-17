@@ -627,6 +627,155 @@ class MenuVariantOption {
   }
 }
 
+/// Optional combination-based packaging & availability rule for a menu product
+/// with multiple `Pilihan Wajib Customer` groups (e.g. `Temperatur: ICE` +
+/// `SIZE: NORMAL` -> `ICE CUP 20oz`, `Temperatur: HOT` + `SIZE: NORMAL` ->
+/// `HOT CUP 15oz`).
+class RequiredCombinationPackagingRule {
+  const RequiredCombinationPackagingRule({
+    this.selections = const {},
+    this.isAvailable = true,
+    this.dineInPackagingInventoryItemId = '',
+    this.dineInPackagingNamaBahan = '',
+    this.dineInPackagingQty = 1,
+    this.takeawayPackagingInventoryItemId = '',
+    this.takeawayPackagingNamaBahan = '',
+    this.takeawayPackagingQty = 1,
+  });
+
+  /// Map of `groupId -> optionName` that activates this rule.
+  final Map<String, String> selections;
+  final bool isAvailable;
+  final String dineInPackagingInventoryItemId;
+  final String dineInPackagingNamaBahan;
+  final double dineInPackagingQty;
+  final String takeawayPackagingInventoryItemId;
+  final String takeawayPackagingNamaBahan;
+  final double takeawayPackagingQty;
+
+  ({String inventoryItemId, String namaBahan, double qty})? packagingForService(
+    ServiceType serviceType,
+  ) {
+    if (serviceType == ServiceType.dineIn) {
+      final id = dineInPackagingInventoryItemId.trim();
+      if (id.isEmpty) return null;
+      return (
+        inventoryItemId: id,
+        namaBahan: dineInPackagingNamaBahan.trim(),
+        qty: dineInPackagingQty > 0 ? dineInPackagingQty : 1,
+      );
+    }
+    final id = takeawayPackagingInventoryItemId.trim();
+    if (id.isEmpty) return null;
+    return (
+      inventoryItemId: id,
+      namaBahan: takeawayPackagingNamaBahan.trim(),
+      qty: takeawayPackagingQty > 0 ? takeawayPackagingQty : 1,
+    );
+  }
+
+  List<String> get referencedInventoryIds => [
+        if (dineInPackagingInventoryItemId.trim().isNotEmpty)
+          dineInPackagingInventoryItemId.trim(),
+        if (takeawayPackagingInventoryItemId.trim().isNotEmpty)
+          takeawayPackagingInventoryItemId.trim(),
+      ];
+
+  bool matchesSelections(Map<String, String> chosenByGroupId) {
+    if (selections.isEmpty) return false;
+    final normalizedChosen = <String, String>{
+      for (final entry in chosenByGroupId.entries)
+        entry.key.trim().toLowerCase(): entry.value.trim().toLowerCase(),
+    };
+    for (final req in selections.entries) {
+      final key = req.key.trim().toLowerCase();
+      final val = req.value.trim().toLowerCase();
+      if (key.isEmpty || val.isEmpty) return false;
+      if (normalizedChosen[key] != val) return false;
+    }
+    return true;
+  }
+
+  RequiredCombinationPackagingRule copyWith({
+    Map<String, String>? selections,
+    bool? isAvailable,
+    String? dineInPackagingInventoryItemId,
+    String? dineInPackagingNamaBahan,
+    double? dineInPackagingQty,
+    String? takeawayPackagingInventoryItemId,
+    String? takeawayPackagingNamaBahan,
+    double? takeawayPackagingQty,
+  }) {
+    return RequiredCombinationPackagingRule(
+      selections: selections ?? this.selections,
+      isAvailable: isAvailable ?? this.isAvailable,
+      dineInPackagingInventoryItemId:
+          dineInPackagingInventoryItemId ?? this.dineInPackagingInventoryItemId,
+      dineInPackagingNamaBahan:
+          dineInPackagingNamaBahan ?? this.dineInPackagingNamaBahan,
+      dineInPackagingQty: dineInPackagingQty ?? this.dineInPackagingQty,
+      takeawayPackagingInventoryItemId: takeawayPackagingInventoryItemId ??
+          this.takeawayPackagingInventoryItemId,
+      takeawayPackagingNamaBahan:
+          takeawayPackagingNamaBahan ?? this.takeawayPackagingNamaBahan,
+      takeawayPackagingQty: takeawayPackagingQty ?? this.takeawayPackagingQty,
+    );
+  }
+
+  factory RequiredCombinationPackagingRule.fromMap(Map<String, dynamic> map) {
+    final rawSelections = map['selections'] as Map<dynamic, dynamic>? ?? const {};
+    final parsedSelections = <String, String>{};
+    for (final entry in rawSelections.entries) {
+      final k = entry.key.toString().trim();
+      final v = (entry.value ?? '').toString().trim();
+      if (k.isNotEmpty && v.isNotEmpty) {
+        parsedSelections[k] = v;
+      }
+    }
+    final dineQty = ((map['dine_in_packaging_qty'] as num?) ?? 1).toDouble();
+    final takeQty = ((map['takeaway_packaging_qty'] as num?) ?? 1).toDouble();
+    return RequiredCombinationPackagingRule(
+      selections: parsedSelections,
+      isAvailable: (map['is_available'] as bool?) ?? true,
+      dineInPackagingInventoryItemId:
+          ((map['dine_in_packaging_inventory_item_id'] as String?) ?? '')
+              .trim(),
+      dineInPackagingNamaBahan:
+          ((map['dine_in_packaging_nama_bahan'] as String?) ?? '').trim(),
+      dineInPackagingQty: dineQty > 0 ? dineQty : 1,
+      takeawayPackagingInventoryItemId:
+          ((map['takeaway_packaging_inventory_item_id'] as String?) ?? '')
+              .trim(),
+      takeawayPackagingNamaBahan:
+          ((map['takeaway_packaging_nama_bahan'] as String?) ?? '').trim(),
+      takeawayPackagingQty: takeQty > 0 ? takeQty : 1,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    final cleanDineId = dineInPackagingInventoryItemId.trim();
+    final cleanTakeId = takeawayPackagingInventoryItemId.trim();
+    return {
+      'selections': selections,
+      'is_available': isAvailable,
+      if (cleanDineId.isNotEmpty) ...{
+        'dine_in_packaging_inventory_item_id': cleanDineId,
+        if (dineInPackagingNamaBahan.trim().isNotEmpty)
+          'dine_in_packaging_nama_bahan': dineInPackagingNamaBahan.trim(),
+        'dine_in_packaging_qty':
+            dineInPackagingQty > 0 ? dineInPackagingQty : 1,
+      },
+      if (cleanTakeId.isNotEmpty) ...{
+        'takeaway_packaging_inventory_item_id': cleanTakeId,
+        if (takeawayPackagingNamaBahan.trim().isNotEmpty)
+          'takeaway_packaging_nama_bahan': takeawayPackagingNamaBahan.trim(),
+        'takeaway_packaging_qty':
+            takeawayPackagingQty > 0 ? takeawayPackagingQty : 1,
+      },
+    };
+  }
+}
+
 class MenuItemModel {
   const MenuItemModel({
     required this.menuId,
@@ -642,6 +791,7 @@ class MenuItemModel {
     this.largeUpcharge = 5000,
     this.variants,
     this.requiredGroups,
+    this.requiredCombinationRules = const [],
     this.addonGroupIds = const [],
     this.customAddons,
     required this.deskripsi,
@@ -673,6 +823,9 @@ class MenuItemModel {
   /// e.g. `Temperatur`, `Ukuran`, `Beans`, `Level Gula`) configured directly on
   /// the menu item rather than via shared add-on templates.
   final List<AddonGroupTemplate>? requiredGroups;
+  /// Optional combination-based packaging & availability overrides across
+  /// multiple [requiredGroups] (e.g. `Temperatur` + `SIZE`).
+  final List<RequiredCombinationPackagingRule> requiredCombinationRules;
   /// IDs of [AddonGroupTemplate]s enabled for this menu product.
   final List<String> addonGroupIds;
   final List<MenuAddonOption>? customAddons;
@@ -710,6 +863,9 @@ class MenuItemModel {
         ids.addAll(opt.referencedInventoryIds);
       }
     }
+    for (final rule in requiredCombinationRules) {
+      ids.addAll(rule.referencedInventoryIds);
+    }
     if (hasTakeawayPackaging) {
       ids.add(takeawayPackagingInventoryItemId.trim());
     }
@@ -719,6 +875,90 @@ class MenuItemModel {
       }
     }
     return ids;
+  }
+
+  RequiredCombinationPackagingRule? matchRequiredCombinationRule(
+    Map<String, String> chosenByGroupId,
+  ) {
+    if (requiredCombinationRules.isEmpty || chosenByGroupId.isEmpty) {
+      return null;
+    }
+    RequiredCombinationPackagingRule? best;
+    for (final rule in requiredCombinationRules) {
+      if (rule.matchesSelections(chosenByGroupId)) {
+        if (best == null || rule.selections.length >= best.selections.length) {
+          best = rule;
+        }
+      }
+    }
+    return best;
+  }
+
+  Map<String, String> extractRequiredSelectionsFromAddons(
+    List<String> selectedAddons,
+  ) {
+    final groups = requiredGroups ?? const <AddonGroupTemplate>[];
+    if (groups.isEmpty || selectedAddons.isEmpty) return const {};
+    final out = <String, String>{};
+    for (final raw in selectedAddons) {
+      final clean = raw.trim();
+      final colonIdx = clean.indexOf(':');
+      if (colonIdx <= 0) continue;
+      final judulLower = clean.substring(0, colonIdx).trim().toLowerCase();
+      final optName = clean.substring(colonIdx + 1).trim();
+      if (optName.isEmpty) continue;
+      for (final g in groups) {
+        if (g.judul.trim().toLowerCase() == judulLower) {
+          out[g.groupId] = optName;
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  ({bool available, String? unavailableLabel}) checkRequiredOptionAvailability({
+    required AddonGroupTemplate group,
+    required MenuAddonOption option,
+    required Map<String, String> currentSelectionsByGroupId,
+    required List<InventoryItem> inventory,
+    Map<String, InventoryItem>? inventoryById,
+    ServiceType? serviceType,
+  }) {
+    if (!option.isAvailableWithInventory(
+      inventory,
+      inventoryById: inventoryById,
+      serviceType: serviceType,
+    )) {
+      return (available: false, unavailableLabel: 'Habis');
+    }
+    if (requiredCombinationRules.isNotEmpty) {
+      final candidate = <String, String>{
+        ...currentSelectionsByGroupId,
+        group.groupId: option.nama,
+      };
+      final matched = matchRequiredCombinationRule(candidate);
+      if (matched != null) {
+        if (!matched.isAvailable) {
+          return (available: false, unavailableLabel: 'Tidak Tersedia');
+        }
+        if (serviceType != null) {
+          final pack = matched.packagingForService(serviceType);
+          if (pack != null) {
+            final packInv = InventoryItem.findMatch(
+              inventory,
+              pack.inventoryItemId,
+              lookupMap: inventoryById,
+              namaBahan: pack.namaBahan,
+            );
+            if (packInv == null || packInv.stokSaatIni < pack.qty) {
+              return (available: false, unavailableLabel: 'Habis');
+            }
+          }
+        }
+      }
+    }
+    return (available: true, unavailableLabel: null);
   }
 
   bool isAvailableInBranch(String targetBranchId) {
@@ -1129,6 +1369,12 @@ class MenuItemModel {
               .where((g) => g.judul.isNotEmpty && g.options.isNotEmpty)
               .toList()
           : null,
+      requiredCombinationRules:
+          (map['required_combination_rules'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(RequiredCombinationPackagingRule.fromMap)
+              .where((r) => r.selections.isNotEmpty)
+              .toList(),
       addonGroupIds: (map['addon_group_ids'] as List<dynamic>?)
               ?.whereType<String>()
               .map((s) => s.trim())
@@ -1184,6 +1430,9 @@ class MenuItemModel {
         'variants': variants!.map((v) => v.toMap()).toList(),
       if (requiredGroups != null)
         'required_groups': requiredGroups!.map((g) => g.toMap()).toList(),
+      if (requiredCombinationRules.isNotEmpty)
+        'required_combination_rules':
+            requiredCombinationRules.map((r) => r.toMap()).toList(),
       if (addonGroupIds.isNotEmpty) 'addon_group_ids': addonGroupIds,
       if (customAddons != null)
         'addons': customAddons!.map((a) => a.toMap()).toList(),
@@ -1218,6 +1467,7 @@ class MenuItemModel {
     double? largeUpcharge,
     List<MenuVariantOption>? variants,
     List<AddonGroupTemplate>? requiredGroups,
+    List<RequiredCombinationPackagingRule>? requiredCombinationRules,
     List<String>? addonGroupIds,
     List<MenuAddonOption>? customAddons,
     String? deskripsi,
@@ -1244,6 +1494,8 @@ class MenuItemModel {
       largeUpcharge: largeUpcharge ?? this.largeUpcharge,
       variants: variants ?? this.variants,
       requiredGroups: requiredGroups ?? this.requiredGroups,
+      requiredCombinationRules:
+          requiredCombinationRules ?? this.requiredCombinationRules,
       addonGroupIds: addonGroupIds ?? this.addonGroupIds,
       customAddons: customAddons ?? this.customAddons,
       deskripsi: deskripsi ?? this.deskripsi,

@@ -1503,6 +1503,24 @@ class _EditableRequiredGroupRow {
   }
 }
 
+class _EditableCombinationRuleRow {
+  _EditableCombinationRuleRow({
+    Map<String, String>? selections,
+    this.isAvailable = true,
+    this.dineInPackagingInventoryItemId = '',
+    this.dineInPackagingNamaBahan = '',
+    this.takeawayPackagingInventoryItemId = '',
+    this.takeawayPackagingNamaBahan = '',
+  }) : selections = Map<String, String>.from(selections ?? const {});
+
+  final Map<String, String> selections;
+  bool isAvailable;
+  String dineInPackagingInventoryItemId;
+  String dineInPackagingNamaBahan;
+  String takeawayPackagingInventoryItemId;
+  String takeawayPackagingNamaBahan;
+}
+
 class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _priceCtrl;
@@ -1519,6 +1537,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   late List<String> _selectedCategories;
   late String _labelVisual;
   late final List<_EditableRequiredGroupRow> _requiredGroupRows = [];
+  late final List<_EditableCombinationRuleRow> _combinationRules = [];
   String _defaultDineInPackagingId = '';
   String _defaultDineInPackagingName = '';
   String _defaultTakeawayPackagingId = '';
@@ -1646,6 +1665,22 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                 ),
               )
               .toList(),
+        ),
+      );
+    }
+
+    for (final rule
+        in e?.requiredCombinationRules ??
+            const <RequiredCombinationPackagingRule>[]) {
+      _combinationRules.add(
+        _EditableCombinationRuleRow(
+          selections: rule.selections,
+          isAvailable: rule.isAvailable,
+          dineInPackagingInventoryItemId: rule.dineInPackagingInventoryItemId,
+          dineInPackagingNamaBahan: rule.dineInPackagingNamaBahan,
+          takeawayPackagingInventoryItemId:
+              rule.takeawayPackagingInventoryItemId,
+          takeawayPackagingNamaBahan: rule.takeawayPackagingNamaBahan,
         ),
       );
     }
@@ -2294,8 +2329,370 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
               );
             }),
           ],
+          _buildCombinationRulesSubSection(),
         ],
       ),
+    );
+  }
+
+  List<RequiredCombinationPackagingRule> get _parsedCombinationRules {
+    final activeGroups = _parsedRequiredGroups;
+    if (activeGroups.length < 2) return const [];
+    final validOptionsByGroup = <String, Set<String>>{
+      for (final g in activeGroups)
+        g.groupId: g.options.map((o) => o.nama.trim()).toSet(),
+    };
+    final result = <RequiredCombinationPackagingRule>[];
+    for (final rule in _combinationRules) {
+      final cleanSel = <String, String>{};
+      for (final entry in rule.selections.entries) {
+        final opts = validOptionsByGroup[entry.key];
+        final val = entry.value.trim();
+        if (opts != null && opts.contains(val)) {
+          cleanSel[entry.key] = val;
+        }
+      }
+      if (cleanSel.length < 2) continue;
+      final dineId = rule.dineInPackagingInventoryItemId.trim();
+      final takeId = rule.takeawayPackagingInventoryItemId.trim();
+      result.add(
+        RequiredCombinationPackagingRule(
+          selections: cleanSel,
+          isAvailable: rule.isAvailable,
+          dineInPackagingInventoryItemId:
+              dineId.isNotEmpty ? _canonicalizeIdForMenu(dineId) : '',
+          dineInPackagingNamaBahan:
+              dineId.isNotEmpty ? rule.dineInPackagingNamaBahan : '',
+          dineInPackagingQty: 1,
+          takeawayPackagingInventoryItemId:
+              takeId.isNotEmpty ? _canonicalizeIdForMenu(takeId) : '',
+          takeawayPackagingNamaBahan:
+              takeId.isNotEmpty ? rule.takeawayPackagingNamaBahan : '',
+          takeawayPackagingQty: 1,
+        ),
+      );
+    }
+    return result;
+  }
+
+  List<({String groupId, String title, List<String> options})>
+      get _combinableRequiredGroups {
+    final out = <({String groupId, String title, List<String> options})>[];
+    for (int i = 0; i < _requiredGroupRows.length; i++) {
+      final g = _requiredGroupRows[i];
+      final title = g.displayCtrl.text.trim().isNotEmpty
+          ? g.displayCtrl.text.trim()
+          : 'Grup ${i + 1}';
+      final opts = g.options
+          .map((o) => o.nameCtrl.text.trim())
+          .where((n) => n.isNotEmpty)
+          .toList();
+      if (opts.isNotEmpty) {
+        out.add((groupId: g.groupId, title: title, options: opts));
+      }
+    }
+    return out;
+  }
+
+  void _addCombinationRule() {
+    final groups = _combinableRequiredGroups;
+    if (groups.length < 2) return;
+    setState(() {
+      _combinationRules.add(
+        _EditableCombinationRuleRow(
+          selections: {for (final g in groups) g.groupId: g.options.first},
+        ),
+      );
+    });
+  }
+
+  void _generateAllCombinationRules() {
+    final groups = _combinableRequiredGroups;
+    if (groups.length < 2) return;
+    List<Map<String, String>> combos = [const {}];
+    for (final g in groups) {
+      final next = <Map<String, String>>[];
+      for (final prefix in combos) {
+        for (final opt in g.options) {
+          next.add({...prefix, g.groupId: opt});
+          if (next.length >= 30) break;
+        }
+        if (next.length >= 30) break;
+      }
+      combos = next;
+    }
+    String sig(Map<String, String> m) => groups
+        .map((g) => '${g.groupId}:${(m[g.groupId] ?? '').toLowerCase()}')
+        .join('|');
+    final existingSigs = {for (final r in _combinationRules) sig(r.selections)};
+    setState(() {
+      for (final combo in combos) {
+        if (!existingSigs.contains(sig(combo))) {
+          _combinationRules.add(_EditableCombinationRuleRow(selections: combo));
+        }
+      }
+    });
+  }
+
+  Widget _buildCombinationRulesSubSection() {
+    final groups = _combinableRequiredGroups;
+    if (groups.length < 2) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Divider(height: 24),
+        _sectionLabel('Aturan Kemasan Kombinasi (Opsional)'),
+        const Text(
+          'Atur kemasan khusus saat customer memilih kombinasi dari 2+ grup (mis. ICE + NORMAL -> ICE CUP 20oz, HOT + NORMAL -> HOT CUP 15oz).',
+          style: TextStyle(fontSize: 12, color: PosColors.mutedText),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _addCombinationRule,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: PosColors.caramel,
+                side: const BorderSide(color: PosColors.border),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: const Icon(Icons.add_rounded, size: 17),
+              label: const Text('Tambah Kombinasi'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _generateAllCombinationRules,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: PosColors.espresso,
+                side: const BorderSide(color: PosColors.border),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: const Icon(Icons.grid_on_rounded, size: 16),
+              label: const Text('Generate Semua Kombinasi'),
+            ),
+          ],
+        ),
+        if (_combinationRules.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          ..._combinationRules.asMap().entries.map((entry) {
+            final idx = entry.key;
+            final rule = entry.value;
+            final validDineInv =
+                _resolveDropdownInvId(rule.dineInPackagingInventoryItemId);
+            final validTakeInv =
+                _resolveDropdownInvId(rule.takeawayPackagingInventoryItemId);
+            final dineItems = _inventoryForCategory(
+              InventoryCategory.kemasan,
+              includeItemId: validDineInv,
+            );
+            final takeItems = _inventoryForCategory(
+              InventoryCategory.kemasan,
+              includeItemId: validTakeInv,
+            );
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: PosColors.softCream,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: PosColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: PosColors.border),
+                        ),
+                        child: Text(
+                          'Kombinasi ${idx + 1}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: PosColors.espresso,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            rule.isAvailable ? 'Tersedia' : 'Tidak Tersedia',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: rule.isAvailable
+                                  ? PosColors.espresso
+                                  : PosColors.danger,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Switch(
+                            value: rule.isAvailable,
+                            onChanged: (v) =>
+                                setState(() => rule.isAvailable = v),
+                          ),
+                        ],
+                      ),
+                      IconButton(
+                        tooltip: 'Hapus kombinasi',
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        onPressed: () => setState(() {
+                          _combinationRules.removeAt(idx);
+                        }),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: PosColors.danger,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: groups.map((g) {
+                      final currentVal = g.options
+                              .contains(rule.selections[g.groupId])
+                          ? rule.selections[g.groupId]!
+                          : g.options.first;
+                      rule.selections[g.groupId] = currentVal;
+                      return SizedBox(
+                        width: 170,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: currentVal,
+                          isExpanded: true,
+                          decoration: _cleanInputDecoration(
+                            labelText: g.title,
+                            fillColor: Colors.white,
+                          ),
+                          items: g.options
+                              .map(
+                                (opt) => DropdownMenuItem<String>(
+                                  value: opt,
+                                  child: Text(
+                                    opt,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) {
+                            if (v == null) return;
+                            setState(() => rule.selections[g.groupId] = v);
+                          },
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  if (rule.isAvailable && _scopedInventory.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    LayoutBuilder(
+                      builder: (context, packBox) {
+                        final dineDrop = DropdownButtonFormField<String>(
+                          initialValue: validDineInv,
+                          isExpanded: true,
+                          decoration: _cleanInputDecoration(
+                            labelText: 'Kemasan Dine-In',
+                            fillColor: Colors.white,
+                          ),
+                          items: [
+                            const DropdownMenuItem<String>(
+                              value: '',
+                              child: Text(
+                                'Tanpa Kemasan Dine-In',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            ...dineItems.map(
+                              (inv) => _buildInventoryDropdownItem(
+                                inv,
+                                InventoryCategory.kemasan,
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v == null) return;
+                            setState(() {
+                              rule.dineInPackagingInventoryItemId = v;
+                              rule.dineInPackagingNamaBahan =
+                                  _inventoryNameById(v);
+                            });
+                          },
+                        );
+                        final takeDrop = DropdownButtonFormField<String>(
+                          initialValue: validTakeInv,
+                          isExpanded: true,
+                          decoration: _cleanInputDecoration(
+                            labelText: 'Kemasan Takeaway',
+                            fillColor: Colors.white,
+                          ),
+                          items: [
+                            const DropdownMenuItem<String>(
+                              value: '',
+                              child: Text(
+                                'Tanpa Kemasan Takeaway',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            ...takeItems.map(
+                              (inv) => _buildInventoryDropdownItem(
+                                inv,
+                                InventoryCategory.kemasan,
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v == null) return;
+                            setState(() {
+                              rule.takeawayPackagingInventoryItemId = v;
+                              rule.takeawayPackagingNamaBahan =
+                                  _inventoryNameById(v);
+                            });
+                          },
+                        );
+                        if (packBox.maxWidth >= 420) {
+                          return Row(
+                            children: [
+                              Expanded(child: dineDrop),
+                              const SizedBox(width: 8),
+                              Expanded(child: takeDrop),
+                            ],
+                          );
+                        }
+                        return Column(
+                          children: [
+                            dineDrop,
+                            const SizedBox(height: 8),
+                            takeDrop,
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            );
+          }),
+        ],
+      ],
     );
   }
 
@@ -2349,6 +2746,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
             ]
           : const [],
       requiredGroups: _parsedRequiredGroups,
+      requiredCombinationRules: _parsedCombinationRules,
       addonGroupIds: widget.settings.addonGroups
           .where((g) => _enabledAddonGroupIds.contains(g.groupId))
           .map((g) => g.groupId)

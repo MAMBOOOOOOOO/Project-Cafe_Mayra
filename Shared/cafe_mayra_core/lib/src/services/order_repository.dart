@@ -311,6 +311,21 @@ class OrderRepository {
 
       // 4) Selected add-on ingredients & service packaging (Pilihan Wajib / Add-On)
       if (item.selectedAddons.isNotEmpty) {
+        final reqSelections =
+            menu.extractRequiredSelectionsFromAddons(item.selectedAddons);
+        final matchedCombo = menu.matchRequiredCombinationRule(reqSelections);
+        final comboPack = matchedCombo?.packagingForService(order.tipeLayanan);
+        if (comboPack != null) {
+          addUsage(comboPack.inventoryItemId, comboPack.qty * item.qty);
+        }
+        final comboGroupTitles = <String>{
+          if (matchedCombo != null && comboPack != null)
+            for (final g in menu.requiredGroups ?? const <AddonGroupTemplate>[])
+              if (matchedCombo.selections.keys
+                  .any((k) => k.trim().toLowerCase() == g.groupId.trim().toLowerCase()))
+                g.judul.trim().toLowerCase(),
+        };
+
         for (final chosenAddon in item.selectedAddons) {
           final matched =
               effectiveSettings.matchSelectedAddonOption(menu, chosenAddon);
@@ -318,9 +333,15 @@ class OrderRepository {
             if (matched.hasInventoryLink) {
               addUsage(matched.inventoryItemId, matched.jumlahPakai * item.qty);
             }
-            final pack = matched.packagingForService(order.tipeLayanan);
-            if (pack != null) {
-              addUsage(pack.inventoryItemId, pack.qty * item.qty);
+            final colonIdx = chosenAddon.indexOf(':');
+            final groupTitle = colonIdx > 0
+                ? chosenAddon.substring(0, colonIdx).trim().toLowerCase()
+                : '';
+            if (comboPack == null || !comboGroupTitles.contains(groupTitle)) {
+              final pack = matched.packagingForService(order.tipeLayanan);
+              if (pack != null) {
+                addUsage(pack.inventoryItemId, pack.qty * item.qty);
+              }
             }
           }
         }

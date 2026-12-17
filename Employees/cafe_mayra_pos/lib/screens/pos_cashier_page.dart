@@ -806,105 +806,139 @@ class _PosCashierPageState extends State<PosCashierPage>
                   );
                 })
               else
-                Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: group.options.map((opt) {
-                  final optAvailable = opt.isAvailableWithInventory(
-                    _branchInventory,
-                    inventoryById: invById,
-                    serviceType: _serviceType,
-                  );
-                  final chosenSet =
-                      chosenGroupOptionNames[group.groupId] ?? <String>{};
-                  final selected = optAvailable && chosenSet.contains(opt.nama);
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: optAvailable
-                        ? () {
-                            setDialogState(() {
-                              final set = chosenGroupOptionNames.putIfAbsent(
-                                group.groupId,
-                                () => <String>{},
+                Builder(
+                  builder: (context) {
+                    final currentReqSelections = <String, String>{
+                      for (final rg
+                          in menu.requiredGroups ?? const <AddonGroupTemplate>[])
+                        if ((chosenGroupOptionNames[rg.groupId] ?? const <String>{})
+                            .isNotEmpty)
+                          rg.groupId: chosenGroupOptionNames[rg.groupId]!.first,
+                    };
+                    final isRequiredGroup = (menu.requiredGroups ?? const [])
+                        .any((rg) => rg.groupId == group.groupId);
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: group.options.map((opt) {
+                        final check = isRequiredGroup
+                            ? menu.checkRequiredOptionAvailability(
+                                group: group,
+                                option: opt,
+                                currentSelectionsByGroupId:
+                                    currentReqSelections,
+                                inventory: _branchInventory,
+                                inventoryById: invById,
+                                serviceType: _serviceType,
+                              )
+                            : (
+                                available: opt.isAvailableWithInventory(
+                                  _branchInventory,
+                                  inventoryById: invById,
+                                  serviceType: _serviceType,
+                                ),
+                                unavailableLabel: 'Habis',
                               );
-                              if (!group.allowMultiple) {
-                                if (selected && !group.isRequired) {
-                                  set.remove(opt.nama);
-                                } else {
-                                  set
-                                    ..clear()
-                                    ..add(opt.nama);
+                        final optAvailable = check.available;
+                        final chosenSet =
+                            chosenGroupOptionNames[group.groupId] ?? <String>{};
+                        final selected =
+                            optAvailable && chosenSet.contains(opt.nama);
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: optAvailable
+                              ? () {
+                                  setDialogState(() {
+                                    final set =
+                                        chosenGroupOptionNames.putIfAbsent(
+                                      group.groupId,
+                                      () => <String>{},
+                                    );
+                                    if (!group.allowMultiple) {
+                                      if (selected && !group.isRequired) {
+                                        set.remove(opt.nama);
+                                      } else {
+                                        set
+                                          ..clear()
+                                          ..add(opt.nama);
+                                      }
+                                    } else {
+                                      if (selected) {
+                                        set.remove(opt.nama);
+                                      } else {
+                                        set.add(opt.nama);
+                                      }
+                                    }
+                                  });
                                 }
-                              } else {
-                                if (selected) {
-                                  set.remove(opt.nama);
-                                } else {
-                                  set.add(opt.nama);
-                                }
-                              }
-                            });
-                          }
-                        : null,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      constraints: const BoxConstraints(minWidth: 108),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: !optAvailable
-                            ? Colors.grey.shade200
-                            : (selected ? Colors.white : PosColors.softCream),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: !optAvailable
-                              ? Colors.grey.shade300
-                              : (selected
-                                  ? PosColors.caramel
-                                  : Colors.transparent),
-                          width: selected ? 1.8 : 1,
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            opt.nama,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight:
-                                  selected ? FontWeight.w800 : FontWeight.w600,
+                              : null,
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            constraints: const BoxConstraints(minWidth: 108),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
                               color: !optAvailable
-                                  ? Colors.grey.shade500
+                                  ? Colors.grey.shade200
                                   : (selected
-                                      ? PosColors.espresso
-                                      : PosColors.mutedText),
+                                      ? Colors.white
+                                      : PosColors.softCream),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: !optAvailable
+                                    ? Colors.grey.shade300
+                                    : (selected
+                                        ? PosColors.caramel
+                                        : Colors.transparent),
+                                width: selected ? 1.8 : 1,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  opt.nama,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: selected
+                                        ? FontWeight.w800
+                                        : FontWeight.w600,
+                                    color: !optAvailable
+                                        ? Colors.grey.shade500
+                                        : (selected
+                                            ? PosColors.espresso
+                                            : PosColors.mutedText),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  optAvailable
+                                      ? opt.formattedPriceLabel
+                                      : (check.unavailableLabel ?? 'Habis'),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: selected || !optAvailable
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: !optAvailable
+                                        ? PosColors.danger
+                                        : (selected
+                                            ? PosColors.caramel
+                                            : PosColors.mutedText),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            optAvailable ? opt.formattedPriceLabel : 'Habis',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: selected || !optAvailable
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: !optAvailable
-                                  ? PosColors.danger
-                                  : (selected
-                                      ? PosColors.caramel
-                                      : PosColors.mutedText),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
+                        );
+                      }).toList(),
+                    );
+                  },
+                ),
               const SizedBox(height: 12),
             ];
           }
