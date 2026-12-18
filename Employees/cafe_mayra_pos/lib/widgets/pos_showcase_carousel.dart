@@ -263,7 +263,7 @@ class _PosShowcaseCarouselState extends State<PosShowcaseCarousel> {
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 12,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),

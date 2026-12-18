@@ -630,7 +630,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                   'PENGATURAN',
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 1.5,
                     color: PosColors.espresso,
                   ),
@@ -680,7 +680,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         text,
         style: const TextStyle(
           fontSize: 10.5,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           letterSpacing: 0.9,
           color: PosColors.mutedText,
         ),
@@ -712,7 +712,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                   'Laporan Keuangan & HPP',
                   style: TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     color: PosColors.espresso,
                   ),
                 ),
@@ -727,7 +727,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                     'TERINTEGRASI',
                     style: TextStyle(
                       fontSize: 10,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: 0.6,
                       color: PosColors.sage,
                     ),
@@ -770,7 +770,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
             'Profil toko',
             style: TextStyle(
               fontSize: 16,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: PosColors.espresso,
             ),
           ),
@@ -1151,7 +1151,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                       'Custom Struk',
                       style: TextStyle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: PosColors.espresso,
                       ),
                     ),
@@ -1236,7 +1236,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     );
 
     Widget lineRow(String label, String value, {bool bold = false}) {
-      final st = bold ? monoStyle.copyWith(fontWeight: FontWeight.w800) : monoStyle;
+      final st = bold ? monoStyle.copyWith(fontWeight: FontWeight.w700) : monoStyle;
       return Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -1263,7 +1263,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                   'PRATINJAU STRUK (100%)',
                   style: TextStyle(
                     fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 0.9,
                     color: PosColors.mutedText,
                   ),
@@ -1349,7 +1349,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                   textAlign: TextAlign.center,
                   style: monoStyle.copyWith(
                     fontSize: 13,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 if (draft.receiptShowSlogan && draft.slogan.trim().isNotEmpty)
@@ -1498,7 +1498,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
             'Printer nota',
             style: TextStyle(
               fontSize: 16,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: PosColors.espresso,
             ),
           ),
@@ -1789,7 +1789,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
             'Tampilan Fitur POS',
             style: TextStyle(
               fontSize: 16,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: PosColors.espresso,
             ),
           ),
@@ -1882,7 +1882,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
             'Data demo',
             style: TextStyle(
               fontSize: 16,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: PosColors.espresso,
             ),
           ),
@@ -1936,7 +1936,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
             'Metode pembayaran',
             style: TextStyle(
               fontSize: 16,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: PosColors.espresso,
             ),
           ),
@@ -2121,7 +2121,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 12,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: 1.2,
                               ),
                             ),
@@ -2135,7 +2135,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               color: PosColors.espresso,
                             ),
                           ),

@@ -685,7 +685,7 @@ class _ReportsPageState extends State<ReportsPage> {
                   'LAPORAN PENJUALAN',
                   style: TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 1.1,
                     color: PosColors.espresso,
                   ),
@@ -776,7 +776,7 @@ class _ReportsPageState extends State<ReportsPage> {
                         'CAKUPAN CABANG',
                         style: TextStyle(
                           fontSize: 11,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           letterSpacing: 0.6,
                           color: PosColors.mutedText,
                         ),
@@ -901,7 +901,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           'OMZET BERSIH',
                           style: TextStyle(
                             fontSize: 11,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             letterSpacing: 0.6,
                             color: Color(0xFFFDF5EE),
                           ),
@@ -952,7 +952,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           'HPP, LABA & DISKON',
                           style: TextStyle(
                             fontSize: 11,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             letterSpacing: 0.6,
                             color: PosColors.mutedText,
                           ),
@@ -1023,7 +1023,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     'PER CHANNEL',
                     style: TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: 0.6,
                       color: PosColors.mutedText,
                     ),
@@ -1261,7 +1261,7 @@ class _ReportsPageState extends State<ReportsPage> {
                   'RINGKASAN PER CABANG (KLIK UNTUK FILTER)',
                   style: TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 0.6,
                     color: PosColors.mutedText,
                   ),
@@ -1313,7 +1313,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         fontSize: 13,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         color: PosColors.espresso,
                                       ),
                                     ),
@@ -1332,7 +1332,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                       '$sharePct%',
                                       style: const TextStyle(
                                         fontSize: 11,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         color: PosColors.caramel,
                                       ),
                                     ),
@@ -1428,7 +1428,7 @@ class _ReportsPageState extends State<ReportsPage> {
             title,
             style: const TextStyle(
               fontSize: 11,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               letterSpacing: 0.6,
               color: PosColors.mutedText,
             ),
@@ -1474,7 +1474,7 @@ class _ReportsPageState extends State<ReportsPage> {
             value,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: valueColor ?? PosColors.espresso,
             ),
           ),
@@ -1502,7 +1502,7 @@ class _ReportsPageState extends State<ReportsPage> {
             label,
             style: TextStyle(
               fontSize: 11.5,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: color,
             ),
           ),
@@ -1511,7 +1511,7 @@ class _ReportsPageState extends State<ReportsPage> {
         Text(
           CurrencyFormatter.formatIdr(amount),
           style: const TextStyle(
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             fontSize: 13.5,
             color: PosColors.espresso,
           ),
@@ -1554,7 +1554,7 @@ class _ReportsPageState extends State<ReportsPage> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 0.6,
                     color: PosColors.mutedText,
                   ),
@@ -1764,7 +1764,7 @@ class _ReportsPageState extends State<ReportsPage> {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 11,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               letterSpacing: 0.6,
               color: PosColors.mutedText,
             ),
@@ -1803,7 +1803,7 @@ class _ReportsPageState extends State<ReportsPage> {
                         '$rank',
                         style: TextStyle(
                           fontSize: 11,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: rankTextColor,
                         ),
                       ),
@@ -1972,7 +1972,7 @@ class _ReportsPageState extends State<ReportsPage> {
                               '#',
                               style: TextStyle(
                                 fontSize: 11.5,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                                 color: PosColors.espresso,
                               ),
                             ),
@@ -1995,7 +1995,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                   maxLines: 2,
                                   style: TextStyle(
                                     fontSize: isCompact ? 11.0 : 11.5,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: PosColors.espresso,
                                   ),
                                 ),
@@ -2189,7 +2189,7 @@ class _ReportsPageState extends State<ReportsPage> {
             CurrencyFormatter.formatIdr(o.totalHarga),
             softWrap: true,
             textAlign: TextAlign.right,
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
           ),
           Text(
             o.metodeBayar.label,

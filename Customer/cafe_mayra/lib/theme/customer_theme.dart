@@ -42,7 +42,7 @@ ThemeData buildCustomerTheme() {
       titleTextStyle: TextStyle(
         color: CustomerColors.espresso,
         fontSize: 19,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w700,
       ),
     ),
     cardTheme: CardThemeData(

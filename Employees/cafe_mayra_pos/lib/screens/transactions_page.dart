@@ -253,7 +253,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
             children: [
               const Text(
                 'Riwayat Transaksi',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
               ),
               Text(
                 hasMore
@@ -401,7 +401,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                     '${entry.title} • ${entry.txCount} TRANSAKSI • ${CurrencyFormatter.formatIdr(entry.totalPaid).toUpperCase()}',
                                     style: const TextStyle(
                                       fontSize: 12,
-                                      fontWeight: FontWeight.w800,
+                                      fontWeight: FontWeight.w700,
                                       letterSpacing: 0.45,
                                       color: PosColors.mutedText,
                                     ),
@@ -581,7 +581,7 @@ class _TransactionLedgerRow extends StatelessWidget {
                         CurrencyFormatter.formatIdr(order.totalHarga),
                         style: TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           decoration:
                               isVoid ? TextDecoration.lineThrough : null,
                           color: isVoid
@@ -730,7 +730,7 @@ class _TransactionDetailDialogState extends State<_TransactionDetailDialog> {
             label,
             style: TextStyle(
               fontSize: bold ? 14 : 12.5,
-              fontWeight: bold ? FontWeight.w800 : FontWeight.w500,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
               color: bold ? PosColors.espresso : PosColors.mutedText,
             ),
           ),
@@ -738,7 +738,7 @@ class _TransactionDetailDialogState extends State<_TransactionDetailDialog> {
             value,
             style: TextStyle(
               fontSize: bold ? 14.5 : 12.5,
-              fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
               color: valueColor ?? PosColors.espresso,
             ),
           ),
@@ -772,7 +772,7 @@ class _TransactionDetailDialogState extends State<_TransactionDetailDialog> {
                       'Detail Transaksi',
                       style: TextStyle(
                         fontSize: 18,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: PosColors.espresso,
                       ),
                     ),
@@ -821,7 +821,7 @@ class _TransactionDetailDialogState extends State<_TransactionDetailDialog> {
                                     '#${order.orderNumber}',
                                     style: const TextStyle(
                                       fontSize: 15,
-                                      fontWeight: FontWeight.w800,
+                                      fontWeight: FontWeight.w700,
                                       color: PosColors.espresso,
                                     ),
                                   ),

@@ -368,7 +368,7 @@ class _InventoryPageState extends State<InventoryPage> {
                 children: [
                   const Text(
                     'Manajemen Stok & Kartu Stok',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
                   ),
                   if (widget.activeBranchId.trim().isNotEmpty &&
                       branches.length > 1)
@@ -537,7 +537,7 @@ class _InventoryPageState extends State<InventoryPage> {
                                     child: Text(
                                       '${CurrencyFormatter.formatNumber(item.stokSaatIni)} ${item.satuan}',
                                       style: TextStyle(
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         color: item.isLowStock
                                             ? PosColors.danger
                                             : PosColors.espresso,
@@ -804,7 +804,7 @@ class _InventoryPageState extends State<InventoryPage> {
               child: Text(
                 deltaStr,
                 style: TextStyle(
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: accent,
                 ),
               ),
@@ -1618,7 +1618,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
                       '${CurrencyFormatter.formatIdr(computedUnitCost)} / $unitLabel',
                       style: const TextStyle(
                         fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: PosColors.sage,
                       ),
                     ),
@@ -1793,7 +1793,7 @@ class _InventoryManageDialogState extends State<_InventoryManageDialog> {
                               : 'Restock / Edit: ${existing.namaBahan}',
                           style: const TextStyle(
                             fontSize: 18,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: PosColors.espresso,
                           ),
                         ),
@@ -2034,7 +2034,7 @@ class _ManageUnitsDialogState extends State<_ManageUnitsDialog> {
                           'Kelola Satuan Bahan',
                           style: TextStyle(
                             fontSize: 18,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: PosColors.espresso,
                           ),
                         ),

@@ -92,7 +92,7 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                         'STAFF & HAK AKSES',
                         style: TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           letterSpacing: 1.4,
                           color: PosColors.espresso,
                         ),
@@ -151,7 +151,7 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                       'MATRIKS HAK AKSES PERAN (RBAC)',
                       style: TextStyle(
                         fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: 0.9,
                         color: PosColors.espresso,
                       ),
@@ -186,7 +186,7 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                                       r.label,
                                       style: const TextStyle(
                                         fontSize: 13.5,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         color: PosColors.espresso,
                                       ),
                                     ),

@@ -414,7 +414,7 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 19,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -504,7 +504,7 @@ class _AuthModePill extends StatelessWidget {
                 label,
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                   color: selected ? Colors.white : CustomerColors.mutedText,
                 ),
               ),

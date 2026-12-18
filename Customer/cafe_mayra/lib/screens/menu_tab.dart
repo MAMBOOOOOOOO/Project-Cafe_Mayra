@@ -494,7 +494,7 @@ class _MenuTabState extends State<MenuTab> {
                           'Menu Kafe',
                           style: TextStyle(
                             fontSize: 20,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: CustomerColors.espresso,
                           ),
                         ),
@@ -635,7 +635,7 @@ class _MenuTabState extends State<MenuTab> {
                                       visibleSections[sIdx].section.title,
                                       style: const TextStyle(
                                         fontSize: 16.5,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         color: CustomerColors.espresso,
                                       ),
                                     ),
@@ -787,7 +787,7 @@ class _CategoryUnderlineTab extends StatelessWidget {
                 label,
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w700,
                   color: selected
                       ? CustomerColors.caramel
                       : CustomerColors.espresso,

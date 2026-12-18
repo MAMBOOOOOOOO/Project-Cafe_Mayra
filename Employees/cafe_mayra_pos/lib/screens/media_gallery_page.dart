@@ -248,7 +248,7 @@ class _MediaGalleryPageState extends State<MediaGalleryPage> {
                 'Foto',
                 style: TextStyle(
                   fontSize: 18,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: PosColors.espresso,
                 ),
               ),
@@ -329,7 +329,7 @@ class _MediaGalleryPageState extends State<MediaGalleryPage> {
         children: [
           const Text(
             'Lihat Foto & Galeri Database',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 12),
           _buildTopUploadCard(featured),

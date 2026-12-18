@@ -105,7 +105,7 @@ class PinnedBranchSelectorBar extends StatelessWidget {
                                 style: const TextStyle(
                                   fontSize: 13,
                                   height: 1.15,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: CustomerColors.espresso,
                                 ),
                               ),
@@ -232,7 +232,7 @@ Future<void> showBranchPickerSheet({
                               'Pilih Cabang',
                               style: TextStyle(
                                 fontSize: 17,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                                 color: CustomerColors.espresso,
                               ),
                             ),
@@ -328,7 +328,7 @@ Future<void> showBranchPickerSheet({
                                                 branch.nama,
                                                 style: const TextStyle(
                                                   fontSize: 14.5,
-                                                  fontWeight: FontWeight.w800,
+                                                  fontWeight: FontWeight.w700,
                                                   color:
                                                       CustomerColors.espresso,
                                                 ),

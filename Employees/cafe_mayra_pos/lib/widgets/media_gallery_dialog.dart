@@ -429,7 +429,7 @@ class _MediaGalleryDialogState extends State<MediaGalleryDialog> {
                           : 'Lihat Semua Foto',
                       style: const TextStyle(
                         fontSize: 18,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: PosColors.espresso,
                       ),
                     ),

@@ -1391,7 +1391,7 @@ class _Sidebar extends StatelessWidget {
                           style: const TextStyle(
                             color: PosColors.espresso,
                             fontSize: 17,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
@@ -1522,7 +1522,7 @@ class _Sidebar extends StatelessWidget {
                             navGroups[gIdx].label.toUpperCase(),
                             style: const TextStyle(
                               fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.9,
                               color: PosColors.mutedText,
                             ),
@@ -1751,7 +1751,7 @@ class _CompactNavRail extends StatelessWidget {
                                         style: TextStyle(
                                           fontSize: 10,
                                           fontWeight: selected
-                                              ? FontWeight.w800
+                                              ? FontWeight.w700
                                               : FontWeight.w500,
                                           color: selected
                                               ? PosColors.caramel

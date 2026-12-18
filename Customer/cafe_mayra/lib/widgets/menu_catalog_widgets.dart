@@ -110,7 +110,7 @@ class MenuShowcaseTile extends StatelessWidget {
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 10,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
@@ -170,7 +170,7 @@ class MenuShowcaseTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: !available
                               ? Colors.grey.shade600
                               : menu.hasDiscount
@@ -375,7 +375,7 @@ Future<void> openCustomerCheckoutFlow({
               'Masuk untuk Melanjutkan Checkout',
               style: TextStyle(
                 fontSize: 18,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 color: CustomerColors.espresso,
               ),
             ),
@@ -621,7 +621,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
           title,
           style: const TextStyle(
             fontSize: 15,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             color: CustomerColors.espresso,
           ),
         ),
@@ -956,7 +956,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight:
-                          isSelected ? FontWeight.w800 : FontWeight.w600,
+                          isSelected ? FontWeight.w700 : FontWeight.w600,
                       color: !optAvailable
                           ? Colors.grey.shade500
                           : (isSelected
@@ -1029,7 +1029,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                         'Habis',
                                         style: TextStyle(
                                           fontSize: 10.5,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: Colors.white,
                                         ),
                                       ),
@@ -1049,7 +1049,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                         widget.menu.labelVisual,
                                         style: const TextStyle(
                                           fontSize: 10.5,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: CustomerColors.caramel,
                                         ),
                                       ),
@@ -1070,7 +1070,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                         widget.menu.nama,
                                         style: const TextStyle(
                                           fontSize: 21,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: CustomerColors.espresso,
                                         ),
                                       ),
@@ -1101,7 +1101,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                         ),
                                         style: const TextStyle(
                                           fontSize: 18,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: CustomerColors.danger,
                                         ),
                                       ),
@@ -1136,7 +1136,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                               widget.menu.discountBadgeLabel,
                                               style: const TextStyle(
                                                 fontSize: 10.5,
-                                                fontWeight: FontWeight.w800,
+                                                fontWeight: FontWeight.w700,
                                                 color: CustomerColors.danger,
                                               ),
                                             ),
@@ -1152,7 +1152,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                     ),
                                     style: const TextStyle(
                                       fontSize: 18,
-                                      fontWeight: FontWeight.w800,
+                                      fontWeight: FontWeight.w700,
                                       color: CustomerColors.espresso,
                                     ),
                                   ),
@@ -1214,7 +1214,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                           style: TextStyle(
                                             fontSize: 13.5,
                                             fontWeight: isSelected
-                                                ? FontWeight.w800
+                                                ? FontWeight.w700
                                                 : FontWeight.w600,
                                             color: !variantAvailable
                                                 ? Colors.grey.shade500
@@ -1366,7 +1366,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                   '$_qty',
                                   style: const TextStyle(
                                     fontSize: 15.5,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: CustomerColors.espresso,
                                   ),
                                 ),

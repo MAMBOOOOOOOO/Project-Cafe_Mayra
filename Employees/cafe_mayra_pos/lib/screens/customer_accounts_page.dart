@@ -545,7 +545,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                 child: Text(
                   row.name,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
               IconButton(
@@ -638,7 +638,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                   const SizedBox(height: 14),
                   const Text(
                     'Riwayat Transaksi Terakhir',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 6),
                   if (row.orders.isEmpty)
@@ -777,7 +777,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
         const SizedBox(height: 2),
         Text(
           value,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
       ],
     );
@@ -804,7 +804,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
               'PELANGGAN',
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 letterSpacing: 1.5,
                 color: PosColors.espresso,
               ),
@@ -876,7 +876,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                             'TOTAL PELANGGAN',
                             style: TextStyle(
                               fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.8,
                               color: Colors.white,
                             ),
@@ -886,7 +886,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                             '${_snapshot.totalCustomers}',
                             style: const TextStyle(
                               fontSize: 24,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               color: Colors.white,
                             ),
                           ),
@@ -926,7 +926,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                               'REPEAT ORDER ›',
                               style: TextStyle(
                                 fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: 0.8,
                                 color: PosColors.mutedText,
                               ),
@@ -940,7 +940,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                                   '${_snapshot.repeatCustomers}',
                                   style: const TextStyle(
                                     fontSize: 24,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: PosColors.espresso,
                                   ),
                                 ),
@@ -988,7 +988,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                             'RATA-RATA / PELANGGAN',
                             style: TextStyle(
                               fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.8,
                               color: PosColors.mutedText,
                             ),
@@ -1001,7 +1001,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                               CurrencyFormatter.formatIdr(_snapshot.avgSpend),
                               style: const TextStyle(
                                 fontSize: 22,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                                 color: PosColors.espresso,
                               ),
                             ),
@@ -1028,7 +1028,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                             'TOTAL BELANJA',
                             style: TextStyle(
                               fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.8,
                               color: PosColors.mutedText,
                             ),
@@ -1041,7 +1041,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                               CurrencyFormatter.formatIdr(_snapshot.totalSpend),
                               style: const TextStyle(
                                 fontSize: 22,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                                 color: PosColors.espresso,
                               ),
                             ),
@@ -1235,7 +1235,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                                       CurrencyFormatter.formatIdr(r.totalSpend),
                                       style: const TextStyle(
                                         fontSize: 14,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         color: PosColors.espresso,
                                       ),
                                     ),

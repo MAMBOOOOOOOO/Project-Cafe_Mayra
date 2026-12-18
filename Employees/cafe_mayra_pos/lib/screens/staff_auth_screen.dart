@@ -170,7 +170,7 @@ class _StaffAuthScreenState extends State<StaffAuthScreen> {
                                   'Cafe Mayra POS',
                                   style: TextStyle(
                                     fontSize: 22,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: PosColors.espresso,
                                   ),
                                 ),
@@ -310,7 +310,7 @@ class _StaffAuthScreenState extends State<StaffAuthScreen> {
                                       _demoAccounts[i].label,
                                       style: TextStyle(
                                         fontSize: 12.5,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         color: _demoAccounts[i].accentColor,
                                       ),
                                     ),

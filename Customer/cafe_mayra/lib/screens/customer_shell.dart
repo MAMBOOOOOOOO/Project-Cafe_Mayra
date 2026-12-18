@@ -321,7 +321,7 @@ class _CustomerShellState extends State<CustomerShell> {
                     ),
                     selectedLabelTextStyle: const TextStyle(
                       color: CustomerColors.espresso,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                     unselectedIconTheme: const IconThemeData(
                       color: CustomerColors.mutedText,

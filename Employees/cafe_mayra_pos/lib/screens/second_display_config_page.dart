@@ -251,7 +251,7 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                     Text(
                       'Konfigurasi Layar ke-2 (Customer Display)',
                       style:
-                          TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                          TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
                     ),
                     SizedBox(height: 2),
                     Text(
@@ -347,7 +347,7 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                               'Pratinjau Langsung Layar ke-2',
                               style: TextStyle(
                                 fontSize: 16,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
@@ -369,7 +369,7 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                                 'Pratinjau Langsung Layar ke-2',
                                 style: TextStyle(
                                   fontSize: 16,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
@@ -522,7 +522,7 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                       'Konten & Fitur Layar ke-2',
                       style: TextStyle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],
@@ -603,7 +603,7 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                             'Slide Custom (Gambar & Tulisan)',
                             style: TextStyle(
                               fontSize: 16,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                           Text(
@@ -729,7 +729,7 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                       'Animasi & Durasi Carousel Showcase',
                       style: TextStyle(
                         fontSize: 16,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ],

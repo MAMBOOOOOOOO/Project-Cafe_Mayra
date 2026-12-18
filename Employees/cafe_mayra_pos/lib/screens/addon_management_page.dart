@@ -185,7 +185,7 @@ class _AddonManagementPageState extends State<AddonManagementPage> {
                     'Template Add-On',
                     style: TextStyle(
                       fontSize: 22,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: PosColors.espresso,
                     ),
                   ),
@@ -263,7 +263,7 @@ class _AddonManagementPageState extends State<AddonManagementPage> {
                                 : 'Template tidak ditemukan',
                             style: const TextStyle(
                               fontSize: 16,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               color: PosColors.espresso,
                             ),
                           ),
@@ -324,7 +324,7 @@ class _AddonManagementPageState extends State<AddonManagementPage> {
                                         group.judul,
                                         style: const TextStyle(
                                           fontSize: 16,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: PosColors.espresso,
                                         ),
                                       ),
@@ -449,7 +449,7 @@ class _AddonManagementPageState extends State<AddonManagementPage> {
                                         style: TextStyle(
                                           fontSize: 13.5,
                                           fontWeight: highlighted
-                                              ? FontWeight.w800
+                                              ? FontWeight.w700
                                               : FontWeight.w600,
                                           color: highlighted
                                               ? PosColors.espresso
@@ -714,7 +714,7 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                               : 'Edit Template Add-On',
                           style: const TextStyle(
                             fontSize: 19,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: PosColors.espresso,
                           ),
                         ),
@@ -764,7 +764,7 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                       'ATURAN PILIHAN',
                       style: TextStyle(
                         fontSize: 11,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: 0.5,
                         color: PosColors.mutedText,
                       ),
@@ -926,7 +926,7 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                             'Tambah Pilihan ke Grup Ini',
                             style: TextStyle(
                               fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               color: PosColors.espresso,
                             ),
                           ),
@@ -1127,7 +1127,7 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                             'PREVIEW TAMPILAN',
                             style: TextStyle(
                               fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.6,
                               color: PosColors.mutedText,
                             ),
@@ -1139,7 +1139,7 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                                 previewJudul,
                                 style: const TextStyle(
                                   fontSize: 15,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: PosColors.espresso,
                                 ),
                               ),
@@ -1197,7 +1197,7 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                                         style: TextStyle(
                                           fontSize: 13.5,
                                           fontWeight: isFirst
-                                              ? FontWeight.w800
+                                              ? FontWeight.w700
                                               : FontWeight.w600,
                                           color: isFirst
                                               ? PosColors.espresso

@@ -238,7 +238,7 @@ class _CustomerDisplayContentState extends State<CustomerDisplayContent> {
                     settings.namaKafe,
                     style: const TextStyle(
                       fontSize: 18,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   Text(
@@ -436,7 +436,7 @@ class _CustomerOrderSideState extends State<_CustomerOrderSide> {
                 'Pesanan Anda',
                 style: TextStyle(
                   fontSize: 20,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: PosColors.espresso,
                 ),
               ),
@@ -461,7 +461,7 @@ class _CustomerOrderSideState extends State<_CustomerOrderSide> {
                             : 'SIAP MELAYANI',
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: isPaid
                       ? PosColors.sage
                       : isQris
@@ -493,7 +493,7 @@ class _CustomerOrderSideState extends State<_CustomerOrderSide> {
                     'Scan QRIS di Bawah Ini',
                     style: TextStyle(
                       fontSize: 17,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: PosColors.espresso,
                     ),
                   ),
@@ -553,7 +553,7 @@ class _CustomerOrderSideState extends State<_CustomerOrderSide> {
                               ? 'Mengonfirmasi...'
                               : 'Konfirmasi Pembayaran QRIS',
                           style: const TextStyle(
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             fontSize: 15,
                           ),
                         ),
@@ -608,7 +608,7 @@ class _CustomerOrderSideState extends State<_CustomerOrderSide> {
                     'Pembayaran Lunas!',
                     style: TextStyle(
                       fontSize: 22,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: PosColors.sage,
                     ),
                   ),
@@ -659,7 +659,7 @@ class _CustomerOrderSideState extends State<_CustomerOrderSide> {
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 19,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -742,7 +742,7 @@ class _CustomerOrderSideState extends State<_CustomerOrderSide> {
                 'Total Bayar',
                 style: TextStyle(
                   fontSize: 18,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: PosColors.espresso,
                 ),
               ),

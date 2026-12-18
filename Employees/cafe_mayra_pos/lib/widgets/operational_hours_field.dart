@@ -131,7 +131,7 @@ class _OperationalHoursFieldState extends State<OperationalHoursField> {
             child: Text(
               '-',
               style: TextStyle(
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 color: PosColors.mutedText,
               ),
             ),
@@ -234,7 +234,7 @@ class _TimeSlotButton extends StatelessWidget {
                         timeLabel,
                         style: const TextStyle(
                           fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: PosColors.espresso,
                         ),
                       ),

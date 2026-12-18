@@ -79,7 +79,7 @@ class _OrdersTabState extends State<OrdersTab> {
               'Pesanan & Status Real-Time',
               style: TextStyle(
                 fontSize: 20,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 color: CustomerColors.espresso,
               ),
             ),
@@ -207,7 +207,7 @@ class _OrdersTabState extends State<OrdersTab> {
                       'Struk Digital',
                       style: TextStyle(
                         fontSize: 19,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: CustomerColors.espresso,
                       ),
                     ),
@@ -240,7 +240,7 @@ class _OrdersTabState extends State<OrdersTab> {
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 16,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               if (settings.receiptShowSlogan &&
@@ -430,7 +430,7 @@ class _OrdersTabState extends State<OrdersTab> {
               label,
               style: TextStyle(
                 color: bold ? CustomerColors.espresso : CustomerColors.mutedText,
-                fontWeight: bold ? FontWeight.w800 : FontWeight.w500,
+                fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
               ),
             ),
           ),
@@ -438,7 +438,7 @@ class _OrdersTabState extends State<OrdersTab> {
           Text(
             value,
             style: TextStyle(
-              fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
               color: bold ? CustomerColors.caramel : CustomerColors.espresso,
             ),
           ),
@@ -475,7 +475,7 @@ class _OrderCard extends StatelessWidget {
                     child: Text(
                       order.orderNumber,
                       style: const TextStyle(
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         fontSize: 15,
                         color: CustomerColors.espresso,
                       ),
@@ -544,7 +544,7 @@ class _OrderCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         fontSize: 15,
                         color: CustomerColors.caramel,
                       ),
@@ -771,7 +771,7 @@ class _OrderPrepProgress extends StatelessWidget {
                 '$pct%',
                 style: TextStyle(
                   fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: accent,
                 ),
               ),

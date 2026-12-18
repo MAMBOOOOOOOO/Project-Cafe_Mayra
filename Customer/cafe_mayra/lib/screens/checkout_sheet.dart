@@ -247,7 +247,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                   CurrencyFormatter.formatIdr(totalHarga),
                   style: const TextStyle(
                     fontSize: 22,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     color: CustomerColors.caramel,
                   ),
                 ),
@@ -335,7 +335,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                           'Keranjang & Checkout',
                           style: TextStyle(
                             fontSize: 19,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: CustomerColors.espresso,
                           ),
                         ),
@@ -527,7 +527,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                                       'TUTUP',
                                       style: TextStyle(
                                         fontSize: 11,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         color: CustomerColors.danger,
                                       ),
                                     ),
@@ -653,14 +653,14 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
           Text(
             label,
             style: TextStyle(
-              fontWeight: bold ? FontWeight.w800 : FontWeight.w500,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
               fontSize: bold ? 15 : 13,
             ),
           ),
           Text(
             value,
             style: TextStyle(
-              fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
               fontSize: bold ? 16 : 13,
               color: bold ? CustomerColors.caramel : CustomerColors.espresso,
             ),

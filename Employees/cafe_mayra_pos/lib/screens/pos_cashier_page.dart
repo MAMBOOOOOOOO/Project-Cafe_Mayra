@@ -326,7 +326,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                           Text(
                                             parked.label,
                                             style: const TextStyle(
-                                              fontWeight: FontWeight.w800,
+                                              fontWeight: FontWeight.w700,
                                               fontSize: 14.5,
                                             ),
                                           ),
@@ -371,7 +371,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         '${parked.totalQty} item • Subtotal ${CurrencyFormatter.formatIdr(parked.subtotal)}',
                                         style: const TextStyle(
                                           fontSize: 12,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: PosColors.caramel,
                                         ),
                                       ),
@@ -690,7 +690,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                   Text(
                     group.judul,
                     style: const TextStyle(
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       fontSize: 14,
                       color: PosColors.espresso,
                     ),
@@ -904,7 +904,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                   style: TextStyle(
                                     fontSize: 13.5,
                                     fontWeight: selected
-                                        ? FontWeight.w800
+                                        ? FontWeight.w700
                                         : FontWeight.w600,
                                     color: !optAvailable
                                         ? Colors.grey.shade500
@@ -1089,7 +1089,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                                   menu.labelVisual,
                                                   style: TextStyle(
                                                     fontSize: 10,
-                                                    fontWeight: FontWeight.w800,
+                                                    fontWeight: FontWeight.w700,
                                                     color: _visualLabelColor(
                                                         menu.labelVisual),
                                                   ),
@@ -1129,7 +1129,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   fontSize: 18,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: PosColors.espresso,
                                   height: 1.15,
                                 ),
@@ -1166,7 +1166,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                           menu.hargaSetelahDiskon),
                                       style: const TextStyle(
                                         fontSize: 16,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         color: PosColors.danger,
                                       ),
                                     ),
@@ -1184,7 +1184,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         menu.discountBadgeLabel,
                                         style: const TextStyle(
                                           fontSize: 11,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: PosColors.danger,
                                         ),
                                       ),
@@ -1196,7 +1196,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                   CurrencyFormatter.formatIdr(menu.harga),
                                   style: const TextStyle(
                                     fontSize: 16,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: PosColors.caramel,
                                   ),
                                 ),
@@ -1225,7 +1225,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                     Text(
                                       'Ukuran',
                                       style: TextStyle(
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         fontSize: 14,
                                         color: PosColors.espresso,
                                       ),
@@ -1313,7 +1313,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                               style: TextStyle(
                                                 fontSize: 13.5,
                                                 fontWeight: selected
-                                                    ? FontWeight.w800
+                                                    ? FontWeight.w700
                                                     : FontWeight.w600,
                                                 color: !variantAvailable
                                                     ? Colors.grey.shade500
@@ -1362,7 +1362,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                     Text(
                                       'Add-On / Topping',
                                       style: TextStyle(
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         fontSize: 13.5,
                                       ),
                                     ),
@@ -1481,7 +1481,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                   Text(
                                     'Catatan Khusus',
                                     style: TextStyle(
-                                      fontWeight: FontWeight.w800,
+                                      fontWeight: FontWeight.w700,
                                       fontSize: 13.5,
                                     ),
                                   ),
@@ -1547,7 +1547,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 child: Text(
                                   '$qty',
                                   style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     fontSize: 16,
                                   ),
                                 ),
@@ -1580,7 +1580,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                               'Tambah • ${CurrencyFormatter.formatIdr(unitPrice * qty)}',
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                                 fontSize: 14.5,
                               ),
                             ),
@@ -1975,7 +1975,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 'Pembayaran',
                                 style: TextStyle(
                                   fontSize: 19,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: PosColors.espresso,
                                 ),
                               ),
@@ -2041,7 +2041,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                           'PILIHAN PELANGGAN',
                           style: TextStyle(
                             fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             letterSpacing: 0.9,
                             color: PosColors.mutedText,
                           ),
@@ -2290,7 +2290,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                           'CATATAN',
                           style: TextStyle(
                             fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             letterSpacing: 0.9,
                             color: PosColors.mutedText,
                           ),
@@ -2308,7 +2308,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                           'CARA BAYAR',
                           style: TextStyle(
                             fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             letterSpacing: 0.9,
                             color: PosColors.mutedText,
                           ),
@@ -2434,7 +2434,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                                 payableTotal - received),
                                         style: TextStyle(
                                           fontSize: 16,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: cashEnough
                                               ? PosColors.sage
                                               : PosColors.danger,
@@ -2509,7 +2509,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                     'Rekening Transfer Toko',
                                     style: TextStyle(
                                       fontSize: 15,
-                                      fontWeight: FontWeight.w800,
+                                      fontWeight: FontWeight.w700,
                                       color: PosColors.espresso,
                                     ),
                                   )
@@ -2524,7 +2524,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                             textAlign: TextAlign.center,
                                             style: const TextStyle(
                                               fontSize: 15,
-                                              fontWeight: FontWeight.w800,
+                                              fontWeight: FontWeight.w700,
                                               color: PosColors.espresso,
                                             ),
                                           ),
@@ -2583,7 +2583,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                     'Total',
                                     style: TextStyle(
                                       fontSize: 16,
-                                      fontWeight: FontWeight.w800,
+                                      fontWeight: FontWeight.w700,
                                       color: PosColors.espresso,
                                     ),
                                   ),
@@ -2591,7 +2591,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                     CurrencyFormatter.formatIdr(payableTotal),
                                     style: const TextStyle(
                                       fontSize: 18,
-                                      fontWeight: FontWeight.w800,
+                                      fontWeight: FontWeight.w700,
                                       color: PosColors.espresso,
                                     ),
                                   ),
@@ -2640,7 +2640,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                             'Simpan Transaksi',
                             style: TextStyle(
                               fontSize: 14.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
@@ -2702,7 +2702,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                   color: selected ? PosColors.espresso : PosColors.mutedText,
                 ),
               ),
@@ -2767,7 +2767,7 @@ class _PosCashierPageState extends State<PosCashierPage>
               shortLabel,
               style: TextStyle(
                 fontSize: 12.5,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                 color: selected ? PosColors.espresso : PosColors.mutedText,
               ),
             ),
@@ -3182,7 +3182,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                                               : Colors.white,
                                                           fontSize: 9.5,
                                                           fontWeight:
-                                                              FontWeight.w800,
+                                                              FontWeight.w700,
                                                         ),
                                                       ),
                                                     )
@@ -3208,7 +3208,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                                           color: Colors.white,
                                                           fontSize: 9.5,
                                                           fontWeight:
-                                                              FontWeight.w800,
+                                                              FontWeight.w700,
                                                         ),
                                                       ),
                                                     ),
@@ -3336,7 +3336,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                               CurrencyFormatter.formatIdr(
                                                   menu.hargaSetelahDiskon),
                                               style: TextStyle(
-                                                fontWeight: FontWeight.w800,
+                                                fontWeight: FontWeight.w700,
                                                 color: canOrder
                                                     ? PosColors.danger
                                                     : Colors.grey.shade600,
@@ -3362,7 +3362,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                           CurrencyFormatter.formatIdr(
                                               menu.harga),
                                           style: TextStyle(
-                                            fontWeight: FontWeight.w800,
+                                            fontWeight: FontWeight.w700,
                                             color: canOrder
                                                 ? PosColors.caramel
                                                 : Colors.grey.shade600,
@@ -3427,7 +3427,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                   'Keranjang POS',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                 ),
               ),
               if (_draft.parkedOrders.isNotEmpty)
@@ -3444,7 +3444,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                       'Hold (${_draft.parkedOrders.length})',
                       style: const TextStyle(
                         fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: PosColors.espresso,
                       ),
                     ),
@@ -3594,7 +3594,7 @@ class _PosCashierPageState extends State<PosCashierPage>
             icon: const Icon(Icons.payments_rounded),
               label: Text(
                 'BAYAR (F9) • ${CurrencyFormatter.formatIdr(roundedTotal)}',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
             ),
           ],
@@ -3658,7 +3658,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                               queuePos == 1 ? '#1 FIFO' : '#$queuePos',
                               style: TextStyle(
                                 fontSize: 11,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                                 color: queuePos == 1
                                     ? Colors.white
                                     : PosColors.mutedText,
@@ -3668,7 +3668,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                           Text(
                             order.orderNumber,
                             style: const TextStyle(
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               fontSize: 16,
                             ),
                           ),
@@ -3700,7 +3700,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                       CurrencyFormatter.formatIdr(order.totalHarga),
                       style: const TextStyle(
                         fontSize: 18,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: PosColors.caramel,
                       ),
                     ),
@@ -3741,14 +3741,14 @@ class _PosCashierPageState extends State<PosCashierPage>
           Text(
             label,
             style: TextStyle(
-              fontWeight: bold ? FontWeight.w800 : FontWeight.w500,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
               fontSize: bold ? 15 : 13,
             ),
           ),
           Text(
             value,
             style: TextStyle(
-              fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
               fontSize: bold ? 17 : 13,
               color: bold ? PosColors.caramel : PosColors.espresso,
             ),

@@ -99,7 +99,7 @@ class _ProfileTabState extends State<ProfileTab> {
               'Profil Pelanggan',
               style: TextStyle(
                 fontSize: 20,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 color: CustomerColors.espresso,
               ),
             ),

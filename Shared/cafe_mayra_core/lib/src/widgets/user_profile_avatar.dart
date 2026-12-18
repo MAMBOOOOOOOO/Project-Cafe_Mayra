@@ -52,7 +52,7 @@ class UserProfileAvatar extends StatelessWidget {
         style: TextStyle(
           color: foregroundColor,
           fontSize: (radius * 0.65).clamp(10.0, 22.0),
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );

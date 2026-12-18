@@ -362,7 +362,7 @@ class _HomeTabState extends State<HomeTab> {
                     text: greetingName,
                     style: const TextStyle(
                       color: CustomerColors.espresso,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
@@ -518,7 +518,7 @@ class _Raised3dAuthBarState extends State<_Raised3dAuthBar> {
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: 0.2,
                       ),
                     ),
@@ -560,7 +560,7 @@ class _SectionHeader extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 17,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     color: CustomerColors.espresso,
                   ),
                 ),
@@ -622,7 +622,7 @@ class _ActiveOrderBanner extends StatelessWidget {
                           : 'Pesanan Aktif • ${order.orderNumber}',
                       style: const TextStyle(
                         color: Colors.white,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         fontSize: 13.5,
                       ),
                     ),

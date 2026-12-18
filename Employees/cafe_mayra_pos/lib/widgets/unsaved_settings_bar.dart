@@ -114,7 +114,7 @@ class UnsavedSettingsBar extends StatelessWidget {
                               label: Text(
                                 saving ? 'Menyimpan...' : saveLabel,
                                 style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),

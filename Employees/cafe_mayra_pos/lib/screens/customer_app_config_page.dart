@@ -423,7 +423,7 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
               'PENGATURAN APLIKASI CUSTOMER',
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 letterSpacing: 1.4,
                 color: PosColors.espresso,
               ),
@@ -448,7 +448,7 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
                         'Susunan Rak Beranda',
                         style: TextStyle(
                           fontSize: 15,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: PosColors.espresso,
                         ),
                       ),
@@ -578,7 +578,7 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
                                 'Daftar Cabang Perusahaan',
                                 style: TextStyle(
                                   fontSize: 14.5,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: PosColors.espresso,
                                 ),
                               ),
@@ -627,7 +627,7 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
                                       Text(
                                         b.nama,
                                         style: const TextStyle(
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: PosColors.espresso,
                                         ),
                                       ),
@@ -762,7 +762,7 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
                         'Banner Beranda Customer',
                         style: TextStyle(
                           fontSize: 15,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: PosColors.espresso,
                         ),
                       ),
@@ -909,7 +909,7 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
                                       badgeText,
                                       style: const TextStyle(
                                         fontSize: 10.5,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                         color: PosColors.caramel,
                                       ),
                                     ),
@@ -1009,7 +1009,7 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
                   child: Text(
                     'Pratinjau Susunan Beranda Customer',
                     style: TextStyle(
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       fontSize: 13.5,
                       color: PosColors.espresso,
                     ),
@@ -1100,7 +1100,7 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
           title,
           style: const TextStyle(
             fontSize: 12.5,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             color: PosColors.espresso,
           ),
         ),
@@ -1211,7 +1211,7 @@ class _ShelfEditorCard extends StatelessWidget {
                         'Rak Beranda ${index + 1}',
                         style: const TextStyle(
                           fontSize: 14.5,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: PosColors.espresso,
                         ),
                       ),
@@ -1357,7 +1357,7 @@ class _ShelfEditorCard extends StatelessWidget {
                         Text(
                           '${i + 1}.',
                           style: const TextStyle(
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: PosColors.caramel,
                           ),
                         ),

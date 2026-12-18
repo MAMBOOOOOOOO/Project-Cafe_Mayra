@@ -125,7 +125,7 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
         title,
         style: const TextStyle(
           fontSize: 11,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           letterSpacing: 0.7,
           color: PosColors.mutedText,
         ),
@@ -431,7 +431,7 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
                     _running && _activeActionKey == 'reset_all'
                         ? 'Menghapus Semua Data...'
                         : 'Hapus Semua Data Sekaligus',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
                 if (_error != null) ...[

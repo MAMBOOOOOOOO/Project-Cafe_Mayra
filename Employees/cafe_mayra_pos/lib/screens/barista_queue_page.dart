@@ -255,7 +255,7 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                 children: [
                   Text(
                     'Antrean Pesanan Customer (Real-Time • FIFO)',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
                   ),
                   Text(
                     'Sistem FIFO: pesanan terlama (#1) diproses lebih dulu • Centang item saat Diproses (0% - 100%)',
@@ -511,7 +511,7 @@ class _QueueColumn extends StatelessWidget {
             child: Text(
               title,
               style: TextStyle(
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 color: accent,
                 fontSize: 15,
               ),
@@ -734,7 +734,7 @@ class _BaristaOrderCard extends StatelessWidget {
                       queuePosition == 1 ? '#1 FIFO' : '#$queuePosition',
                       style: TextStyle(
                         fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: queuePosition == 1
                             ? Colors.white
                             : PosColors.mutedText,
@@ -748,7 +748,7 @@ class _BaristaOrderCard extends StatelessWidget {
                     order.orderNumber,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       fontSize: 15,
                     ),
                   ),
@@ -780,7 +780,7 @@ class _BaristaOrderCard extends StatelessWidget {
                         '$pct%',
                         style: TextStyle(
                           fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: progressColor,
                         ),
                       ),
@@ -840,7 +840,7 @@ class _BaristaOrderCard extends StatelessWidget {
                           slaLabel,
                           style: TextStyle(
                             fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: slaColor,
                           ),
                         ),
@@ -892,7 +892,7 @@ class _BaristaOrderCard extends StatelessWidget {
                     'Belum Dibuat (${order.remainingUnitsCount})',
                     style: const TextStyle(
                       fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: PosColors.espresso,
                     ),
                   ),
@@ -1006,7 +1006,7 @@ class _BaristaOrderCard extends StatelessWidget {
                     'Sudah Dibuat (${order.completedUnitsCount})',
                     style: const TextStyle(
                       fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: PosColors.sage,
                     ),
                   ),
@@ -1091,7 +1091,7 @@ class _BaristaOrderCard extends StatelessWidget {
                                 'Siap',
                                 style: TextStyle(
                                   fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: PosColors.sage,
                                 ),
                               ),

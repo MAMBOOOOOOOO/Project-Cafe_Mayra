@@ -419,7 +419,7 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
             children: [
               const Text(
                 'Kelola Menu, Resep & Ketersediaan',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
               ),
               Wrap(
                 spacing: 8,
@@ -657,7 +657,7 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
                                   CurrencyFormatter.formatIdr(
                                       m.hargaSetelahDiskon),
                                   style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: PosColors.danger,
                                   ),
                                 ),
@@ -675,7 +675,7 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
                                     m.discountBadgeLabel,
                                     style: const TextStyle(
                                       fontSize: 10.5,
-                                      fontWeight: FontWeight.w800,
+                                      fontWeight: FontWeight.w700,
                                       color: PosColors.danger,
                                     ),
                                   ),
@@ -831,7 +831,7 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
         label,
         style: TextStyle(
           fontSize: 10.5,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           color: color,
         ),
       ),
@@ -1069,7 +1069,7 @@ class _CategoryManagerDialogState extends State<_CategoryManagerDialog> {
                           'Kelola Kategori',
                           style: TextStyle(
                             fontSize: 20,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: PosColors.espresso,
                           ),
                         ),
@@ -1339,7 +1339,7 @@ class _CategoryManagerDialogState extends State<_CategoryManagerDialog> {
                             const Text(
                               'Tambah Kategori Baru',
                               style: TextStyle(
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                                 fontSize: 13.5,
                               ),
                             ),
@@ -2521,7 +2521,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                           'Kombinasi ${idx + 1}',
                           style: const TextStyle(
                             fontSize: 11,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: PosColors.espresso,
                           ),
                         ),
@@ -2847,7 +2847,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                 'TEMPLATE GRUP ADD-ON',
                 style: TextStyle(
                   fontSize: 11,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   letterSpacing: 0.5,
                   color: PosColors.mutedText,
                 ),
@@ -2921,7 +2921,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                   group.judul,
                                   style: const TextStyle(
                                     fontSize: 13.5,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: PosColors.espresso,
                                   ),
                                 ),
@@ -3036,7 +3036,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                 'TEMPLATE ADD-ON',
                 style: TextStyle(
                   fontSize: 11,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   letterSpacing: 0.5,
                   color: PosColors.mutedText,
                 ),
@@ -3268,7 +3268,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
         text.toUpperCase(),
         style: const TextStyle(
           fontSize: 11.5,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           letterSpacing: 0.6,
           color: PosColors.espresso,
         ),
@@ -3312,7 +3312,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                   title,
                   style: const TextStyle(
                     fontSize: 14.5,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     color: PosColors.espresso,
                   ),
                 ),
@@ -3441,7 +3441,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               : 'Edit Produk',
                           style: const TextStyle(
                             fontSize: 20,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: PosColors.espresso,
                           ),
                         ),
@@ -3669,7 +3669,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                 'HPP: ${CurrencyFormatter.formatIdr(previewHpp)}',
                                 style: const TextStyle(
                                   fontSize: 12,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: PosColors.sage,
                                 ),
                               ),
@@ -4021,7 +4021,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                   CurrencyFormatter.formatIdr(
                                       previewMenu.hargaSetelahDiskon),
                                   style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: PosColors.danger,
                                     fontSize: 14,
                                   ),
@@ -4041,7 +4041,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                     previewMenu.discountBadgeLabel,
                                     style: const TextStyle(
                                       fontSize: 11,
-                                      fontWeight: FontWeight.w800,
+                                      fontWeight: FontWeight.w700,
                                       color: PosColors.danger,
                                     ),
                                   ),
@@ -4472,7 +4472,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                       },
                 child: const Text(
                   'Simpan',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
                 ),
               ),
             ),
