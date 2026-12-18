@@ -28,7 +28,7 @@ ThemeData buildPosTheme() {
 
   return ThemeData(
     useMaterial3: true,
-    fontFamily: 'CafeRoboto',
+    fontFamily: 'Roboto',
     colorScheme: scheme,
     scaffoldBackgroundColor: PosColors.canvas,
     dividerTheme: const DividerThemeData(

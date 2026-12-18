@@ -28,7 +28,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   fonts:
-    - family: CafeRoboto
+    - family: Roboto
       fonts:
         - asset: assets/fonts/roboto-regular.ttf
           weight: 400
