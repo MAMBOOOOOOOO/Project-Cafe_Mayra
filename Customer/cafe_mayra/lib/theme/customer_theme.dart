@@ -27,6 +27,7 @@ ThemeData buildCustomerTheme() {
 
   return ThemeData(
     useMaterial3: true,
+    fontFamily: 'CafeRoboto',
     colorScheme: scheme,
     scaffoldBackgroundColor: CustomerColors.cream,
     dividerTheme: const DividerThemeData(
