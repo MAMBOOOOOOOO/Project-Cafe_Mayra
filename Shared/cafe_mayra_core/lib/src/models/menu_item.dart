@@ -1132,6 +1132,94 @@ class MenuItemModel {
     return order.map((id) => merged[id]!).toList();
   }
 
+  /// Returns the combined recipe for an ordered item by merging base [resep]
+  /// (plus any legacy variant `extraResep`) with any ingredients linked on
+  /// selected `Pilihan Wajib Customer` ([requiredGroups]), [addonGroups], and
+  /// [customAddons] in [selectedAddons].
+  List<RecipeIngredient> effectiveRecipeForSelection({
+    String? variantName,
+    List<String> selectedAddons = const [],
+    List<AddonGroupTemplate> addonGroups = const [],
+  }) {
+    final base = effectiveRecipeForVariant(variantName);
+    if (selectedAddons.isEmpty) return base;
+
+    final merged = <String, RecipeIngredient>{};
+    final order = <String>[];
+    void addIng(RecipeIngredient ing) {
+      final id = ing.inventoryItemId.trim();
+      if (id.isEmpty || ing.jumlahPakai <= 0) return;
+      final key = id;
+      final existing = merged[key];
+      if (existing == null) {
+        order.add(key);
+        merged[key] = RecipeIngredient(
+          inventoryItemId: id,
+          namaBahan: ing.namaBahan,
+          jumlahPakai: ing.jumlahPakai,
+        );
+      } else {
+        merged[key] = RecipeIngredient(
+          inventoryItemId: existing.inventoryItemId,
+          namaBahan: existing.namaBahan.isNotEmpty
+              ? existing.namaBahan
+              : ing.namaBahan,
+          jumlahPakai: existing.jumlahPakai + ing.jumlahPakai,
+        );
+      }
+    }
+
+    for (final ing in base) {
+      addIng(ing);
+    }
+
+    final enabledGroupIds = addonGroupIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final activeGroups = <AddonGroupTemplate>[
+      ...(requiredGroups ?? const <AddonGroupTemplate>[]),
+      for (final g in addonGroups)
+        if (enabledGroupIds.contains(g.groupId.trim())) g,
+    ];
+
+    MenuAddonOption? matchOption(String rawLabel) {
+      final lower = rawLabel.trim().toLowerCase();
+      if (lower.isEmpty) return null;
+      for (final g in activeGroups) {
+        for (final opt in g.options) {
+          if (g.selectionLabelFor(opt).toLowerCase() == lower) {
+            return opt;
+          }
+        }
+      }
+      for (final opt in customAddons ?? const <MenuAddonOption>[]) {
+        if (opt.nama.trim().toLowerCase() == lower) return opt;
+      }
+      for (final g in activeGroups) {
+        for (final opt in g.options) {
+          if (opt.nama.trim().toLowerCase() == lower) return opt;
+        }
+      }
+      return null;
+    }
+
+    for (final chosen in selectedAddons) {
+      final opt = matchOption(chosen);
+      if (opt != null && opt.hasInventoryLink) {
+        addIng(
+          RecipeIngredient(
+            inventoryItemId: opt.inventoryItemId,
+            namaBahan: opt.namaBahan,
+            jumlahPakai: opt.jumlahPakai,
+          ),
+        );
+      }
+    }
+
+    return order.map((k) => merged[k]!).toList();
+  }
+
   /// Calculates estimated HPP (COGS) per single serving from [resep] (plus any
   /// variant [MenuVariantOption.extraResep] when [variantName] is given) and
   /// [inventory] unit purchase prices.

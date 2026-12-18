@@ -218,7 +218,12 @@ class ThermalPrinterService {
       _appendEscPosText(out, '${item.qty}x ${item.namaMenu}');
       out.addAll([0x1B, 0x45, 0x00]);
       _appendEscPosText(out, '  ${item.customizationSummary}');
-      for (final line in recipeLinesForItem(item, menus: menus, inventory: inventory)) {
+      for (final line in recipeLinesForItem(
+        item,
+        menus: menus,
+        inventory: inventory,
+        settings: settings,
+      )) {
         _appendEscPosText(out, '  * $line');
       }
     }
@@ -360,6 +365,7 @@ class ThermalPrinterService {
     OrderItem item, {
     List<MenuItemModel> menus = const [],
     List<InventoryItem> inventory = const [],
+    CafeSettings? settings,
   }) {
     if (menus.isEmpty) return const [];
     final normalizedName = item.namaMenu.trim().toLowerCase();
@@ -374,7 +380,11 @@ class ThermalPrinterService {
       }
     }
     if (menu == null) return const [];
-    final effectiveRecipe = menu.effectiveRecipeForVariant(item.cupSize);
+    final effectiveRecipe = menu.effectiveRecipeForSelection(
+      variantName: item.cupSize,
+      selectedAddons: item.selectedAddons,
+      addonGroups: settings?.addonGroups ?? const [],
+    );
     if (effectiveRecipe.isEmpty) return const [];
 
     final invLookup = InventoryItem.buildLookupMap(inventory);
@@ -704,6 +714,7 @@ class ThermalPrinterService {
                 item,
                 menus: menus,
                 inventory: inventory,
+                settings: settings,
               );
               return pw.Padding(
                 padding: const pw.EdgeInsets.only(bottom: 6),

@@ -296,6 +296,67 @@ void main() {
     expect(pdfBytes, isNotEmpty);
   });
 
+  test(
+      'ThermalPrinterService merges base recipe with Pilihan Wajib Customer ingredient additions (e.g. Medium +2g beans)',
+      () {
+    final now = DateTime(2026, 12, 18);
+    const americano = MenuItemModel(
+      menuId: 'm_ame_med',
+      nama: 'Americano',
+      kategori: 'Coffee',
+      harga: 22000,
+      deskripsi: 'Espresso + air',
+      gambarUrl: '',
+      isAvailable: true,
+      resep: [
+        RecipeIngredient(
+          inventoryItemId: 'inv_beans',
+          namaBahan: 'Beans',
+          jumlahPakai: 22,
+        ),
+      ],
+      requiredGroups: [
+        AddonGroupTemplate(
+          groupId: 'req_size',
+          judul: 'SIZE',
+          options: [
+            MenuAddonOption(nama: 'Regular', harga: 0),
+            MenuAddonOption(
+              nama: 'Medium',
+              harga: 3000,
+              inventoryItemId: 'inv_beans',
+              namaBahan: 'Beans',
+              jumlahPakai: 2,
+            ),
+          ],
+        ),
+      ],
+    );
+    final inventory = [
+      InventoryItem(
+        itemId: 'inv_beans',
+        namaBahan: 'Beans',
+        stokSaatIni: 500,
+        satuan: 'gram',
+        batasMinimum: 50,
+        updatedAt: now,
+      ),
+    ];
+
+    final lines = ThermalPrinterService.recipeLinesForItem(
+      const OrderItem(
+        menuId: 'm_ame_med',
+        namaMenu: 'Americano',
+        hargaSatuan: 25000,
+        qty: 1,
+        selectedAddons: ['SIZE: Medium'],
+      ),
+      menus: const [americano],
+      inventory: inventory,
+    );
+    expect(lines, ['Beans: 24 gram']);
+  });
+
   testWidgets('BaristaQueuePage sorts orders FIFO and enforces #1 start priority',
       (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
