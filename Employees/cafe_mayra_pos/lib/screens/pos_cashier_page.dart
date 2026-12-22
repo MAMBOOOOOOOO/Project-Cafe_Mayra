@@ -1692,7 +1692,8 @@ class _PosCashierPageState extends State<PosCashierPage>
 
       final saved = await widget.orderRepo.createOrder(
         order,
-        menuCatalog: _branchMenus,
+        menuCatalog: widget.menus,
+        inventoryCatalog: widget.inventory,
         settings: widget.settings,
       );
 
@@ -1741,7 +1742,8 @@ class _PosCashierPageState extends State<PosCashierPage>
         kembalian: payment.change,
         finalTotalHarga: payment.finalTotalHarga,
         pembulatan: payment.pembulatan,
-        menuCatalog: _branchMenus,
+        menuCatalog: widget.menus,
+        inventoryCatalog: widget.inventory,
         settings: widget.settings,
       );
 

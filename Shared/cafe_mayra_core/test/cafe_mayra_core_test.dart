@@ -3326,6 +3326,63 @@ void main() {
       );
       expect(usage['inv_ice_cup_20'], 3);
       expect(usage['inv_hot_cup_15'], isNull);
+
+      // Customer selection stock cap enforces Cup packaging stock too:
+      // 1000g beans / 18g = 55 servings, but ICE CUP 20oz only has 10 pcs -> cap is 10!
+      expect(
+        decoded.maxServingsForSelection(
+          inventory: inventory,
+          serviceType: ServiceType.dineIn,
+          selectedAddons: const ['Temperatur: ICE', 'SIZE: NORMAL'],
+        ),
+        10,
+      );
+      // HOT + NORMAL has 0 pcs HOT CUP 15oz -> cap is 0!
+      expect(
+        decoded.maxServingsForSelection(
+          inventory: inventory,
+          serviceType: ServiceType.dineIn,
+          selectedAddons: const ['Temperatur: HOT', 'SIZE: NORMAL'],
+        ),
+        0,
+      );
+    });
+
+    test('OrderModel tracks inventoryDeducted cleanly for new Customer vs legacy orders', () {
+      final now = DateTime(2026, 12, 22, 14, 0);
+      final customerQris = OrderModel(
+        orderId: 'ord_cust_1',
+        orderNumber: 'TRX-2212-2026-001',
+        customerId: 'cust_1',
+        customerName: 'Rina',
+        kasirId: '',
+        branchId: 'cabang_utama',
+        tipeOrder: OrderType.appAndroid,
+        tipeLayanan: ServiceType.dineIn,
+        items: const [],
+        subtotal: 22000,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: 22000,
+        metodeBayar: PaymentMethod.qris,
+        uangDiterima: 22000,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.menunggu,
+        inventoryDeducted: false,
+        createdAt: now,
+      );
+      final map = customerQris.toMap();
+      expect(map['inventory_deducted'], isFalse);
+      final parsed = OrderModel.fromMap(map, id: 'ord_cust_1');
+      expect(parsed.inventoryDeducted, isFalse);
+
+      // Legacy Firestore documents without `inventory_deducted` default to true
+      // so historical orders are never accidentally re-deducted.
+      final legacyMap = Map<String, dynamic>.from(map)..remove('inventory_deducted');
+      final parsedLegacy = OrderModel.fromMap(legacyMap, id: 'ord_legacy');
+      expect(parsedLegacy.inventoryDeducted, isTrue);
     });
   });
 }

@@ -5875,6 +5875,142 @@ void main() {
     expect(clonedTargets, [kemang.branchId]);
     expect(clonedTargets.contains(mandiri.branchId), isFalse);
   });
+
+  testWidgets(
+      'PosShell automatically deducts inventory for paid Customer QRIS orders without re-deducting legacy orders',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime(2026, 12, 22, 14, 0);
+    final cup = InventoryItem(
+      itemId: 'inv_cup_16',
+      namaBahan: 'Cup Iced PET 16oz',
+      kategori: InventoryCategory.kemasan,
+      stokSaatIni: 50,
+      satuan: 'pcs',
+      batasMinimum: 10,
+      updatedAt: now,
+    );
+    const americano = MenuItemModel(
+      menuId: 'm_ame',
+      nama: 'Americano',
+      kategori: 'Kopi',
+      harga: 22000,
+      deskripsi: 'Espresso + air',
+      gambarUrl: '',
+      isAvailable: true,
+      requiredGroups: [
+        AddonGroupTemplate(
+          groupId: 'req_size',
+          judul: 'Ukuran',
+          allowMultiple: false,
+          isRequired: true,
+          showAtTop: true,
+          options: [
+            MenuAddonOption(
+              nama: 'Regular',
+              harga: 0,
+              dineInPackagingInventoryItemId: 'inv_cup_16',
+              dineInPackagingNamaBahan: 'Cup Iced PET 16oz',
+              takeawayPackagingInventoryItemId: 'inv_cup_16',
+              takeawayPackagingNamaBahan: 'Cup Iced PET 16oz',
+            ),
+          ],
+        ),
+      ],
+    );
+    final paidCustomerOrder = OrderModel(
+      orderId: 'ord_cust_qris',
+      orderNumber: 'TRX-2212-2026-001',
+      customerId: 'cust_1',
+      customerName: 'Siti',
+      kasirId: '',
+      branchId: 'cabang_utama',
+      tipeOrder: OrderType.appAndroid,
+      tipeLayanan: ServiceType.dineIn,
+      items: const [
+        OrderItem(
+          menuId: 'm_ame',
+          namaMenu: 'Americano',
+          hargaSatuan: 22000,
+          qty: 2,
+          selectedAddons: ['Ukuran: Regular'],
+        ),
+      ],
+      subtotal: 44000,
+      diskon: 0,
+      pajak: 0,
+      biayaLayanan: 0,
+      totalHarga: 44000,
+      metodeBayar: PaymentMethod.qris,
+      uangDiterima: 44000,
+      kembalian: 0,
+      statusBayar: PaymentStatus.lunas,
+      statusPesanan: OrderStatus.menunggu,
+      inventoryDeducted: false,
+      createdAt: now,
+    );
+    final alreadyDeductedOrder = _buildSampleTestOrder(
+      idx: 99,
+      createdAt: now,
+    );
+    final unpaidCashOrder = OrderModel(
+      orderId: 'ord_unpaid',
+      orderNumber: 'TRX-2212-2026-002',
+      customerId: 'cust_2',
+      customerName: 'Dodi',
+      kasirId: '',
+      branchId: 'cabang_utama',
+      tipeOrder: OrderType.appAndroid,
+      tipeLayanan: ServiceType.takeaway,
+      items: const [],
+      subtotal: 22000,
+      diskon: 0,
+      pajak: 0,
+      biayaLayanan: 0,
+      totalHarga: 22000,
+      metodeBayar: PaymentMethod.tunai,
+      uangDiterima: 0,
+      kembalian: 0,
+      statusBayar: PaymentStatus.belumBayar,
+      statusPesanan: OrderStatus.menunggu,
+      inventoryDeducted: false,
+      createdAt: now,
+    );
+
+    final orderRepo = _FakeShellOrderRepository(
+      orders: [paidCustomerOrder, alreadyDeductedOrder, unpaidCashOrder],
+    );
+    final settingsRepo = _FakeShellSettingsRepository(const CafeSettings());
+    addTearDown(settingsRepo.dispose);
+
+    final baristaUser = AppUser(
+      uid: 'barista_1',
+      nama: 'Barista Mayra',
+      email: 'barista@mayra.id',
+      role: UserRole.barista,
+      createdAt: now,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildPosTheme(),
+        home: PosShell(
+          currentUser: baristaUser,
+          authService: _FakeStaffAuthService((_, _) async => baristaUser),
+          menuRepo: _FakeShellMenuRepository(const [americano]),
+          inventoryRepo: _FakeShellInventoryRepository([cup]),
+          orderRepo: orderRepo,
+          settingsRepo: settingsRepo,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(orderRepo.deductedOrderIds, ['ord_cust_qris']);
+  });
 }
 
 OrderModel _buildSampleTestOrder({
@@ -5931,6 +6067,7 @@ class _FakePosOrderRepository implements OrderRepository {
   Future<OrderModel> createOrder(
     OrderModel order, {
     List<MenuItemModel> menuCatalog = const [],
+    List<InventoryItem> inventoryCatalog = const [],
     CafeSettings? settings,
     bool deductInventory = true,
   }) async {
@@ -6037,9 +6174,25 @@ class _FakeShellInventoryRepository implements InventoryRepository {
 }
 
 class _FakeShellOrderRepository implements OrderRepository {
+  _FakeShellOrderRepository({this.orders = const []});
+
+  final List<OrderModel> orders;
+  final List<String> deductedOrderIds = [];
+
   @override
   Stream<List<OrderModel>> watchAllOrders({int? limit}) =>
-      Stream.value(const []);
+      Stream.value(orders);
+
+  @override
+  Future<bool> deductInventoryForOrderIfNeeded(
+    OrderModel order, {
+    required List<MenuItemModel> menuCatalog,
+    List<InventoryItem> inventoryCatalog = const [],
+    CafeSettings? settings,
+  }) async {
+    deductedOrderIds.add(order.orderId);
+    return true;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

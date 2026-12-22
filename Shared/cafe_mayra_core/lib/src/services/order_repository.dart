@@ -94,12 +94,16 @@ class OrderRepository {
   Future<OrderModel> createOrder(
     OrderModel order, {
     List<MenuItemModel> menuCatalog = const [],
+    List<InventoryItem> inventoryCatalog = const [],
     CafeSettings? settings,
     bool deductInventory = true,
   }) async {
     final docRef =
         order.orderId.isEmpty ? _ordersRef.doc() : _ordersRef.doc(order.orderId);
     final now = DateTime.now();
+    final shouldDeductNow = deductInventory &&
+        order.statusBayar == PaymentStatus.lunas &&
+        menuCatalog.isNotEmpty;
     final savedOrder = OrderModel(
       orderId: docRef.id,
       orderNumber: order.orderNumber,
@@ -128,22 +132,25 @@ class OrderRepository {
       voidReason: order.voidReason,
       voidAuthorizedBy: order.voidAuthorizedBy,
       catatan: order.catatan,
+      inventoryDeducted: false,
       createdAt: now,
       updatedAt: now,
     );
 
     await docRef.set(savedOrder.toMap());
 
-    // Deduct linked raw material inventory when order is already paid (best-effort)
-    if (deductInventory &&
-        savedOrder.statusBayar == PaymentStatus.lunas &&
-        menuCatalog.isNotEmpty) {
+    // Deduct linked raw material & packaging inventory when order is already paid
+    if (shouldDeductNow) {
       try {
-        await _deductInventoryForOrder(
+        final deducted = await deductInventoryForOrderIfNeeded(
           savedOrder,
-          menuCatalog,
+          menuCatalog: menuCatalog,
+          inventoryCatalog: inventoryCatalog,
           settings: settings,
         );
+        if (deducted) {
+          return savedOrder.copyWith(inventoryDeducted: true);
+        }
       } catch (_) {}
     }
 
@@ -163,6 +170,7 @@ class OrderRepository {
     String? customerName,
     String? catatan,
     List<MenuItemModel> menuCatalog = const [],
+    List<InventoryItem> inventoryCatalog = const [],
     CafeSettings? settings,
   }) async {
     final now = DateTime.now();
@@ -192,6 +200,7 @@ class OrderRepository {
         'total_harga': effectiveTotal,
         'status_bayar': PaymentStatus.lunas.value,
         'status_pesanan': OrderStatus.menunggu.value,
+        'inventory_deducted': false,
         'updated_at': Timestamp.fromDate(now),
       });
       return true;
@@ -199,9 +208,10 @@ class OrderRepository {
 
     if (confirmed && menuCatalog.isNotEmpty) {
       try {
-        await _deductInventoryForOrder(
-          order,
-          menuCatalog,
+        await deductInventoryForOrderIfNeeded(
+          order.copyWith(inventoryDeducted: false),
+          menuCatalog: menuCatalog,
+          inventoryCatalog: inventoryCatalog,
           settings: settings,
         );
       } catch (_) {}
@@ -350,53 +360,115 @@ class OrderRepository {
     return usage;
   }
 
-  Future<void> _deductInventoryForOrder(
-    OrderModel order,
-    List<MenuItemModel> menuCatalog, {
+  /// Atomically deducts linked raw materials & packaging (cups, bowls, add-ons)
+  /// for a paid [order] if and only if `inventory_deducted` is not yet `true`.
+  ///
+  /// Safe to call concurrently from multiple POS / Barista sessions because the
+  /// Firestore transaction verifies `inventory_deducted != true` and flips it
+  /// to `true` in the same atomic commit as the inventory updates.
+  Future<bool> deductInventoryForOrderIfNeeded(
+    OrderModel order, {
+    required List<MenuItemModel> menuCatalog,
+    List<InventoryItem> inventoryCatalog = const [],
     CafeSettings? settings,
   }) async {
-    final usage = computeInventoryUsage(order, menuCatalog, settings: settings);
-    if (usage.isEmpty) return;
+    if (order.orderId.trim().isEmpty) return false;
+    if (order.inventoryDeducted) return false;
+    if (menuCatalog.isEmpty) return false;
 
+    final usage = computeInventoryUsage(order, menuCatalog, settings: settings);
     final orderBranch = order.branchId.trim();
     final defaultBranch = settings?.primaryBranchId ?? 'cabang_utama';
+    final branchInv = orderBranch.isEmpty
+        ? inventoryCatalog
+        : inventoryCatalog
+            .where(
+              (i) => i.belongsToBranch(
+                orderBranch,
+                defaultBranchId: defaultBranch,
+              ),
+            )
+            .toList();
+    final branchInvMap = InventoryItem.buildLookupMap(branchInv);
+    final orderRef = _ordersRef.doc(order.orderId);
 
-    await _firestore.runTransaction((tx) async {
+    return _firestore.runTransaction<bool>((tx) async {
+      final orderSnap = await tx.get(orderRef);
+      if (!orderSnap.exists) return false;
+      final orderData = orderSnap.data();
+      if (orderData == null) return false;
+      if (orderData['inventory_deducted'] == true) return false;
+      if (orderData['status_bayar'] != PaymentStatus.lunas.value) return false;
+
+      final nowDt = DateTime.now();
+      final now = Timestamp.fromDate(nowDt);
+
+      if (usage.isEmpty) {
+        tx.update(orderRef, {
+          'inventory_deducted': true,
+          'updated_at': now,
+        });
+        return true;
+      }
+
       final ids = usage.keys.toList();
-      final primarySnaps = await Future.wait(
-        ids.map((id) => tx.get(_inventoryRef.doc(id))),
+      final resolvedDirectIds = <String?>[
+        for (final rawId in ids)
+          InventoryItem.findMatch(
+            branchInv,
+            rawId,
+            lookupMap: branchInvMap,
+          )?.itemId,
+      ];
+
+      String canonicalBaseId(String rawId) {
+        final idx = rawId.indexOf('__br__');
+        return idx > 0 ? rawId.substring(0, idx) : rawId;
+      }
+
+      final directSnaps = await Future.wait(
+        List.generate(ids.length, (i) {
+          final target = resolvedDirectIds[i] ?? ids[i];
+          return tx.get(_inventoryRef.doc(target));
+        }),
       );
       final branchSnaps = orderBranch.isNotEmpty
           ? await Future.wait(
               ids.map(
                 (id) => tx.get(
                   _inventoryRef.doc(
-                    InventoryItem.branchCopyId(id, orderBranch),
+                    InventoryItem.branchCopyId(
+                      canonicalBaseId(id),
+                      orderBranch,
+                    ),
                   ),
                 ),
               ),
             )
           : const <DocumentSnapshot<Map<String, dynamic>>>[];
 
-      final nowDt = DateTime.now();
-      final now = Timestamp.fromDate(nowDt);
       final logsRef = _firestore.collection('stock_logs');
+      final resolvedTargets = <String, ({double amount, Map<String, dynamic> data})>{};
 
       for (int i = 0; i < ids.length; i++) {
-        final canonicalId = ids[i];
-        final amount = usage[canonicalId] ?? 0;
+        final amount = usage[ids[i]] ?? 0;
         if (amount <= 0) continue;
 
         DocumentSnapshot<Map<String, dynamic>>? targetSnap;
-        String targetDocId = canonicalId;
+        String targetDocId = ids[i];
 
-        if (orderBranch.isNotEmpty) {
+        if (resolvedDirectIds[i] != null &&
+            directSnaps[i].exists &&
+            directSnaps[i].data() != null) {
+          targetSnap = directSnaps[i];
+          targetDocId = directSnaps[i].id;
+        } else if (orderBranch.isNotEmpty) {
           final bSnap = branchSnaps[i];
           if (bSnap.exists && bSnap.data() != null) {
             targetSnap = bSnap;
             targetDocId = bSnap.id;
           } else {
-            final pSnap = primarySnaps[i];
+            final pSnap = directSnaps[i];
             final pData = pSnap.data();
             if (pSnap.exists && pData != null) {
               final pBranch = ((pData['branch_id'] as String?) ?? '').trim();
@@ -409,7 +481,7 @@ class OrderRepository {
             }
           }
         } else {
-          final pSnap = primarySnaps[i];
+          final pSnap = directSnaps[i];
           if (pSnap.exists && pSnap.data() != null) {
             targetSnap = pSnap;
             targetDocId = pSnap.id;
@@ -417,10 +489,19 @@ class OrderRepository {
         }
 
         if (targetSnap == null || targetSnap.data() == null) continue;
-        final data = targetSnap.data()!;
+        final existing = resolvedTargets[targetDocId];
+        resolvedTargets[targetDocId] = (
+          amount: (existing?.amount ?? 0) + amount,
+          data: existing?.data ?? targetSnap.data()!,
+        );
+      }
+
+      for (final entry in resolvedTargets.entries) {
+        final targetDocId = entry.key;
+        final amount = entry.value.amount;
+        final data = entry.value.data;
         final current = ((data['stok_saat_ini'] as num?) ?? 0).toDouble();
-        final next =
-            (current - amount).clamp(0, double.infinity).toDouble();
+        final next = (current - amount).clamp(0, double.infinity).toDouble();
         tx.update(_inventoryRef.doc(targetDocId), {
           'stok_saat_ini': next,
           'updated_at': now,
@@ -442,6 +523,12 @@ class OrderRepository {
         );
         tx.set(logDoc, log.toMap());
       }
+
+      tx.update(orderRef, {
+        'inventory_deducted': true,
+        'updated_at': now,
+      });
+      return true;
     });
   }
 }

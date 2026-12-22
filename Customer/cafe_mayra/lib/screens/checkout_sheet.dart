@@ -46,33 +46,14 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
     if (widget.inventory.isEmpty) return null;
     final menu = menuById[item.menuId];
     if (menu == null) return null;
-    int? limit = menu.maxServingsFromInventory(
-      widget.inventory,
+    return menu.maxServingsForSelection(
+      inventory: widget.inventory,
       inventoryById: invById,
       serviceType: widget.cart.serviceType,
       variantName: item.cupSize,
+      selectedAddons: item.selectedAddons,
+      addonGroups: widget.settings.addonGroups,
     );
-    if (item.selectedAddons.isNotEmpty) {
-      for (final addonName in item.selectedAddons) {
-        final opt =
-            widget.settings.matchSelectedAddonOption(menu, addonName);
-        if (opt != null && opt.hasInventoryLink) {
-          final inv = InventoryItem.findMatch(
-            widget.inventory,
-            opt.inventoryItemId,
-            lookupMap: invById,
-            namaBahan: opt.namaBahan,
-          );
-          final addonCap = inv == null || opt.jumlahPakai <= 0
-              ? 0
-              : (inv.stokSaatIni / opt.jumlahPakai).floor();
-          if (limit == null || addonCap < limit) {
-            limit = addonCap;
-          }
-        }
-      }
-    }
-    return limit;
   }
 
   String? _stockIssueForCart(
@@ -169,6 +150,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
             _payWithQris ? PaymentStatus.lunas : PaymentStatus.belumBayar,
         statusPesanan: OrderStatus.menunggu,
         catatan: _noteCtrl.text.trim(),
+        inventoryDeducted: false,
         createdAt: DateTime.now(),
       );
 

@@ -154,6 +154,7 @@ class OrderModel {
     this.orderChannel = 'Direct',
     this.voidReason,
     this.voidAuthorizedBy,
+    this.inventoryDeducted = true,
     this.updatedAt,
   });
 
@@ -195,6 +196,10 @@ class OrderModel {
   final String orderChannel;
   final String? voidReason;
   final String? voidAuthorizedBy;
+  /// Whether raw materials & packaging stock have been atomically deducted for
+  /// this order. Customer-created orders start with `false` so staff POS /
+  /// Barista sessions deduct stock exactly once (and never double-deduct).
+  final bool inventoryDeducted;
   final DateTime createdAt;
   final DateTime? updatedAt;
 
@@ -221,6 +226,7 @@ class OrderModel {
   OrderModel copyWith({
     List<OrderItem>? items,
     OrderStatus? statusPesanan,
+    bool? inventoryDeducted,
     DateTime? updatedAt,
   }) {
     return OrderModel(
@@ -251,6 +257,7 @@ class OrderModel {
       orderChannel: orderChannel,
       voidReason: voidReason,
       voidAuthorizedBy: voidAuthorizedBy,
+      inventoryDeducted: inventoryDeducted ?? this.inventoryDeducted,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -290,6 +297,9 @@ class OrderModel {
       orderChannel: (map['order_channel'] as String?) ?? 'Direct',
       voidReason: map['void_reason'] as String?,
       voidAuthorizedBy: map['void_authorized_by'] as String?,
+      inventoryDeducted: map.containsKey('inventory_deducted')
+          ? ((map['inventory_deducted'] as bool?) ?? true)
+          : true,
       createdAt: parseFirestoreDate(map['created_at']),
       updatedAt: map['updated_at'] != null
           ? parseFirestoreDate(map['updated_at'])
@@ -326,6 +336,7 @@ class OrderModel {
       'order_channel': orderChannel,
       'void_reason': voidReason,
       'void_authorized_by': voidAuthorizedBy,
+      'inventory_deducted': inventoryDeducted,
       'created_at': Timestamp.fromDate(createdAt),
       'updated_at': Timestamp.fromDate(updatedAt ?? createdAt),
     };

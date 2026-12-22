@@ -494,6 +494,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
               (o) => o!.isAvailableWithInventory(
                 widget.inventory,
                 inventoryById: invById,
+                serviceType: widget.serviceType,
               ),
               orElse: () => null,
             );
@@ -679,57 +680,29 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
         availableAddonGroups.where((g) => !g.isTopGroup).toList();
     final availableAddons = widget.settings.resolveAddonsForMenu(widget.menu);
     final invById = InventoryItem.buildLookupMap(widget.inventory);
-    int? computedMax = widget.isOrderable
+    final currentSelectedLabels = <String>[
+      for (final g in availableAddonGroups)
+        for (final opt in g.options)
+          if ((_selectedGroupOptions[g.groupId] ?? const <String>{})
+              .contains(opt.nama))
+            g.selectionLabelFor(opt),
+      ...availableAddons
+          .where((a) => _selectedAddonNames.contains(a.nama))
+          .map((a) => a.nama),
+    ];
+    final computedMax = widget.isOrderable
         ? (widget.inventory.isNotEmpty
-            ? (widget.menu.maxServingsFromInventory(
-                  widget.inventory,
+            ? (widget.menu.maxServingsForSelection(
+                  inventory: widget.inventory,
                   inventoryById: invById,
                   serviceType: widget.serviceType,
                   variantName: _cupSize,
+                  selectedAddons: currentSelectedLabels,
+                  addonGroups: widget.settings.addonGroups,
                 ) ??
                 widget.maxServings)
             : widget.maxServings)
         : 0;
-    if (widget.isOrderable && widget.inventory.isNotEmpty) {
-      for (final group in availableAddonGroups) {
-        final chosen = _selectedGroupOptions[group.groupId] ?? const <String>{};
-        for (final opt in group.options) {
-          if (!chosen.contains(opt.nama) || !opt.hasInventoryLink) continue;
-          final inv = InventoryItem.findMatch(
-            widget.inventory,
-            opt.inventoryItemId,
-            lookupMap: invById,
-            namaBahan: opt.namaBahan,
-          );
-          final cap = inv == null || opt.jumlahPakai <= 0
-              ? 0
-              : (inv.stokSaatIni / opt.jumlahPakai).floor();
-          if (computedMax == null || cap < computedMax) {
-            computedMax = cap;
-          }
-        }
-      }
-      if (_selectedAddonNames.isNotEmpty) {
-        for (final addon in availableAddons) {
-          if (!_selectedAddonNames.contains(addon.nama) ||
-              !addon.hasInventoryLink) {
-            continue;
-          }
-          final inv = InventoryItem.findMatch(
-            widget.inventory,
-            addon.inventoryItemId,
-            lookupMap: invById,
-            namaBahan: addon.namaBahan,
-          );
-          final addonCap = inv == null || addon.jumlahPakai <= 0
-              ? 0
-              : (inv.stokSaatIni / addon.jumlahPakai).floor();
-          if (computedMax == null || addonCap < computedMax) {
-            computedMax = addonCap;
-          }
-        }
-      }
-    }
     final effectiveMaxServings = computedMax;
     MenuVariantOption? selectedVariant;
     for (final v in availableVariants) {

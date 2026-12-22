@@ -105,6 +105,7 @@ class _PosShellState extends State<PosShell> {
   String _selectedBranchId = '';
   bool _syncingGlobalInventory = false;
   String _lastSyncedGlobalInventorySig = '';
+  final Set<String> _deductingOrderIds = {};
 
   CafeSettings _settings = const CafeSettings();
   List<MenuItemModel> _menus = const [];
@@ -209,6 +210,7 @@ class _PosShellState extends State<PosShell> {
         _scheduleGlobalInventorySync(
           targetBranchId: branchListChanged ? null : _activeBranchId,
         );
+        _schedulePendingCustomerStockDeductions();
       }),
     );
     _subs.add(
@@ -228,6 +230,7 @@ class _PosShellState extends State<PosShell> {
           setState(() {});
         }
         _scheduleGlobalInventorySync(targetBranchId: _activeBranchId);
+        _schedulePendingCustomerStockDeductions();
       }),
     );
     _subs.add(
@@ -249,6 +252,7 @@ class _PosShellState extends State<PosShell> {
             })) {
           setState(() {});
         }
+        _schedulePendingCustomerStockDeductions();
       }),
     );
     _subs.add(
@@ -270,8 +274,40 @@ class _PosShellState extends State<PosShell> {
           setState(() {});
         }
         _scheduleGlobalInventorySync(targetBranchId: _activeBranchId);
+        _schedulePendingCustomerStockDeductions();
       }),
     );
+  }
+
+  /// Automatically deducts raw materials & packaging (cups/bowls) for paid
+  /// Customer App orders (e.g. QRIS) that could not write to `inventory`
+  /// directly under `firestore.rules`. Idempotent via `inventory_deducted`.
+  Future<void> _schedulePendingCustomerStockDeductions() async {
+    if (_menus.isEmpty || _inventory.isEmpty || _orders.isEmpty) return;
+    final pending = _orders.where(
+      (o) =>
+          o.orderId.trim().isNotEmpty &&
+          o.statusBayar == PaymentStatus.lunas &&
+          !o.inventoryDeducted &&
+          !_deductingOrderIds.contains(o.orderId),
+    ).toList();
+    if (pending.isEmpty) return;
+
+    for (final order in pending) {
+      _deductingOrderIds.add(order.orderId);
+      try {
+        await _orderRepo.deductInventoryForOrderIfNeeded(
+          order,
+          menuCatalog: _menus,
+          inventoryCatalog: _inventory,
+          settings: _settings,
+        );
+      } catch (_) {
+        // Ignore best-effort failures (e.g. offline or fake test repos).
+      } finally {
+        _deductingOrderIds.remove(order.orderId);
+      }
+    }
   }
 
   Future<void> _scheduleGlobalInventorySync({

@@ -1350,6 +1350,165 @@ class MenuItemModel {
     return computeForCombo(resep, null);
   }
 
+  /// Calculates maximum servings orderable for a specific selection
+  /// ([variantName], [selectedAddons], [serviceType]), checking:
+  /// - base recipe + variant extra recipe & variant/takeaway packaging,
+  /// - selected add-on ingredients (`Pilihan Wajib`, `addonGroups`, `customAddons`),
+  /// - packaging on `Pilihan Wajib` options & `requiredCombinationRules`
+  ///   (returns `0` when a matched combination rule is marked unavailable).
+  int? maxServingsForSelection({
+    required List<InventoryItem> inventory,
+    Map<String, InventoryItem>? inventoryById,
+    ServiceType? serviceType,
+    String? variantName,
+    List<String> selectedAddons = const [],
+    List<AddonGroupTemplate> addonGroups = const [],
+  }) {
+    if (inventory.isEmpty) return null;
+    final invById = inventoryById ?? InventoryItem.buildLookupMap(inventory);
+    int? limit = maxServingsFromInventory(
+      inventory,
+      inventoryById: invById,
+      serviceType: serviceType,
+      variantName: variantName,
+    );
+    if (selectedAddons.isEmpty) return limit;
+
+    final reqById = <String, double>{};
+    final nameById = <String, String>{};
+    void addExtra(String id, double qty, [String name = '']) {
+      final clean = id.trim();
+      if (clean.isEmpty || qty <= 0) return;
+      reqById[clean] = (reqById[clean] ?? 0) + qty;
+      if (name.trim().isNotEmpty) {
+        nameById.putIfAbsent(clean, () => name.trim());
+      }
+    }
+
+    final reqSelections = extractRequiredSelectionsFromAddons(selectedAddons);
+    final matchedCombo = matchRequiredCombinationRule(reqSelections);
+    if (matchedCombo != null && !matchedCombo.isAvailable) {
+      return 0;
+    }
+    final comboPack = serviceType != null
+        ? matchedCombo?.packagingForService(serviceType)
+        : null;
+    if (comboPack != null) {
+      addExtra(comboPack.inventoryItemId, comboPack.qty, comboPack.namaBahan);
+    }
+    final comboGroupTitles = <String>{
+      if (matchedCombo != null && comboPack != null)
+        for (final g in requiredGroups ?? const <AddonGroupTemplate>[])
+          if (matchedCombo.selections.keys.any(
+            (k) => k.trim().toLowerCase() == g.groupId.trim().toLowerCase(),
+          ))
+            g.judul.trim().toLowerCase(),
+    };
+
+    final enabledGroupIds = addonGroupIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final activeGroups = <AddonGroupTemplate>[
+      ...(requiredGroups ?? const <AddonGroupTemplate>[]),
+      for (final g in addonGroups)
+        if (enabledGroupIds.contains(g.groupId.trim())) g,
+    ];
+
+    MenuAddonOption? matchOption(String rawLabel) {
+      final lower = rawLabel.trim().toLowerCase();
+      if (lower.isEmpty) return null;
+      for (final g in activeGroups) {
+        for (final opt in g.options) {
+          if (g.selectionLabelFor(opt).toLowerCase() == lower) {
+            return opt;
+          }
+        }
+      }
+      for (final opt in customAddons ?? const <MenuAddonOption>[]) {
+        if (opt.nama.trim().toLowerCase() == lower) return opt;
+      }
+      for (final g in activeGroups) {
+        for (final opt in g.options) {
+          if (opt.nama.trim().toLowerCase() == lower) return opt;
+        }
+      }
+      return null;
+    }
+
+    for (final chosen in selectedAddons) {
+      final opt = matchOption(chosen);
+      if (opt == null) continue;
+      if (opt.hasInventoryLink) {
+        addExtra(opt.inventoryItemId, opt.jumlahPakai, opt.namaBahan);
+      }
+      if (serviceType != null) {
+        final colonIdx = chosen.indexOf(':');
+        final groupTitle = colonIdx > 0
+            ? chosen.substring(0, colonIdx).trim().toLowerCase()
+            : '';
+        if (comboPack == null || !comboGroupTitles.contains(groupTitle)) {
+          final pack = opt.packagingForService(serviceType);
+          if (pack != null) {
+            addExtra(pack.inventoryItemId, pack.qty, pack.namaBahan);
+          }
+        }
+      }
+    }
+
+    if (reqById.isEmpty) return limit;
+
+    // Combine with base recipe & variant packaging so shared ingredients
+    // (e.g. Beans in base recipe + Beans in Medium option) are summed cleanly.
+    final totalById = Map<String, double>.from(reqById);
+    final configuredVariants = variants ?? const <MenuVariantOption>[];
+    final cleanVariant = variantName?.trim() ?? '';
+    final matchedVariant = cleanVariant.isNotEmpty
+        ? resolveVariantByName(cleanVariant)
+        : (configuredVariants.isNotEmpty ? configuredVariants.first : null);
+    for (final ing in effectiveRecipeForVariant(matchedVariant?.nama)) {
+      final id = ing.inventoryItemId.trim();
+      if (id.isEmpty || ing.jumlahPakai <= 0) continue;
+      totalById[id] = (totalById[id] ?? 0) + ing.jumlahPakai;
+      if (ing.namaBahan.trim().isNotEmpty) {
+        nameById.putIfAbsent(id, () => ing.namaBahan.trim());
+      }
+    }
+    if (matchedVariant != null && serviceType != null) {
+      final vPack = matchedVariant.packagingForService(serviceType);
+      if (vPack != null) {
+        totalById[vPack.inventoryItemId] =
+            (totalById[vPack.inventoryItemId] ?? 0) + vPack.qty;
+        if (vPack.namaBahan.trim().isNotEmpty) {
+          nameById.putIfAbsent(vPack.inventoryItemId, () => vPack.namaBahan);
+        }
+      }
+    }
+    if (serviceType == ServiceType.takeaway && hasTakeawayPackaging) {
+      final id = takeawayPackagingInventoryItemId.trim();
+      totalById[id] = (totalById[id] ?? 0) + takeawayPackagingQty;
+      if (takeawayPackagingNamaBahan.trim().isNotEmpty) {
+        nameById.putIfAbsent(id, () => takeawayPackagingNamaBahan.trim());
+      }
+    }
+
+    for (final entry in totalById.entries) {
+      final inv = InventoryItem.findMatch(
+        inventory,
+        entry.key,
+        lookupMap: invById,
+        namaBahan: nameById[entry.key] ?? '',
+      );
+      final cap = inv == null || entry.value <= 0
+          ? 0
+          : (inv.stokSaatIni / entry.value).floor();
+      if (limit == null || cap < limit) {
+        limit = cap;
+      }
+    }
+    return limit;
+  }
+
   bool isOutOfIngredients(
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,

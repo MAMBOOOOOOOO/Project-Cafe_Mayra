@@ -165,6 +165,18 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
       if (widget.onStatusChange != null) {
         await widget.onStatusChange!(order, nextStatus);
       } else {
+        if (!order.inventoryDeducted &&
+            order.statusBayar == PaymentStatus.lunas &&
+            widget.menus.isNotEmpty) {
+          try {
+            await widget.orderRepo?.deductInventoryForOrderIfNeeded(
+              order,
+              menuCatalog: widget.menus,
+              inventoryCatalog: widget.inventory,
+              settings: widget.settings,
+            );
+          } catch (_) {}
+        }
         await widget.orderRepo?.updateOrderStatus(
           order.orderId,
           nextStatus,
