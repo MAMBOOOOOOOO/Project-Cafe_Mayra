@@ -87,7 +87,6 @@ class _HomeTabState extends State<HomeTab> {
 
   @override
   Widget build(BuildContext context) {
-    final defaultBranch = resolveActiveCafeBranch(widget.settings, null);
     final activeBranch = resolveActiveCafeBranch(
       widget.settings,
       widget.selectedBranchId ?? _localBranchId,
@@ -96,7 +95,7 @@ class _HomeTabState extends State<HomeTab> {
         .where(
           (item) => item.belongsToBranch(
             activeBranch.branchId,
-            defaultBranchId: defaultBranch.branchId,
+            defaultBranchId: widget.settings.primaryBranchId,
           ),
         )
         .toList();

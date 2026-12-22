@@ -1,6 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../models/cafe_settings.dart';
-import '../models/enums.dart';
 import '../models/menu_item.dart';
 import '../models/order_model.dart';
 import '../utils/relation_guards.dart';
@@ -408,47 +407,6 @@ class MenuRepository {
           RecipeIngredient(
             inventoryItemId: 'inv_brownies',
             namaBahan: 'Fudgy Choco Brownies',
-            jumlahPakai: 1,
-          ),
-        ],
-      ),
-
-      // 7. Paket Bundling
-      const MenuItemModel(
-        menuId: 'menu_bundling_pagi',
-        nama: 'Bundling Pagi (Kopi Susu + Croissant)',
-        kategori: 'Paket Bundling',
-        harga: 46000,
-        diskonTipe: PromoType.nominal,
-        diskonNilai: 7000,
-        labelVisual: 'Best Seller',
-        hasSizeOption: true,
-        largeUpcharge: 5000,
-        customAddons: MenuAddonOption.defaultDrinkAddons,
-        deskripsi:
-            'Paket hemat Es Kopi Susu Mayra + Butter Croissant hangat (Hemat Rp 7.000).',
-        gambarUrl:
-            'https://images.unsplash.com/photo-1763647872237-c76e660cf38b?auto=format&fit=crop&w=900&h=750&q=80',
-        isAvailable: true,
-        resep: [
-          RecipeIngredient(
-            inventoryItemId: 'inv_biji_kopi',
-            namaBahan: 'Biji Kopi Espresso',
-            jumlahPakai: 18,
-          ),
-          RecipeIngredient(
-            inventoryItemId: 'inv_susu_uht',
-            namaBahan: 'Susu Segar UHT',
-            jumlahPakai: 150,
-          ),
-          RecipeIngredient(
-            inventoryItemId: 'inv_gula_aren',
-            namaBahan: 'Sirup Gula Aren & Butterscotch',
-            jumlahPakai: 25,
-          ),
-          RecipeIngredient(
-            inventoryItemId: 'inv_croissant',
-            namaBahan: 'Croissant Frozen Bake',
             jumlahPakai: 1,
           ),
         ],

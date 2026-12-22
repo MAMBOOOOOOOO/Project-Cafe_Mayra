@@ -637,6 +637,24 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
       }
       _optNameCtrl.clear();
       _optPriceCtrl.text = '0';
+      _selectedInvId = '';
+      _optQtyCtrl.text = '1';
+    });
+  }
+
+  void _editOption(MenuAddonOption opt) {
+    setState(() {
+      _error = null;
+      _optNameCtrl.text = opt.nama;
+      _optPriceCtrl.text = opt.harga.round().toString();
+      final matched = widget.bahanBaku.where(
+        (i) =>
+            i.itemId == opt.inventoryItemId ||
+            i.canonicalId == opt.inventoryItemId,
+      );
+      _selectedInvId = matched.isNotEmpty ? matched.first.itemId : '';
+      _optQtyCtrl.text =
+          opt.hasInventoryLink ? _formatQty(opt.jumlahPakai) : '1';
     });
   }
 
@@ -893,7 +911,7 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                           vertical: 2,
                         ),
                         title: const Text(
-                          'Tampilkan paling atas (di atas Ukuran)',
+                          'Prioritaskan di urutan atas pilihan',
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w700,
@@ -901,7 +919,7 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                           ),
                         ),
                         subtitle: const Text(
-                          'Cocok untuk grup seperti Varian (Iced / Hot).',
+                          'Tampilkan grup ini di bagian paling atas daftar add-on.',
                           style: TextStyle(
                             fontSize: 11,
                             color: PosColors.mutedText,
@@ -1072,7 +1090,20 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                                         ],
                                       ),
                                     ),
-                                    if (idx > 0)
+                                    IconButton(
+                                      tooltip: 'Edit Pilihan',
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(),
+                                      onPressed: () => _editOption(opt),
+                                      icon: const Icon(
+                                        Icons.edit_outlined,
+                                        size: 17,
+                                        color: PosColors.caramel,
+                                      ),
+                                    ),
+                                    if (idx > 0) ...[
+                                      const SizedBox(width: 6),
                                       IconButton(
                                         tooltip: 'Naikkan',
                                         visualDensity: VisualDensity.compact,
@@ -1088,6 +1119,25 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                                           color: PosColors.mutedText,
                                         ),
                                       ),
+                                    ],
+                                    if (idx < _options.length - 1) ...[
+                                      const SizedBox(width: 6),
+                                      IconButton(
+                                        tooltip: 'Turunkan',
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(),
+                                        onPressed: () => setState(() {
+                                          final moved = _options.removeAt(idx);
+                                          _options.insert(idx + 1, moved);
+                                        }),
+                                        icon: const Icon(
+                                          Icons.arrow_downward_rounded,
+                                          size: 17,
+                                          color: PosColors.mutedText,
+                                        ),
+                                      ),
+                                    ],
                                     const SizedBox(width: 6),
                                     IconButton(
                                       tooltip: 'Hapus Pilihan',

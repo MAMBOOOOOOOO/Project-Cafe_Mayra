@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -507,18 +509,39 @@ class _CustomerOrderSideState extends State<_CustomerOrderSide> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: PosColors.border),
-                    ),
-                    child: QrImageView(
-                      data: state.qrisPayload,
-                      size: 210,
-                      backgroundColor: Colors.white,
-                    ),
+                  Builder(
+                    builder: (context) {
+                      Uint8List? customQrisBytes;
+                      if (settings.qrisImageBase64.trim().isNotEmpty) {
+                        try {
+                          customQrisBytes =
+                              base64Decode(settings.qrisImageBase64.trim());
+                        } catch (_) {}
+                      }
+                      return Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: PosColors.border),
+                        ),
+                        child: customQrisBytes != null
+                            ? ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.memory(
+                                  customQrisBytes,
+                                  width: 210,
+                                  height: 210,
+                                  fit: BoxFit.contain,
+                                ),
+                              )
+                            : QrImageView(
+                                data: state.qrisPayload,
+                                size: 210,
+                                backgroundColor: Colors.white,
+                              ),
+                      );
+                    },
                   ),
                   const SizedBox(height: 10),
                   Text(

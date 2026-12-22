@@ -66,7 +66,9 @@ class _ShelfEntry {
       shelfId: shelfId,
       title: cleanTitle.isEmpty ? 'Rak ${index + 1}' : cleanTitle,
       autoRule: autoRule,
-      menuIds: List<String>.from(menuIds),
+      menuIds: autoRule == CustomerHomeShelf.ruleManual
+          ? List<String>.from(menuIds)
+          : const <String>[],
       isActive: isActive,
     );
   }
@@ -530,9 +532,6 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
                       setState(() {
                         _customizedShelves = true;
                         entry.autoRule = rule;
-                        if (rule != CustomerHomeShelf.ruleManual) {
-                          entry.menuIds.clear();
-                        }
                       });
                     },
                     onPickMenus: () => _pickShelfMenus(
@@ -1457,7 +1456,33 @@ class _PickShelfMenusDialogState extends State<_PickShelfMenusDialog> {
                 prefixIcon: Icon(Icons.search),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text(
+                  'Terpilih ${_selected.length} / 12 menu',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: _selected.length >= 12
+                        ? PosColors.amber
+                        : PosColors.mutedText,
+                  ),
+                ),
+                if (_selected.length >= 12) ...[
+                  const SizedBox(width: 8),
+                  const Text(
+                    '(Batas maks. tercapai)',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: PosColors.amber,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 6),
             if (filtered.isEmpty)
               const Expanded(
                 child: Center(

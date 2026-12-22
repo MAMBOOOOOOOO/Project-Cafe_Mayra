@@ -4026,7 +4026,16 @@ void main() {
     await tester.tap(find.text('Kabel USB'));
     await tester.pumpAndSettle();
     expect(find.text('Sambungkan Kabel'), findsOneWidget);
+    expect(find.text('Sambungkan Bluetooth'), findsNothing);
+
+    await tester.tap(find.text('Bluetooth'));
+    await tester.pumpAndSettle();
     expect(find.text('Sambungkan Bluetooth'), findsOneWidget);
+    expect(find.text('Sambungkan Kabel'), findsNothing);
+
+    await tester.tap(find.text('Kabel USB'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sambungkan Kabel'), findsOneWidget);
 
     await scrollToClear(find.text('Tampilkan Fitur Layar ke-2 Customer'));
     await tester.tap(find.text('Tampilkan Fitur Layar ke-2 Customer'));
@@ -4636,28 +4645,43 @@ void main() {
       '26000',
     );
 
-    final dialogScrollable = find
+    final dialogScrollView = find
         .descendant(
           of: find.byType(Dialog),
-          matching: find.byType(Scrollable),
+          matching: find.byType(SingleChildScrollView),
         )
         .first;
-    await tester.scrollUntilVisible(
-      find.text('Kemasan Dine-In'),
-      180,
-      scrollable: dialogScrollable,
-    );
+    await tester.drag(dialogScrollView, const Offset(0, -700));
     await tester.pumpAndSettle();
 
-    expect(find.text('Kemasan Dine-In'), findsOneWidget);
-    expect(find.text('Kemasan Takeaway'), findsOneWidget);
+    final terpisahChip = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.text('Terpisah'),
+    );
+    await tester.ensureVisible(terpisahChip);
+    await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Tanpa Kemasan Dine-In'));
+    await tester.tap(terpisahChip);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(of: find.byType(Dialog), matching: find.text('Dine-In')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.text('Tanpa Dine-In'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Tanpa Dine-In'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cup Kaca Dine-In (pcs)').last);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Tanpa Kemasan Takeaway').first);
+    await tester.tap(find.text('Tanpa Takeaway'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cup PET 16oz Takeaway (pcs)').last);
     await tester.pumpAndSettle();
@@ -5143,22 +5167,36 @@ void main() {
       'Regular',
     );
 
-    // Verify Kemasan Dine-In dropdown in Pilihan Wajib Customer strictly contains ONLY Stok Kemasan.
-    await tester.ensureVisible(find.text('Tanpa Kemasan Dine-In').last);
-    await tester.tap(find.text('Tanpa Kemasan Dine-In').last);
+    // Select mode 'Semua' in unified Kemasan card (auto-links Pilihan Wajib Customer).
+    final semuaChip = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.text('Semua'),
+    );
+    await Scrollable.ensureVisible(
+      tester.element(semuaChip),
+      alignment: 0.3,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(semuaChip);
+    await tester.pumpAndSettle();
+
+    // Verify Kemasan dropdown strictly contains ONLY Stok Kemasan.
+    final pilihKemasan = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.text('Pilih kemasan'),
+    );
+    await Scrollable.ensureVisible(
+      tester.element(pilihKemasan),
+      alignment: 0.3,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(pilihKemasan);
     await tester.pumpAndSettle();
     expect(find.text('Cup Iced PET 16oz + Lid (pcs)'), findsOneWidget);
     expect(
       find.textContaining('Biji Kopi Arabica (gram) • Bahan'),
       findsNothing,
     );
-    await tester.tap(find.text('Cup Iced PET 16oz + Lid (pcs)').last);
-    await tester.pumpAndSettle();
-
-    // Select Kemasan Takeaway in Pilihan Wajib Customer as well.
-    await tester.ensureVisible(find.text('Tanpa Kemasan Takeaway').last);
-    await tester.tap(find.text('Tanpa Kemasan Takeaway').last);
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Cup Iced PET 16oz + Lid (pcs)').last);
     await tester.pumpAndSettle();
 
@@ -5581,7 +5619,7 @@ void main() {
 
     await tester.enterText(
       find.widgetWithText(TextField, 'Nama Menu'),
-      'Paket Bundling Kopi + Nasi',
+      'Kopi Susu Spesial',
     );
     await tester.enterText(
       find.widgetWithText(TextField, 'Harga Normal (Rp)'),

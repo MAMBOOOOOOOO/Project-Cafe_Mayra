@@ -59,9 +59,15 @@ class _MediaGalleryPageState extends State<MediaGalleryPage> {
   Future<void> _uploadOrReplacePhoto([MediaImageItem? existing]) async {
     setState(() => _uploading = true);
     try {
-      final rawBase64 = widget.onPickImage != null
-          ? await widget.onPickImage!()
-          : await pickImageAsBase64(maxDimension: 640);
+      String? rawBase64;
+      String pickedFileLabel = '';
+      if (widget.onPickImage != null) {
+        rawBase64 = await widget.onPickImage!();
+      } else {
+        final picked = await pickImageWithMeta(maxDimension: 640);
+        rawBase64 = picked?.base64;
+        pickedFileLabel = picked?.suggestedLabel ?? '';
+      }
       if (rawBase64 == null || rawBase64.trim().isEmpty || !mounted) return;
 
       final dataUri = rawBase64.trim().startsWith('data:image/')
@@ -72,7 +78,7 @@ class _MediaGalleryPageState extends State<MediaGalleryPage> {
         context,
         dataUri: dataUri,
         title: existing == null ? 'Simpan Foto Baru' : 'Perbarui Foto',
-        initialName: existing?.nama ?? '',
+        initialName: existing?.nama ?? pickedFileLabel,
       );
       if (label == null || !mounted) return;
 

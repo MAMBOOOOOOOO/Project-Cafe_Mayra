@@ -982,7 +982,6 @@ void main() {
           'Tea & Refresher',
           'Makanan Berat',
           'Snack & Pastry',
-          'Paket Bundling',
         ],
       );
 
@@ -2249,12 +2248,11 @@ void main() {
         contains('bento'),
       );
 
-      // Bundling menu is a fixed bundle with no customizable add-ons.
-      final bundling = bundle.menus.firstWhere(
-        (m) => m.hasCategory('Paket Bundling'),
+      // Bundling menus are removed from the integrated seeder.
+      expect(
+        bundle.menus.any((m) => m.hasCategory('Paket Bundling')),
+        isFalse,
       );
-      expect(bundling.addonGroupIds, isEmpty);
-      expect(bundling.customAddons ?? const [], isEmpty);
 
       // Multi-branch buildSampleOrders distributes across branches & uses grouped add-ons.
       final multiBranchSettings = seededSettings.copyWith(

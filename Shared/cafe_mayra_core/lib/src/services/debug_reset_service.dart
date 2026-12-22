@@ -1231,31 +1231,11 @@ class DebugResetService {
         'https://images.unsplash.com/photo-1604908176997-125f25cc6f3d?auto=format&fit=crop&w=900&h=750&q=80',
         [(['beras'], 180), (['katsu'], 1)],
       ),
-      (
-        'Paket Bundling Kopi Susu + Katsu Bowl',
-        ['Paket Bundling', 'Signature Mayra'],
-        48000,
-        'Best Seller',
-        false,
-        0,
-        10,
-        'Paket hemat Es Kopi Susu Mayra 16oz + Chicken Katsu Rice Bowl lengkap (paket tetap tanpa custom add-on).',
-        'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=900&h=750&q=80',
-        [
-          (['kopi'], 18),
-          (['susu uht'], 150),
-          (['gula aren'], 20),
-          (['beras'], 180),
-          (['katsu'], 1),
-        ],
-      ),
     ];
 
     return [
       for (int i = 0; i < defs.length; i++)
         () {
-          final isBundling =
-              defs[i].$2.any((c) => c.toLowerCase().contains('bundling'));
           final isFoodBowl =
               defs[i].$2.any((c) => c.toLowerCase().contains('makanan'));
           final isPastrySnack = defs[i].$2.any(
@@ -1264,7 +1244,7 @@ class DebugResetService {
                 c.toLowerCase().contains('snack'),
           );
           final builtRecipe = buildRecipe(defs[i].$10);
-          final takeawayPack = (isFoodBowl || isBundling)
+          final takeawayPack = isFoodBowl
               ? paperBowl
               : (isPastrySnack ? kotakBento : null);
           final builtVariants = buildCupVariants(
@@ -1280,11 +1260,6 @@ class DebugResetService {
                       MenuVariantOption(
                         nama: 'Regular',
                         harga: defs[i].$3,
-                        dineInPackagingInventoryItemId:
-                            isBundling ? (cupIced16?.itemId ?? '') : '',
-                        dineInPackagingNamaBahan:
-                            isBundling ? (cupIced16?.namaBahan ?? '') : '',
-                        dineInPackagingQty: 1,
                         takeawayPackagingInventoryItemId: takeawayPack.itemId,
                         takeawayPackagingNamaBahan: takeawayPack.namaBahan,
                         takeawayPackagingQty: 1,
@@ -1292,7 +1267,7 @@ class DebugResetService {
                     ]
                   : null);
           final isHotOnly = defs[i].$1.toLowerCase().contains('hot');
-          final requiredGroups = (!isBundling && defs[i].$5)
+          final requiredGroups = defs[i].$5
               ? [
                   AddonGroupTemplate(
                     groupId: 'req_temperatur',
@@ -1315,13 +1290,11 @@ class DebugResetService {
                   ),
                 ]
               : const <AddonGroupTemplate>[];
-          final addonGroupIds = isBundling
-              ? const <String>[]
-              : (defs[i].$5
-                  ? const ['grp_gula', 'grp_topping_minuman']
-                  : (isFoodBowl
-                      ? const ['grp_topping_makanan']
-                      : const <String>[]));
+          final addonGroupIds = defs[i].$5
+              ? const ['grp_gula', 'grp_topping_minuman']
+              : (isFoodBowl
+                  ? const ['grp_topping_makanan']
+                  : const <String>[]);
           return MenuItemModel(
             menuId: 'sample_menu_${seedOffset + i + 1}',
             nama: defs[i].$1,

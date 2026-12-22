@@ -109,44 +109,6 @@ class _OrdersTabState extends State<OrdersTab> {
                     order: o,
                     onTap: () => _showDigitalReceipt(context, o),
                   )),
-              if (settings.receiptShowWifi &&
-                  settings.receiptWifiName.trim().isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  settings.receiptWifiPassword.trim().isNotEmpty
-                      ? 'Wi-Fi: ${settings.receiptWifiName.trim()} • Pass: ${settings.receiptWifiPassword.trim()}'
-                      : 'Wi-Fi: ${settings.receiptWifiName.trim()}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: CustomerColors.espresso,
-                  ),
-                ),
-              ],
-              if (settings.receiptPromoText.trim().isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  settings.receiptPromoText.trim(),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: CustomerColors.caramel,
-                  ),
-                ),
-              ],
-              if (settings.footerStruk.trim().isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  settings.footerStruk.trim(),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: CustomerColors.mutedText,
-                  ),
-                ),
-              ],
               const SizedBox(height: 16),
             ],
             if (historyOrders.isNotEmpty) ...[
@@ -254,20 +216,31 @@ class _OrdersTabState extends State<OrdersTab> {
                   ),
                 ),
               if (settings.receiptShowBranch || settings.receiptShowPhone)
-                Text(
-                  [
-                    if (settings.receiptShowBranch &&
-                        settings.alamat.trim().isNotEmpty)
-                      settings.alamat.trim(),
-                    if (settings.receiptShowPhone &&
-                        settings.telepon.trim().isNotEmpty)
-                      settings.telepon.trim(),
-                  ].join(' • '),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: CustomerColors.mutedText,
-                  ),
+                Builder(
+                  builder: (_) {
+                    final branch = settings.resolveBranchById(order.branchId);
+                    final branchAddr = branch.alamat.trim().isNotEmpty
+                        ? branch.alamat.trim()
+                        : settings.alamat.trim();
+                    final branchPhone = branch.telepon.trim().isNotEmpty
+                        ? branch.telepon.trim()
+                        : settings.telepon.trim();
+                    final parts = [
+                      if (settings.receiptShowBranch && branchAddr.isNotEmpty)
+                        branchAddr,
+                      if (settings.receiptShowPhone && branchPhone.isNotEmpty)
+                        branchPhone,
+                    ];
+                    if (parts.isEmpty) return const SizedBox.shrink();
+                    return Text(
+                      parts.join(' • '),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: CustomerColors.mutedText,
+                      ),
+                    );
+                  },
                 ),
               if (settings.headerStruk.trim().isNotEmpty)
                 Padding(
@@ -355,9 +328,9 @@ class _OrdersTabState extends State<OrdersTab> {
                 CurrencyFormatter.formatIdr(order.totalHarga),
                 bold: true,
               ),
+              _infoRow('Metode Bayar', order.metodeBayar.label),
               if (order.metodeBayar == PaymentMethod.tunai &&
                   order.uangDiterima > 0) ...[
-                _infoRow('Metode Bayar', order.metodeBayar.label),
                 _infoRow(
                   'Uang Tunai',
                   CurrencyFormatter.formatIdr(order.uangDiterima),

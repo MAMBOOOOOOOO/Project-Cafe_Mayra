@@ -1230,7 +1230,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Struk Digital'), findsOneWidget);
-    expect(find.text('Metode Bayar'), findsNothing);
+    expect(find.text('Metode Bayar'), findsOneWidget);
+    expect(find.text('Uang Tunai'), findsNothing);
     expect(find.text('Dibayar'), findsNothing);
     expect(tester.takeException(), isNull);
   });

@@ -102,6 +102,7 @@ Future<String?> showMediaGalleryDialog(
   List<MediaImageItem>? initialMedia,
   String activeBranchId = '',
   bool pickerMode = true,
+  String suggestedName = '',
   ImageBase64Picker? onPickImage,
 }) {
   return showDialog<String>(
@@ -113,6 +114,7 @@ Future<String?> showMediaGalleryDialog(
       initialMedia: initialMedia,
       activeBranchId: activeBranchId,
       pickerMode: pickerMode,
+      suggestedName: suggestedName,
       onPickImage: onPickImage,
     ),
   );
@@ -127,6 +129,7 @@ class MediaGalleryDialog extends StatefulWidget {
     this.initialMedia,
     this.activeBranchId = '',
     this.pickerMode = true,
+    this.suggestedName = '',
     this.onPickImage,
   });
 
@@ -136,6 +139,7 @@ class MediaGalleryDialog extends StatefulWidget {
   final List<MediaImageItem>? initialMedia;
   final String activeBranchId;
   final bool pickerMode;
+  final String suggestedName;
   final ImageBase64Picker? onPickImage;
 
   @override
@@ -174,18 +178,28 @@ class _MediaGalleryDialogState extends State<MediaGalleryDialog> {
       _errorMsg = null;
     });
     try {
-      final rawBase64 = widget.onPickImage != null
-          ? await widget.onPickImage!()
-          : await pickImageAsBase64(maxDimension: 640);
+      String? rawBase64;
+      String pickedFileLabel = '';
+      if (widget.onPickImage != null) {
+        rawBase64 = await widget.onPickImage!();
+      } else {
+        final picked = await pickImageWithMeta(maxDimension: 640);
+        rawBase64 = picked?.base64;
+        pickedFileLabel = picked?.suggestedLabel ?? '';
+      }
       if (rawBase64 == null || rawBase64.trim().isEmpty || !mounted) return;
 
       final dataUri = rawBase64.trim().startsWith('data:image/')
           ? rawBase64.trim()
           : 'data:image/jpeg;base64,${rawBase64.trim()}';
 
+      final defaultLabel = widget.suggestedName.trim().isNotEmpty
+          ? widget.suggestedName.trim()
+          : pickedFileLabel;
       final label = await showPhotoNamePromptDialog(
         context,
         dataUri: dataUri,
+        initialName: defaultLabel,
       );
       if (label == null || !mounted) return;
 

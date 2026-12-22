@@ -1353,7 +1353,7 @@ class _CategoryManagerDialogState extends State<_CategoryManagerDialog> {
                                     decoration: const InputDecoration(
                                       labelText: 'Nama Kategori',
                                       hintText:
-                                          'Contoh: Matcha Series, Bundling',
+                                          'Contoh: Matcha Series, Cold Brew',
                                       isDense: true,
                                     ),
                                   ),
@@ -1503,22 +1503,27 @@ class _EditableRequiredGroupRow {
   }
 }
 
-class _EditableCombinationRuleRow {
-  _EditableCombinationRuleRow({
-    Map<String, String>? selections,
-    this.isAvailable = true,
-    this.dineInPackagingInventoryItemId = '',
-    this.dineInPackagingNamaBahan = '',
-    this.takeawayPackagingInventoryItemId = '',
-    this.takeawayPackagingNamaBahan = '',
-  }) : selections = Map<String, String>.from(selections ?? const {});
+enum _MenuPackagingMode {
+  none,
+  takeaway,
+  bothSame,
+  separate,
+}
 
-  final Map<String, String> selections;
+class _PackagingSlot {
+  _PackagingSlot({
+    this.dineInId = '',
+    this.dineInName = '',
+    this.takeawayId = '',
+    this.takeawayName = '',
+    this.isAvailable = true,
+  });
+
+  String dineInId;
+  String dineInName;
+  String takeawayId;
+  String takeawayName;
   bool isAvailable;
-  String dineInPackagingInventoryItemId;
-  String dineInPackagingNamaBahan;
-  String takeawayPackagingInventoryItemId;
-  String takeawayPackagingNamaBahan;
 }
 
 class _MenuEditorDialogState extends State<_MenuEditorDialog> {
@@ -1537,11 +1542,11 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   late List<String> _selectedCategories;
   late String _labelVisual;
   late final List<_EditableRequiredGroupRow> _requiredGroupRows = [];
-  late final List<_EditableCombinationRuleRow> _combinationRules = [];
-  String _defaultDineInPackagingId = '';
-  String _defaultDineInPackagingName = '';
-  String _defaultTakeawayPackagingId = '';
-  String _defaultTakeawayPackagingName = '';
+  _MenuPackagingMode _packagingMode = _MenuPackagingMode.none;
+  final Set<String> _packagingGroupIds = {};
+  bool _packagingGroupTouched = false;
+  final Map<String, _PackagingSlot> _packagingMatrix = {};
+  final _PackagingSlot _defaultPackagingSlot = _PackagingSlot();
   late Set<String> _enabledAddonGroupIds;
   late List<MenuAddonOption> _addons;
   late List<MenuAddonOption> _availableTemplates;
@@ -1627,14 +1632,14 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       final legacyTakeawayName = e.takeawayPackagingNamaBahan.trim();
       final firstVariant =
           (e.variants?.isNotEmpty ?? false) ? e.variants!.first : null;
-      _defaultDineInPackagingId =
+      _defaultPackagingSlot.dineInId =
           firstVariant?.effectiveDineInPackagingId ?? '';
-      _defaultDineInPackagingName =
+      _defaultPackagingSlot.dineInName =
           firstVariant?.effectiveDineInPackagingName ?? '';
       final firstTakeId = firstVariant?.effectiveTakeawayPackagingId ?? '';
-      _defaultTakeawayPackagingId =
+      _defaultPackagingSlot.takeawayId =
           firstTakeId.isNotEmpty ? firstTakeId : legacyTakeawayId;
-      _defaultTakeawayPackagingName = firstTakeId.isNotEmpty
+      _defaultPackagingSlot.takeawayName = firstTakeId.isNotEmpty
           ? (firstVariant?.effectiveTakeawayPackagingName ?? '')
           : legacyTakeawayName;
     }
@@ -1669,21 +1674,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       );
     }
 
-    for (final rule
-        in e?.requiredCombinationRules ??
-            const <RequiredCombinationPackagingRule>[]) {
-      _combinationRules.add(
-        _EditableCombinationRuleRow(
-          selections: rule.selections,
-          isAvailable: rule.isAvailable,
-          dineInPackagingInventoryItemId: rule.dineInPackagingInventoryItemId,
-          dineInPackagingNamaBahan: rule.dineInPackagingNamaBahan,
-          takeawayPackagingInventoryItemId:
-              rule.takeawayPackagingInventoryItemId,
-          takeawayPackagingNamaBahan: rule.takeawayPackagingNamaBahan,
-        ),
-      );
-    }
+    _initPackagingStateFromExisting(e);
 
     _enabledAddonGroupIds = Set<String>.from(e?.addonGroupIds ?? const []);
     _availableTemplates =
@@ -1783,11 +1774,17 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   double get _parsedPrice => InputValidators.parseRupiah(_priceCtrl.text) ?? 0;
 
   List<AddonGroupTemplate> get _parsedRequiredGroups {
+    final activePackGroups = _activePackagingGroups;
+    final singlePackGroupId = _packagingMode != _MenuPackagingMode.none &&
+            activePackGroups.length == 1
+        ? activePackGroups.first.groupId
+        : '';
     final result = <AddonGroupTemplate>[];
     for (int i = 0; i < _requiredGroupRows.length; i++) {
       final group = _requiredGroupRows[i];
       final display = group.displayCtrl.text.trim();
       if (display.isEmpty) continue;
+      final groupId = group.groupId.isNotEmpty ? group.groupId : 'req_${i + 1}';
       final options = <MenuAddonOption>[];
       for (final opt in group.options) {
         final nama = opt.nameCtrl.text.trim();
@@ -1795,8 +1792,23 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
         final harga = InputValidators.parseRupiah(opt.priceCtrl.text) ?? 0;
         final invId = opt.inventoryItemId.trim();
         final qty = InputValidators.parseDecimal(opt.qtyCtrl.text) ?? 0;
-        final dineId = opt.dineInPackagingInventoryItemId.trim();
-        final takeId = opt.takeawayPackagingInventoryItemId.trim();
+        String dineId = '';
+        String dineName = '';
+        String takeId = '';
+        String takeName = '';
+        if (singlePackGroupId.isNotEmpty && singlePackGroupId == groupId) {
+          final slot = _packagingMatrix[_packagingComboKey(
+            activePackGroups,
+            {groupId: nama},
+          )];
+          if (slot != null) {
+            final resolved = _resolveSlotForSave(slot);
+            dineId = resolved.dineId;
+            dineName = resolved.dineName;
+            takeId = resolved.takeId;
+            takeName = resolved.takeName;
+          }
+        }
         options.add(
           MenuAddonOption(
             nama: nama,
@@ -1807,13 +1819,11 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
             jumlahPakai: invId.isNotEmpty && qty > 0 ? qty : 0,
             dineInPackagingInventoryItemId:
                 dineId.isNotEmpty ? _canonicalizeIdForMenu(dineId) : '',
-            dineInPackagingNamaBahan:
-                dineId.isNotEmpty ? opt.dineInPackagingNamaBahan : '',
+            dineInPackagingNamaBahan: dineId.isNotEmpty ? dineName : '',
             dineInPackagingQty: 1,
             takeawayPackagingInventoryItemId:
                 takeId.isNotEmpty ? _canonicalizeIdForMenu(takeId) : '',
-            takeawayPackagingNamaBahan:
-                takeId.isNotEmpty ? opt.takeawayPackagingNamaBahan : '',
+            takeawayPackagingNamaBahan: takeId.isNotEmpty ? takeName : '',
             takeawayPackagingQty: 1,
           ),
         );
@@ -1821,7 +1831,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       if (options.isEmpty) continue;
       result.add(
         AddonGroupTemplate(
-          groupId: group.groupId.isNotEmpty ? group.groupId : 'req_${i + 1}',
+          groupId: groupId,
           judul: display,
           allowMultiple: false,
           isRequired: true,
@@ -1893,33 +1903,37 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
           groupId: 'req_ukuran',
           displayName: 'Ukuran',
           options: [
-            _EditableRequiredOptionRow(
-              nama: 'Regular',
-              hargaText: '0',
-              dineInPackagingInventoryItemId: cup16?.itemId ?? '',
-              dineInPackagingNamaBahan: cup16?.namaBahan ?? '',
-              takeawayPackagingInventoryItemId: cup16?.itemId ?? '',
-              takeawayPackagingNamaBahan: cup16?.namaBahan ?? '',
-            ),
-            _EditableRequiredOptionRow(
-              nama: 'Medium',
-              hargaText: '3000',
-              dineInPackagingInventoryItemId: cup18?.itemId ?? '',
-              dineInPackagingNamaBahan: cup18?.namaBahan ?? '',
-              takeawayPackagingInventoryItemId: cup18?.itemId ?? '',
-              takeawayPackagingNamaBahan: cup18?.namaBahan ?? '',
-            ),
-            _EditableRequiredOptionRow(
-              nama: 'Large',
-              hargaText: '5000',
-              dineInPackagingInventoryItemId: cup22?.itemId ?? '',
-              dineInPackagingNamaBahan: cup22?.namaBahan ?? '',
-              takeawayPackagingInventoryItemId: cup22?.itemId ?? '',
-              takeawayPackagingNamaBahan: cup22?.namaBahan ?? '',
-            ),
+            _EditableRequiredOptionRow(nama: 'Regular', hargaText: '0'),
+            _EditableRequiredOptionRow(nama: 'Medium', hargaText: '3000'),
+            _EditableRequiredOptionRow(nama: 'Large', hargaText: '5000'),
           ],
         ),
       );
+      if (cup16 != null || cup18 != null || cup22 != null) {
+        if (_packagingMode == _MenuPackagingMode.none) {
+          _packagingMode = _MenuPackagingMode.bothSame;
+        }
+        if (!_packagingGroupTouched && _packagingGroupIds.isEmpty) {
+          _packagingGroupIds.add('req_ukuran');
+        }
+        if (_packagingGroupIds.length == 1 &&
+            _packagingGroupIds.contains('req_ukuran')) {
+          void seedSlot(String optName, InventoryItem? cup) {
+            if (cup == null) return;
+            _packagingMatrix['req_ukuran:${optName.toLowerCase()}'] =
+                _PackagingSlot(
+              dineInId: cup.itemId,
+              dineInName: cup.namaBahan,
+              takeawayId: cup.itemId,
+              takeawayName: cup.namaBahan,
+            );
+          }
+
+          seedSlot('Regular', cup16);
+          seedSlot('Medium', cup18);
+          seedSlot('Large', cup22);
+        }
+      }
     });
   }
 
@@ -2200,112 +2214,6 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                   );
                                 },
                               ),
-                              const SizedBox(height: 8),
-                              Builder(
-                                builder: (context) {
-                                  final validDineInv = _resolveDropdownInvId(
-                                    opt.dineInPackagingInventoryItemId,
-                                  );
-                                  final validTakeInv = _resolveDropdownInvId(
-                                    opt.takeawayPackagingInventoryItemId,
-                                  );
-                                  final dineKemasanItems =
-                                      _inventoryForCategory(
-                                    InventoryCategory.kemasan,
-                                    includeItemId: validDineInv,
-                                  );
-                                  final takeKemasanItems =
-                                      _inventoryForCategory(
-                                    InventoryCategory.kemasan,
-                                    includeItemId: validTakeInv,
-                                  );
-                                  final dineDropdown =
-                                      DropdownButtonFormField<String>(
-                                    initialValue: validDineInv,
-                                    isExpanded: true,
-                                    decoration: _cleanInputDecoration(
-                                      labelText: 'Kemasan Dine-In',
-                                      fillColor: PosColors.softCream,
-                                    ),
-                                    items: [
-                                      const DropdownMenuItem<String>(
-                                        value: '',
-                                        child: Text(
-                                          'Tanpa Kemasan Dine-In',
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      ...dineKemasanItems.map(
-                                        (inv) => _buildInventoryDropdownItem(
-                                          inv,
-                                          InventoryCategory.kemasan,
-                                        ),
-                                      ),
-                                    ],
-                                    onChanged: (v) {
-                                      if (v == null) return;
-                                      setState(() {
-                                        opt.dineInPackagingInventoryItemId = v;
-                                        opt.dineInPackagingNamaBahan =
-                                            _inventoryNameById(v);
-                                      });
-                                    },
-                                  );
-                                  final takeDropdown =
-                                      DropdownButtonFormField<String>(
-                                    initialValue: validTakeInv,
-                                    isExpanded: true,
-                                    decoration: _cleanInputDecoration(
-                                      labelText: 'Kemasan Takeaway',
-                                      fillColor: PosColors.softCream,
-                                    ),
-                                    items: [
-                                      const DropdownMenuItem<String>(
-                                        value: '',
-                                        child: Text(
-                                          'Tanpa Kemasan Takeaway',
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      ...takeKemasanItems.map(
-                                        (inv) => _buildInventoryDropdownItem(
-                                          inv,
-                                          InventoryCategory.kemasan,
-                                        ),
-                                      ),
-                                    ],
-                                    onChanged: (v) {
-                                      if (v == null) return;
-                                      setState(() {
-                                        opt.takeawayPackagingInventoryItemId =
-                                            v;
-                                        opt.takeawayPackagingNamaBahan =
-                                            _inventoryNameById(v);
-                                      });
-                                    },
-                                  );
-                                  return LayoutBuilder(
-                                    builder: (context, packBox) {
-                                      if (packBox.maxWidth >= 420) {
-                                        return Row(
-                                          children: [
-                                            Expanded(child: dineDropdown),
-                                            const SizedBox(width: 8),
-                                            Expanded(child: takeDropdown),
-                                          ],
-                                        );
-                                      }
-                                      return Column(
-                                        children: [
-                                          dineDropdown,
-                                          const SizedBox(height: 8),
-                                          takeDropdown,
-                                        ],
-                                      );
-                                    },
-                                  );
-                                },
-                              ),
                             ],
                           ],
                         ),
@@ -2329,50 +2237,94 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
               );
             }),
           ],
-          _buildCombinationRulesSubSection(),
         ],
       ),
     );
   }
 
-  List<RequiredCombinationPackagingRule> get _parsedCombinationRules {
-    final activeGroups = _parsedRequiredGroups;
-    if (activeGroups.length < 2) return const [];
-    final validOptionsByGroup = <String, Set<String>>{
-      for (final g in activeGroups)
-        g.groupId: g.options.map((o) => o.nama.trim()).toSet(),
-    };
-    final result = <RequiredCombinationPackagingRule>[];
-    for (final rule in _combinationRules) {
-      final cleanSel = <String, String>{};
-      for (final entry in rule.selections.entries) {
-        final opts = validOptionsByGroup[entry.key];
-        final val = entry.value.trim();
-        if (opts != null && opts.contains(val)) {
-          cleanSel[entry.key] = val;
+  _MenuPackagingMode _detectPackagingMode(Iterable<_PackagingSlot> slots) {
+    bool hasAnyDine = false;
+    bool hasAnyTake = false;
+    bool hasDiff = false;
+    for (final s in slots) {
+      final d = s.dineInId.trim();
+      final t = s.takeawayId.trim();
+      if (d.isNotEmpty) hasAnyDine = true;
+      if (t.isNotEmpty) hasAnyTake = true;
+      if (d.isNotEmpty && d != t) hasDiff = true;
+    }
+    if (!hasAnyDine && !hasAnyTake) return _MenuPackagingMode.none;
+    if (hasDiff) return _MenuPackagingMode.separate;
+    if (hasAnyDine && hasAnyTake) return _MenuPackagingMode.bothSame;
+    return _MenuPackagingMode.takeaway;
+  }
+
+  void _initPackagingStateFromExisting(MenuItemModel? e) {
+    if (e == null) {
+      _packagingMode = _MenuPackagingMode.none;
+      return;
+    }
+    final validGroupIds = _requiredGroupRows.map((g) => g.groupId).toSet();
+    final comboRules = e.requiredCombinationRules;
+    if (comboRules.isNotEmpty) {
+      for (final rule in comboRules) {
+        for (final gId in rule.selections.keys) {
+          if (validGroupIds.contains(gId)) {
+            _packagingGroupIds.add(gId);
+          }
         }
       }
-      if (cleanSel.length < 2) continue;
-      final dineId = rule.dineInPackagingInventoryItemId.trim();
-      final takeId = rule.takeawayPackagingInventoryItemId.trim();
-      result.add(
-        RequiredCombinationPackagingRule(
-          selections: cleanSel,
-          isAvailable: rule.isAvailable,
-          dineInPackagingInventoryItemId:
-              dineId.isNotEmpty ? _canonicalizeIdForMenu(dineId) : '',
-          dineInPackagingNamaBahan:
-              dineId.isNotEmpty ? rule.dineInPackagingNamaBahan : '',
-          dineInPackagingQty: 1,
-          takeawayPackagingInventoryItemId:
-              takeId.isNotEmpty ? _canonicalizeIdForMenu(takeId) : '',
-          takeawayPackagingNamaBahan:
-              takeId.isNotEmpty ? rule.takeawayPackagingNamaBahan : '',
-          takeawayPackagingQty: 1,
-        ),
-      );
+      final activeGroups = _activePackagingGroups;
+      if (activeGroups.isNotEmpty) {
+        _packagingGroupTouched = true;
+        final loadedSlots = <_PackagingSlot>[];
+        for (final rule in comboRules) {
+          final key = _packagingComboKey(activeGroups, rule.selections);
+          final slot = _PackagingSlot(
+            dineInId: rule.dineInPackagingInventoryItemId,
+            dineInName: rule.dineInPackagingNamaBahan,
+            takeawayId: rule.takeawayPackagingInventoryItemId,
+            takeawayName: rule.takeawayPackagingNamaBahan,
+            isAvailable: rule.isAvailable,
+          );
+          _packagingMatrix[key] = slot;
+          loadedSlots.add(slot);
+        }
+        _packagingMode = _detectPackagingMode(loadedSlots);
+        return;
+      }
     }
-    return result;
+
+    final optionSlots = <_PackagingSlot>[];
+    for (final g in _requiredGroupRows) {
+      final hasOptPack = g.options.any(
+        (o) =>
+            o.dineInPackagingInventoryItemId.trim().isNotEmpty ||
+            o.takeawayPackagingInventoryItemId.trim().isNotEmpty,
+      );
+      if (hasOptPack) {
+        _packagingGroupIds.add(g.groupId);
+        _packagingGroupTouched = true;
+        for (final o in g.options) {
+          final nama = o.nameCtrl.text.trim();
+          if (nama.isEmpty) continue;
+          final slot = _PackagingSlot(
+            dineInId: o.dineInPackagingInventoryItemId,
+            dineInName: o.dineInPackagingNamaBahan,
+            takeawayId: o.takeawayPackagingInventoryItemId,
+            takeawayName: o.takeawayPackagingNamaBahan,
+          );
+          _packagingMatrix['${g.groupId}:${nama.toLowerCase()}'] = slot;
+          optionSlots.add(slot);
+        }
+      }
+    }
+    if (optionSlots.isNotEmpty) {
+      _packagingMode = _detectPackagingMode(optionSlots);
+      return;
+    }
+
+    _packagingMode = _detectPackagingMode([_defaultPackagingSlot]);
   }
 
   List<({String groupId, String title, List<String> options})>
@@ -2394,23 +2346,30 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     return out;
   }
 
-  void _addCombinationRule() {
-    final groups = _combinableRequiredGroups;
-    if (groups.length < 2) return;
-    setState(() {
-      _combinationRules.add(
-        _EditableCombinationRuleRow(
-          selections: {for (final g in groups) g.groupId: g.options.first},
-        ),
-      );
-    });
+  List<({String groupId, String title, List<String> options})>
+      get _activePackagingGroups {
+    final all = _combinableRequiredGroups;
+    return all.where((g) => _packagingGroupIds.contains(g.groupId)).toList();
   }
 
-  void _generateAllCombinationRules() {
-    final groups = _combinableRequiredGroups;
-    if (groups.length < 2) return;
+  String _packagingComboKey(
+    List<({String groupId, String title, List<String> options})> activeGroups,
+    Map<String, String> selections,
+  ) {
+    return activeGroups
+        .map(
+          (g) =>
+              '${g.groupId}:${(selections[g.groupId] ?? '').trim().toLowerCase()}',
+        )
+        .join('|');
+  }
+
+  List<Map<String, String>> _buildPackagingCombinations(
+    List<({String groupId, String title, List<String> options})> activeGroups,
+  ) {
+    if (activeGroups.isEmpty) return const [];
     List<Map<String, String>> combos = [const {}];
-    for (final g in groups) {
+    for (final g in activeGroups) {
       final next = <Map<String, String>>[];
       for (final prefix in combos) {
         for (final opt in g.options) {
@@ -2421,278 +2380,393 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       }
       combos = next;
     }
-    String sig(Map<String, String> m) => groups
-        .map((g) => '${g.groupId}:${(m[g.groupId] ?? '').toLowerCase()}')
-        .join('|');
-    final existingSigs = {for (final r in _combinationRules) sig(r.selections)};
+    return combos;
+  }
+
+  ({String dineId, String dineName, String takeId, String takeName})
+      _resolveSlotForSave(_PackagingSlot slot) {
+    switch (_packagingMode) {
+      case _MenuPackagingMode.none:
+        return (dineId: '', dineName: '', takeId: '', takeName: '');
+      case _MenuPackagingMode.takeaway:
+        return (
+          dineId: '',
+          dineName: '',
+          takeId: slot.takeawayId.trim(),
+          takeName: slot.takeawayName.trim(),
+        );
+      case _MenuPackagingMode.bothSame:
+        final id = slot.takeawayId.trim().isNotEmpty
+            ? slot.takeawayId.trim()
+            : slot.dineInId.trim();
+        final name = slot.takeawayId.trim().isNotEmpty
+            ? slot.takeawayName.trim()
+            : slot.dineInName.trim();
+        return (dineId: id, dineName: name, takeId: id, takeName: name);
+      case _MenuPackagingMode.separate:
+        return (
+          dineId: slot.dineInId.trim(),
+          dineName: slot.dineInName.trim(),
+          takeId: slot.takeawayId.trim(),
+          takeName: slot.takeawayName.trim(),
+        );
+    }
+  }
+
+  List<RequiredCombinationPackagingRule> get _parsedCombinationRules {
+    if (_packagingMode == _MenuPackagingMode.none) return const [];
+    final activeGroups = _activePackagingGroups;
+    if (activeGroups.length < 2) return const [];
+    final combos = _buildPackagingCombinations(activeGroups);
+    final result = <RequiredCombinationPackagingRule>[];
+    for (final combo in combos) {
+      final key = _packagingComboKey(activeGroups, combo);
+      final slot = _packagingMatrix[key];
+      if (slot == null) continue;
+      final resolved = _resolveSlotForSave(slot);
+      if (resolved.dineId.isEmpty &&
+          resolved.takeId.isEmpty &&
+          slot.isAvailable) {
+        continue;
+      }
+      result.add(
+        RequiredCombinationPackagingRule(
+          selections: combo,
+          isAvailable: slot.isAvailable,
+          dineInPackagingInventoryItemId: resolved.dineId.isNotEmpty
+              ? _canonicalizeIdForMenu(resolved.dineId)
+              : '',
+          dineInPackagingNamaBahan:
+              resolved.dineId.isNotEmpty ? resolved.dineName : '',
+          dineInPackagingQty: 1,
+          takeawayPackagingInventoryItemId: resolved.takeId.isNotEmpty
+              ? _canonicalizeIdForMenu(resolved.takeId)
+              : '',
+          takeawayPackagingNamaBahan:
+              resolved.takeId.isNotEmpty ? resolved.takeName : '',
+          takeawayPackagingQty: 1,
+        ),
+      );
+    }
+    return result;
+  }
+
+  void _selectPackagingMode(_MenuPackagingMode mode) {
     setState(() {
-      for (final combo in combos) {
-        if (!existingSigs.contains(sig(combo))) {
-          _combinationRules.add(_EditableCombinationRuleRow(selections: combo));
+      _packagingMode = mode;
+      if (mode != _MenuPackagingMode.none &&
+          !_packagingGroupTouched &&
+          _packagingGroupIds.isEmpty) {
+        final groups = _combinableRequiredGroups;
+        for (final g in groups.take(2)) {
+          _packagingGroupIds.add(g.groupId);
         }
       }
     });
   }
 
-  Widget _buildCombinationRulesSubSection() {
-    final groups = _combinableRequiredGroups;
-    if (groups.length < 2) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Divider(height: 24),
-        _sectionLabel('Aturan Kemasan Kombinasi (Opsional)'),
-        const Text(
-          'Atur kemasan khusus saat customer memilih kombinasi dari 2+ grup (mis. ICE + NORMAL -> ICE CUP 20oz, HOT + NORMAL -> HOT CUP 15oz).',
-          style: TextStyle(fontSize: 12, color: PosColors.mutedText),
+  Widget _buildPackagingDropdown({
+    required String value,
+    required String placeholder,
+    String? label,
+    required ValueChanged<String> onChanged,
+  }) {
+    final validId = _resolveDropdownInvId(value);
+    final items = _inventoryForCategory(
+      InventoryCategory.kemasan,
+      includeItemId: validId,
+    );
+    return DropdownButtonFormField<String>(
+      initialValue: validId,
+      isExpanded: true,
+      decoration: _cleanInputDecoration(
+        labelText: label,
+        fillColor: Colors.white,
+      ),
+      items: [
+        DropdownMenuItem<String>(
+          value: '',
+          child: Text(
+            placeholder,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: PosColors.mutedText),
+          ),
         ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        ...items.map(
+          (inv) => _buildInventoryDropdownItem(inv, InventoryCategory.kemasan),
+        ),
+      ],
+      onChanged: (v) {
+        if (v != null) onChanged(v);
+      },
+    );
+  }
+
+  Widget _buildPackagingSlotInputs(_PackagingSlot slot) {
+    if (_packagingMode == _MenuPackagingMode.takeaway) {
+      return _buildPackagingDropdown(
+        value: slot.takeawayId,
+        placeholder: 'Pilih kemasan takeaway',
+        onChanged: (v) => setState(() {
+          slot.takeawayId = v;
+          slot.takeawayName = _inventoryNameById(v);
+        }),
+      );
+    }
+    if (_packagingMode == _MenuPackagingMode.bothSame) {
+      final current =
+          slot.takeawayId.isNotEmpty ? slot.takeawayId : slot.dineInId;
+      return _buildPackagingDropdown(
+        value: current,
+        placeholder: 'Pilih kemasan',
+        onChanged: (v) => setState(() {
+          final name = _inventoryNameById(v);
+          slot.dineInId = v;
+          slot.dineInName = name;
+          slot.takeawayId = v;
+          slot.takeawayName = name;
+        }),
+      );
+    }
+    final dineDrop = _buildPackagingDropdown(
+      value: slot.dineInId,
+      placeholder: 'Tanpa Dine-In',
+      label: 'Dine-In',
+      onChanged: (v) => setState(() {
+        slot.dineInId = v;
+        slot.dineInName = _inventoryNameById(v);
+      }),
+    );
+    final takeDrop = _buildPackagingDropdown(
+      value: slot.takeawayId,
+      placeholder: 'Tanpa Takeaway',
+      label: 'Takeaway',
+      onChanged: (v) => setState(() {
+        slot.takeawayId = v;
+        slot.takeawayName = _inventoryNameById(v);
+      }),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth >= 360) {
+          return Row(
+            children: [
+              Expanded(child: dineDrop),
+              const SizedBox(width: 8),
+              Expanded(child: takeDrop),
+            ],
+          );
+        }
+        return Column(
           children: [
-            OutlinedButton.icon(
-              onPressed: _addCombinationRule,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: PosColors.caramel,
-                side: const BorderSide(color: PosColors.border),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              icon: const Icon(Icons.add_rounded, size: 17),
-              label: const Text('Tambah Kombinasi'),
-            ),
-            OutlinedButton.icon(
-              onPressed: _generateAllCombinationRules,
-              style: OutlinedButton.styleFrom(
-                foregroundColor: PosColors.espresso,
-                side: const BorderSide(color: PosColors.border),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              icon: const Icon(Icons.grid_on_rounded, size: 16),
-              label: const Text('Generate Semua Kombinasi'),
-            ),
+            dineDrop,
+            const SizedBox(height: 8),
+            takeDrop,
           ],
-        ),
-        if (_combinationRules.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          ..._combinationRules.asMap().entries.map((entry) {
-            final idx = entry.key;
-            final rule = entry.value;
-            final validDineInv =
-                _resolveDropdownInvId(rule.dineInPackagingInventoryItemId);
-            final validTakeInv =
-                _resolveDropdownInvId(rule.takeawayPackagingInventoryItemId);
-            final dineItems = _inventoryForCategory(
-              InventoryCategory.kemasan,
-              includeItemId: validDineInv,
-            );
-            final takeItems = _inventoryForCategory(
-              InventoryCategory.kemasan,
-              includeItemId: validTakeInv,
-            );
-            return Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: PosColors.softCream,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: PosColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        );
+      },
+    );
+  }
+
+  Widget _buildPackagingSectionCard() {
+    if (_scopedInventory.isEmpty) return const SizedBox.shrink();
+    final allGroups = _combinableRequiredGroups;
+    final activeGroups = _activePackagingGroups;
+    final combos = _buildPackagingCombinations(activeGroups);
+
+    const modes = [
+      (_MenuPackagingMode.none, 'Tanpa'),
+      (_MenuPackagingMode.takeaway, 'Takeaway'),
+      (_MenuPackagingMode.bothSame, 'Semua'),
+      (_MenuPackagingMode.separate, 'Terpisah'),
+    ];
+
+    return _buildSectionCard(
+      icon: Icons.inventory_2_outlined,
+      title: 'Kemasan',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: modes.map((entry) {
+              final selected = _packagingMode == entry.$1;
+              return ChoiceChip(
+                selected: selected,
+                showCheckmark: false,
+                selectedColor: PosColors.espresso,
+                backgroundColor: PosColors.softCream,
+                shape: const StadiumBorder(),
+                side: BorderSide(
+                  color: selected ? PosColors.espresso : PosColors.border,
+                ),
+                label: Text(
+                  entry.$2,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? Colors.white : PosColors.espresso,
+                  ),
+                ),
+                onSelected: (_) => _selectPackagingMode(entry.$1),
+              );
+            }).toList(),
+          ),
+          if (_packagingMode != _MenuPackagingMode.none) ...[
+            if (allGroups.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: PosColors.border),
-                        ),
-                        child: Text(
-                          'Kombinasi ${idx + 1}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: PosColors.espresso,
-                          ),
-                        ),
+                  const Text(
+                    'Ikut varian:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: PosColors.mutedText,
+                    ),
+                  ),
+                  ...allGroups.map((g) {
+                    final checked = _packagingGroupIds.contains(g.groupId);
+                    return FilterChip(
+                      selected: checked,
+                      showCheckmark: false,
+                      visualDensity: VisualDensity.compact,
+                      selectedColor: PosColors.espresso,
+                      backgroundColor: PosColors.softCream,
+                      shape: const StadiumBorder(),
+                      side: BorderSide(
+                        color: checked ? PosColors.espresso : PosColors.border,
                       ),
-                      const Spacer(),
-                      Row(
+                      label: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            rule.isAvailable ? 'Tersedia' : 'Tidak Tersedia',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: rule.isAvailable
-                                  ? PosColors.espresso
-                                  : PosColors.danger,
-                            ),
+                          Icon(
+                            checked
+                                ? Icons.check_rounded
+                                : Icons.add_rounded,
+                            size: 14,
+                            color: checked
+                                ? Colors.white
+                                : PosColors.mutedText,
                           ),
-                          const SizedBox(width: 6),
-                          Switch(
-                            value: rule.isAvailable,
-                            onChanged: (v) =>
-                                setState(() => rule.isAvailable = v),
+                          const SizedBox(width: 4),
+                          Text(
+                            g.title,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color:
+                                  checked ? Colors.white : PosColors.espresso,
+                            ),
                           ),
                         ],
                       ),
-                      IconButton(
-                        tooltip: 'Hapus kombinasi',
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                        onPressed: () => setState(() {
-                          _combinationRules.removeAt(idx);
-                        }),
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          size: 18,
-                          color: PosColors.danger,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: groups.map((g) {
-                      final currentVal = g.options
-                              .contains(rule.selections[g.groupId])
-                          ? rule.selections[g.groupId]!
-                          : g.options.first;
-                      rule.selections[g.groupId] = currentVal;
-                      return SizedBox(
-                        width: 170,
-                        child: DropdownButtonFormField<String>(
-                          initialValue: currentVal,
-                          isExpanded: true,
-                          decoration: _cleanInputDecoration(
-                            labelText: g.title,
-                            fillColor: Colors.white,
-                          ),
-                          items: g.options
-                              .map(
-                                (opt) => DropdownMenuItem<String>(
-                                  value: opt,
-                                  child: Text(
-                                    opt,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v == null) return;
-                            setState(() => rule.selections[g.groupId] = v);
-                          },
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                  if (rule.isAvailable && _scopedInventory.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    LayoutBuilder(
-                      builder: (context, packBox) {
-                        final dineDrop = DropdownButtonFormField<String>(
-                          initialValue: validDineInv,
-                          isExpanded: true,
-                          decoration: _cleanInputDecoration(
-                            labelText: 'Kemasan Dine-In',
-                            fillColor: Colors.white,
-                          ),
-                          items: [
-                            const DropdownMenuItem<String>(
-                              value: '',
-                              child: Text(
-                                'Tanpa Kemasan Dine-In',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            ...dineItems.map(
-                              (inv) => _buildInventoryDropdownItem(
-                                inv,
-                                InventoryCategory.kemasan,
-                              ),
-                            ),
-                          ],
-                          onChanged: (v) {
-                            if (v == null) return;
-                            setState(() {
-                              rule.dineInPackagingInventoryItemId = v;
-                              rule.dineInPackagingNamaBahan =
-                                  _inventoryNameById(v);
-                            });
-                          },
-                        );
-                        final takeDrop = DropdownButtonFormField<String>(
-                          initialValue: validTakeInv,
-                          isExpanded: true,
-                          decoration: _cleanInputDecoration(
-                            labelText: 'Kemasan Takeaway',
-                            fillColor: Colors.white,
-                          ),
-                          items: [
-                            const DropdownMenuItem<String>(
-                              value: '',
-                              child: Text(
-                                'Tanpa Kemasan Takeaway',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            ...takeItems.map(
-                              (inv) => _buildInventoryDropdownItem(
-                                inv,
-                                InventoryCategory.kemasan,
-                              ),
-                            ),
-                          ],
-                          onChanged: (v) {
-                            if (v == null) return;
-                            setState(() {
-                              rule.takeawayPackagingInventoryItemId = v;
-                              rule.takeawayPackagingNamaBahan =
-                                  _inventoryNameById(v);
-                            });
-                          },
-                        );
-                        if (packBox.maxWidth >= 420) {
-                          return Row(
-                            children: [
-                              Expanded(child: dineDrop),
-                              const SizedBox(width: 8),
-                              Expanded(child: takeDrop),
-                            ],
-                          );
-                        }
-                        return Column(
-                          children: [
-                            dineDrop,
-                            const SizedBox(height: 8),
-                            takeDrop,
-                          ],
-                        );
+                      onSelected: (v) {
+                        setState(() {
+                          _packagingGroupTouched = true;
+                          if (v) {
+                            _packagingGroupIds.add(g.groupId);
+                          } else {
+                            _packagingGroupIds.remove(g.groupId);
+                          }
+                        });
                       },
-                    ),
-                  ],
+                    );
+                  }),
                 ],
               ),
-            );
-          }),
+            ],
+            const SizedBox(height: 12),
+            if (activeGroups.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: PosColors.softCream,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: PosColors.border),
+                ),
+                child: _buildPackagingSlotInputs(_defaultPackagingSlot),
+              )
+            else
+              ...combos.map((combo) {
+                final key = _packagingComboKey(activeGroups, combo);
+                final slot = _packagingMatrix.putIfAbsent(
+                  key,
+                  () => _PackagingSlot(),
+                );
+                final comboLabel = activeGroups
+                    .map((g) => combo[g.groupId] ?? '')
+                    .where((v) => v.isNotEmpty)
+                    .join(' · ');
+                final isSeparate =
+                    _packagingMode == _MenuPackagingMode.separate;
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: PosColors.softCream,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: PosColors.border),
+                  ),
+                  child: isSeparate
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              comboLabel,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: PosColors.espresso,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            _buildPackagingSlotInputs(slot),
+                          ],
+                        )
+                      : LayoutBuilder(
+                          builder: (context, rowBox) {
+                            final labelWidget = Text(
+                              comboLabel,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: PosColors.espresso,
+                              ),
+                            );
+                            if (rowBox.maxWidth >= 340) {
+                              return Row(
+                                children: [
+                                  SizedBox(width: 132, child: labelWidget),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: _buildPackagingSlotInputs(slot),
+                                  ),
+                                ],
+                              );
+                            }
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                labelWidget,
+                                const SizedBox(height: 6),
+                                _buildPackagingSlotInputs(slot),
+                              ],
+                            );
+                          },
+                        ),
+                );
+              }),
+          ],
         ],
-      ],
+      ),
     );
   }
 
@@ -2713,8 +2787,13 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
 
   MenuItemModel _buildMenuModel({double? overrideDiscount}) {
     final price = _parsedPrice;
-    final dinePackId = _canonicalizeIdForMenu(_defaultDineInPackagingId);
-    final takePackId = _canonicalizeIdForMenu(_defaultTakeawayPackagingId);
+    final useDefaultPackaging = _packagingMode != _MenuPackagingMode.none &&
+        _activePackagingGroups.isEmpty;
+    final resolvedDefault = useDefaultPackaging
+        ? _resolveSlotForSave(_defaultPackagingSlot)
+        : (dineId: '', dineName: '', takeId: '', takeName: '');
+    final dinePackId = _canonicalizeIdForMenu(resolvedDefault.dineId);
+    final takePackId = _canonicalizeIdForMenu(resolvedDefault.takeId);
     final hasDefaultDinePack = dinePackId.isNotEmpty;
     final cats = MenuItemModel.normalizeCategoryList(
       _selectedCategories,
@@ -2737,10 +2816,10 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                 nama: 'Regular',
                 harga: price,
                 dineInPackagingInventoryItemId: dinePackId,
-                dineInPackagingNamaBahan: _defaultDineInPackagingName,
+                dineInPackagingNamaBahan: resolvedDefault.dineName,
                 dineInPackagingQty: 1,
                 takeawayPackagingInventoryItemId: takePackId,
-                takeawayPackagingNamaBahan: _defaultTakeawayPackagingName,
+                takeawayPackagingNamaBahan: resolvedDefault.takeName,
                 takeawayPackagingQty: 1,
               ),
             ]
@@ -2773,10 +2852,9 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
             ),
           )
           .toList(),
-      takeawayPackagingInventoryItemId:
-          hasDefaultDinePack ? '' : takePackId,
+      takeawayPackagingInventoryItemId: hasDefaultDinePack ? '' : takePackId,
       takeawayPackagingNamaBahan:
-          hasDefaultDinePack ? '' : _defaultTakeawayPackagingName,
+          hasDefaultDinePack ? '' : resolvedDefault.takeName,
       takeawayPackagingQty: 1,
     );
   }
@@ -3215,6 +3293,75 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     });
   }
 
+  Future<void> _editIngredientQty(int idx) async {
+    if (idx < 0 || idx >= _recipes.length) return;
+    final ing = _recipes[idx];
+    final unit = _unitFor(ing.inventoryItemId);
+    final ctrl = TextEditingController(text: _formatRecipeQty(ing.jumlahPakai));
+    String? err;
+    final updated = await showDialog<double>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Ubah Takaran — ${ing.namaBahan}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                inputFormatters: InputValidators.unsignedDecimal(),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: unit.isNotEmpty ? 'Takaran ($unit)' : 'Takaran',
+                  errorText: err,
+                ),
+                onSubmitted: (_) {
+                  final val = InputValidators.parseDecimal(ctrl.text) ?? 0;
+                  if (val <= 0) {
+                    setDlg(() => err = 'Takaran harus lebih dari 0.');
+                    return;
+                  }
+                  Navigator.pop(ctx, val);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final val = InputValidators.parseDecimal(ctrl.text) ?? 0;
+                if (val <= 0) {
+                  setDlg(() => err = 'Takaran harus lebih dari 0.');
+                  return;
+                }
+                Navigator.pop(ctx, val);
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    if (updated != null && mounted && idx < _recipes.length) {
+      setState(() {
+        _recipes[idx] = RecipeIngredient(
+          inventoryItemId: ing.inventoryItemId,
+          namaBahan: ing.namaBahan,
+          jumlahPakai: updated,
+        );
+      });
+    }
+  }
+
   void _addIngredient() {
     final bahanBakuItems = _inventoryForCategory(InventoryCategory.bahanBaku);
     if (bahanBakuItems.isEmpty) return;
@@ -3625,6 +3772,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                           initialMedia: widget.initialMedia,
                                           activeBranchId: widget.activeBranchId,
                                           pickerMode: true,
+                                          suggestedName: _nameCtrl.text.trim(),
                                           onPickImage: widget.onPickImage,
                                         );
                                         if (picked != null && mounted) {
@@ -3773,6 +3921,20 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                                       ),
                                     ),
                                     IconButton(
+                                      tooltip: 'Ubah Takaran',
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(),
+                                      onPressed: () => _editIngredientQty(idx),
+                                      icon: const Icon(
+                                        Icons.edit_outlined,
+                                        size: 17,
+                                        color: PosColors.caramel,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    IconButton(
+                                      tooltip: 'Hapus Bahan',
                                       visualDensity: VisualDensity.compact,
                                       padding: EdgeInsets.zero,
                                       constraints: const BoxConstraints(),
@@ -3789,116 +3951,15 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               );
                             }),
                           ],
-                          if (scopedInventory.isNotEmpty) ...[
-                            const Divider(height: 22),
-                            _sectionLabel('Kemasan Bawaan (Opsional)'),
-                            Builder(
-                              builder: (context) {
-                                final validDineInv = _resolveDropdownInvId(
-                                  _defaultDineInPackagingId,
-                                );
-                                final validTakeInv = _resolveDropdownInvId(
-                                  _defaultTakeawayPackagingId,
-                                );
-                                final dineItems = _inventoryForCategory(
-                                  InventoryCategory.kemasan,
-                                  includeItemId: validDineInv,
-                                );
-                                final takeItems = _inventoryForCategory(
-                                  InventoryCategory.kemasan,
-                                  includeItemId: validTakeInv,
-                                );
-                                final dineDrop =
-                                    DropdownButtonFormField<String>(
-                                  initialValue: validDineInv,
-                                  isExpanded: true,
-                                  decoration: _cleanInputDecoration(
-                                    labelText: 'Kemasan Dine-In',
-                                  ),
-                                  items: [
-                                    const DropdownMenuItem<String>(
-                                      value: '',
-                                      child: Text(
-                                        'Tanpa Kemasan Dine-In',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    ...dineItems.map(
-                                      (inv) => _buildInventoryDropdownItem(
-                                        inv,
-                                        InventoryCategory.kemasan,
-                                      ),
-                                    ),
-                                  ],
-                                  onChanged: (v) {
-                                    if (v == null) return;
-                                    setState(() {
-                                      _defaultDineInPackagingId = v;
-                                      _defaultDineInPackagingName =
-                                          _inventoryNameById(v);
-                                    });
-                                  },
-                                );
-                                final takeDrop =
-                                    DropdownButtonFormField<String>(
-                                  initialValue: validTakeInv,
-                                  isExpanded: true,
-                                  decoration: _cleanInputDecoration(
-                                    labelText: 'Kemasan Takeaway',
-                                  ),
-                                  items: [
-                                    const DropdownMenuItem<String>(
-                                      value: '',
-                                      child: Text(
-                                        'Tanpa Kemasan Takeaway',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    ...takeItems.map(
-                                      (inv) => _buildInventoryDropdownItem(
-                                        inv,
-                                        InventoryCategory.kemasan,
-                                      ),
-                                    ),
-                                  ],
-                                  onChanged: (v) {
-                                    if (v == null) return;
-                                    setState(() {
-                                      _defaultTakeawayPackagingId = v;
-                                      _defaultTakeawayPackagingName =
-                                          _inventoryNameById(v);
-                                    });
-                                  },
-                                );
-                                return LayoutBuilder(
-                                  builder: (context, box) {
-                                    if (box.maxWidth >= 420) {
-                                      return Row(
-                                        children: [
-                                          Expanded(child: dineDrop),
-                                          const SizedBox(width: 8),
-                                          Expanded(child: takeDrop),
-                                        ],
-                                      );
-                                    }
-                                    return Column(
-                                      children: [
-                                        dineDrop,
-                                        const SizedBox(height: 8),
-                                        takeDrop,
-                                      ],
-                                    );
-                                  },
-                                );
-                              },
-                            ),
-                          ],
                         ],
                       ),
                     ),
 
                     // 4. Pilihan Wajib Customer (Custom per produk, Pilih 1)
                     _buildRequiredCustomerGroupsSectionCard(),
+
+                    // 5. Kemasan (Terpusat: Tanpa / Takeaway / Semua / Terpisah)
+                    _buildPackagingSectionCard(),
 
                     // 6. Diskon Katalog
                     _buildSectionCard(
@@ -4536,7 +4597,7 @@ class _QuickAddCategoryDialogState extends State<_QuickAddCategoryDialog> {
         onSubmitted: (_) => _submit(),
         decoration: InputDecoration(
           labelText: 'Nama Kategori',
-          hintText: 'Contoh: Matcha Series, Bundling',
+          hintText: 'Contoh: Matcha Series, Cold Brew',
           errorText: _error,
         ),
       ),

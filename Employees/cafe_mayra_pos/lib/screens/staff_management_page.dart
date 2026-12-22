@@ -439,6 +439,7 @@ class _CreateStaffDialogState extends State<_CreateStaffDialog> {
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   late UserRole _role = widget.allowedRoles.first;
+  bool _obscurePassword = true;
   String? _err;
   bool _saving = false;
 
@@ -537,9 +538,22 @@ class _CreateStaffDialogState extends State<_CreateStaffDialog> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: _passCtrl,
-                  obscureText: true,
-                  decoration: const InputDecoration(
+                  obscureText: _obscurePassword,
+                  decoration: InputDecoration(
                     labelText: 'Password Awal (min. 6 karakter)',
+                    suffixIcon: IconButton(
+                      tooltip: _obscurePassword
+                          ? 'Tampilkan password'
+                          : 'Sembunyikan password',
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                      onPressed: () => setState(
+                        () => _obscurePassword = !_obscurePassword,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),

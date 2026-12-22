@@ -2,11 +2,19 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'package:web/web.dart' as web;
+import 'image_picker_helper.dart';
 
 /// Prompts the browser file picker for an image, resizes it onto a canvas
 /// so Firestore documents stay compact, and returns pure base64 payload.
 Future<String?> pickImageAsBase64({int maxDimension = 720}) async {
-  final completer = Completer<String?>();
+  final picked = await pickImageWithMeta(maxDimension: maxDimension);
+  return picked?.base64;
+}
+
+/// Same as [pickImageAsBase64], also returning the original filename so upload
+/// dialogs can pre-fill the photo name automatically.
+Future<PickedImageData?> pickImageWithMeta({int maxDimension = 720}) async {
+  final completer = Completer<PickedImageData?>();
   final input = web.document.createElement('input') as web.HTMLInputElement
     ..type = 'file'
     ..accept = 'image/*'
@@ -27,6 +35,7 @@ Future<String?> pickImageAsBase64({int maxDimension = 720}) async {
       if (!completer.isCompleted) completer.complete(null);
       return;
     }
+    final pickedName = file.name;
 
     final reader = web.FileReader();
     reader.onLoadEnd.listen((_) {
@@ -46,8 +55,11 @@ Future<String?> pickImageAsBase64({int maxDimension = 720}) async {
           if (w <= 0 || h <= 0) {
             final commaIdx = dataUrl.indexOf(',');
             cleanup();
+            final raw = commaIdx >= 0 ? dataUrl.substring(commaIdx + 1) : '';
             completer.complete(
-              commaIdx >= 0 ? dataUrl.substring(commaIdx + 1) : null,
+              raw.isEmpty
+                  ? null
+                  : PickedImageData(base64: raw, fileName: pickedName),
             );
             return;
           }
@@ -73,13 +85,20 @@ Future<String?> pickImageAsBase64({int maxDimension = 720}) async {
           // Ensure base64 decodes cleanly before returning.
           base64Decode(base64);
           cleanup();
-          if (!completer.isCompleted) completer.complete(base64);
+          if (!completer.isCompleted) {
+            completer.complete(
+              PickedImageData(base64: base64, fileName: pickedName),
+            );
+          }
         } catch (_) {
           final commaIdx = dataUrl.indexOf(',');
           cleanup();
           if (!completer.isCompleted) {
+            final raw = commaIdx >= 0 ? dataUrl.substring(commaIdx + 1) : '';
             completer.complete(
-              commaIdx >= 0 ? dataUrl.substring(commaIdx + 1) : null,
+              raw.isEmpty
+                  ? null
+                  : PickedImageData(base64: raw, fileName: pickedName),
             );
           }
         }

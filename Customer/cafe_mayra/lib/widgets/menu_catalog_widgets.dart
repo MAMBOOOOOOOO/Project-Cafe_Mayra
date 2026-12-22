@@ -1165,7 +1165,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                             ),
                             for (final group in topAddonGroups)
                               ...buildAddonGroupSection(group),
-                            if (availableVariants.isNotEmpty) ...[
+                            if (availableVariants.length > 1) ...[
                               const SizedBox(height: 20),
                               _buildSectionHeader('Ukuran', 'Pilih 1'),
                               const SizedBox(height: 10),
@@ -1306,6 +1306,38 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                 hintText: 'Contoh: Tanpa sedotan, pisah es',
                               ),
                             ),
+                            if (widget.settings.quickNotePresets.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: widget.settings.quickNotePresets
+                                    .map((preset) {
+                                  return ActionChip(
+                                    label: Text(
+                                      preset,
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    onPressed: () {
+                                      final current = _noteCtrl.text.trim();
+                                      if (current
+                                          .toLowerCase()
+                                          .contains(preset.toLowerCase())) {
+                                        return;
+                                      }
+                                      setState(() {
+                                        _noteCtrl.text = current.isEmpty
+                                            ? preset
+                                            : '$current, $preset';
+                                      });
+                                    },
+                                  );
+                                }).toList(),
+                              ),
+                            ],
                           ],
                         ),
                       ),

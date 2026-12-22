@@ -253,7 +253,7 @@ class _DebugResetDialogState extends State<DebugResetDialog> {
                             'Generate Paket Lengkap (Stok, Kemasan, Add-On & Produk)',
                         runner: widget.onSeedIntegratedStockAndMenus!,
                         successMessage: (res) =>
-                            '${res.inventoryCount} stok bahan/kemasan, ${res.addonGroupCount} template add-on, & ${res.menuCount} produk terintegrasi berhasil dibuat (termasuk bundling, stok habis & tanpa resep).',
+                            '${res.inventoryCount} stok bahan/kemasan, ${res.addonGroupCount} template add-on, & ${res.menuCount} produk terintegrasi berhasil dibuat (termasuk stok habis & tanpa resep).',
                       ),
                     ),
                   if (widget.onSeedAddonGroups != null)

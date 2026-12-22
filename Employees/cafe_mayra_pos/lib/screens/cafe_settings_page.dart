@@ -497,19 +497,6 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     }
   }
 
-  Future<void> _openPrinterDialog() async {
-    final selected = await showDialog<String>(
-      context: context,
-      builder: (_) => _PrinterNameDialog(
-        initialName: _selectedPrinterName,
-        printMode: _printMode,
-      ),
-    );
-    if (selected != null && mounted) {
-      setState(() => _selectedPrinterName = selected);
-    }
-  }
-
   Future<void> _pickQrisImage() async {
     final encoded = await pickImageAsBase64(maxDimension: 680);
     if (!mounted) return;
@@ -1540,132 +1527,173 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                     : 'Menggunakan dialog print sistem / browser saat mencetak nota dan tiket dapur PDF.',
             style: const TextStyle(fontSize: 12, color: PosColors.mutedText),
           ),
-          if (isCable) ...[
+          if (isBluetooth || isCable) ...[
             const SizedBox(height: 12),
-            Row(
-              children: [
-                const Text(
-                  'Baud Rate Kabel',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: PosColors.espresso,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 168,
-                  child: DropdownButtonFormField<int>(
-                    initialValue: _serialBaudRate,
-                    isExpanded: true,
-                    isDense: true,
-                    decoration: const InputDecoration(
-                      contentPadding:
-                          EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 9600, child: Text('9600 bps')),
-                      DropdownMenuItem(value: 19200, child: Text('19200 bps')),
-                      DropdownMenuItem(value: 38400, child: Text('38400 bps')),
-                      DropdownMenuItem(value: 57600, child: Text('57600 bps')),
-                      DropdownMenuItem(
-                        value: 115200,
-                        child: Text('115200 bps'),
-                      ),
-                    ],
-                    onChanged: (v) =>
-                        setState(() => _serialBaudRate = v ?? 9600),
-                  ),
-                ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 12),
-          ValueListenableBuilder<ThermalConnectionState>(
-            valueListenable: ThermalConnectionService.instance.state,
-            builder: (context, connState, _) {
-              final connected = connState.isConnected;
-              return Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: connected
-                      ? PosColors.sage.withValues(alpha: 0.08)
-                      : PosColors.softCream,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
+            ValueListenableBuilder<ThermalConnectionState>(
+              valueListenable: ThermalConnectionService.instance.state,
+              builder: (context, connState, _) {
+                final connected = connState.isConnected;
+                return Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
                     color: connected
-                        ? PosColors.sage.withValues(alpha: 0.4)
-                        : PosColors.border,
+                        ? PosColors.sage.withValues(alpha: 0.08)
+                        : PosColors.softCream,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: connected
+                          ? PosColors.sage.withValues(alpha: 0.4)
+                          : PosColors.border,
+                    ),
                   ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          connected
-                              ? (connState.type == ThermalConnectionType.bluetooth
-                                  ? Icons.bluetooth_connected_rounded
-                                  : Icons.usb_rounded)
-                              : Icons.print_disabled_outlined,
-                          size: 18,
-                          color: connected ? PosColors.sage : PosColors.mutedText,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
                             connected
-                                ? 'Terhubung (${connState.type.label}): ${connState.deviceName}'
-                                : (_selectedPrinterName.isNotEmpty
-                                    ? 'Printer tersimpan: $_selectedPrinterName (belum terhubung sesi ini)'
-                                    : 'Belum terhubung ke printer Bluetooth / Kabel'),
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color:
-                                  connected ? PosColors.sage : PosColors.espresso,
+                                ? (connState.type ==
+                                        ThermalConnectionType.bluetooth
+                                    ? Icons.bluetooth_connected_rounded
+                                    : Icons.usb_rounded)
+                                : Icons.print_disabled_outlined,
+                            size: 18,
+                            color: connected
+                                ? PosColors.sage
+                                : PosColors.mutedText,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              connected
+                                  ? 'Terhubung (${connState.type.label}): ${connState.deviceName}'
+                                  : (isBluetooth
+                                      ? 'Belum terhubung ke printer Bluetooth'
+                                      : 'Belum terhubung ke printer Kabel USB'),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: connected
+                                    ? PosColors.sage
+                                    : PosColors.espresso,
+                              ),
                             ),
                           ),
-                        ),
-                        if (connected)
-                          TextButton(
-                            onPressed: _disconnectHardwarePrinter,
-                            child: const Text('Putuskan'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        FilledButton.icon(
-                          onPressed: _connectingPrinter
-                              ? null
-                              : () => _connectHardwarePrinter(bluetooth: true),
-                          icon: const Icon(Icons.bluetooth_searching_rounded,
-                              size: 16),
-                          label: const Text('Sambungkan Bluetooth'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: _connectingPrinter
-                              ? null
-                              : () => _connectHardwarePrinter(bluetooth: false),
-                          icon: const Icon(Icons.cable_rounded, size: 16),
-                          label: const Text('Sambungkan Kabel'),
-                        ),
-                        OutlinedButton(
-                          onPressed: _openPrinterDialog,
-                          child: const Text('Pilih printer'),
-                        ),
-                      ],
-                    ),
-                  ],
+                          if (connected)
+                            TextButton(
+                              onPressed: _disconnectHardwarePrinter,
+                              child: const Text('Putuskan'),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (isBluetooth)
+                            FilledButton.icon(
+                              onPressed: _connectingPrinter
+                                  ? null
+                                  : () => _connectHardwarePrinter(
+                                        bluetooth: true,
+                                      ),
+                              icon: const Icon(
+                                Icons.bluetooth_searching_rounded,
+                                size: 16,
+                              ),
+                              label: const Text('Sambungkan Bluetooth'),
+                            ),
+                          if (isCable)
+                            FilledButton.icon(
+                              onPressed: _connectingPrinter
+                                  ? null
+                                  : () => _connectHardwarePrinter(
+                                        bluetooth: false,
+                                      ),
+                              icon: const Icon(Icons.cable_rounded, size: 16),
+                              label: const Text('Sambungkan Kabel'),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
+          if (isCable) ...[
+            const SizedBox(height: 8),
+            Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(top: 6, bottom: 4),
+                title: const Text(
+                  'Pengaturan Lanjutan Kabel USB (Baud Rate)',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: PosColors.mutedText,
+                  ),
                 ),
-              );
-            },
-          ),
+                children: [
+                  Row(
+                    children: [
+                      const Text(
+                        'Baud Rate Kabel',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: PosColors.espresso,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      SizedBox(
+                        width: 168,
+                        child: DropdownButtonFormField<int>(
+                          initialValue: _serialBaudRate,
+                          isExpanded: true,
+                          isDense: true,
+                          decoration: const InputDecoration(
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 9600,
+                              child: Text('9600 bps (Default)'),
+                            ),
+                            DropdownMenuItem(
+                              value: 19200,
+                              child: Text('19200 bps'),
+                            ),
+                            DropdownMenuItem(
+                              value: 38400,
+                              child: Text('38400 bps'),
+                            ),
+                            DropdownMenuItem(
+                              value: 57600,
+                              child: Text('57600 bps'),
+                            ),
+                            DropdownMenuItem(
+                              value: 115200,
+                              child: Text('115200 bps'),
+                            ),
+                          ],
+                          onChanged: (v) =>
+                              setState(() => _serialBaudRate = v ?? 9600),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -1702,31 +1730,6 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                     ),
                   ),
                 ],
-              ),
-              InkWell(
-                onTap: () => setState(() => _printLogo = !_printLogo),
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Checkbox(
-                        value: _printLogo,
-                        activeColor: PosColors.caramel,
-                        onChanged: (v) =>
-                            setState(() => _printLogo = v ?? true),
-                      ),
-                      const Text(
-                        'Logo',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ),
               InkWell(
                 onTap: () =>
@@ -1807,30 +1810,67 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
             value: _enableSecondDisplay,
             onChanged: (v) => setState(() => _enableSecondDisplay = v),
           ),
-          const Divider(height: 20),
-          TextField(
-            controller: _mediaBaseUrlCtrl,
-            keyboardType: TextInputType.url,
-            inputFormatters: InputValidators.maxLength(300),
-            decoration: const InputDecoration(
-              labelText: 'Folder Gambar Server (URL Base)',
-              hintText:
-                  'https://rajaantawijaya.my.id/project/cafe_mayra/demo/images/',
-              helperText:
-                  'Folder publik tempat file gambar disimpan di server Anda.',
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _mediaUploadUrlCtrl,
-            keyboardType: TextInputType.url,
-            inputFormatters: InputValidators.maxLength(300),
-            decoration: const InputDecoration(
-              labelText: 'Endpoint Upload Foto Server (Python API)',
-              hintText:
-                  'https://rajaantawijaya.my.id/project/cafe_mayra/demo/api/upload',
-              helperText:
-                  'Endpoint penerima upload dari POS ke folder images di VPS Anda.',
+          const Divider(height: 16),
+          Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(top: 8, bottom: 4),
+              title: const Text(
+                'Pengaturan Lanjutan Server Media',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: PosColors.espresso,
+                ),
+              ),
+              subtitle: const Text(
+                'Diisi otomatis ke server VPS default. Hanya ubah jika memindahkan server foto.',
+                style: TextStyle(fontSize: 11.5, color: PosColors.mutedText),
+              ),
+              children: [
+                TextField(
+                  controller: _mediaBaseUrlCtrl,
+                  keyboardType: TextInputType.url,
+                  inputFormatters: InputValidators.maxLength(300),
+                  decoration: const InputDecoration(
+                    labelText: 'Folder Gambar Server (URL Base)',
+                    hintText:
+                        'https://rajaantawijaya.my.id/project/cafe_mayra/demo/images/',
+                    helperText:
+                        'Folder publik tempat file gambar disimpan di server Anda.',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _mediaUploadUrlCtrl,
+                  keyboardType: TextInputType.url,
+                  inputFormatters: InputValidators.maxLength(300),
+                  decoration: const InputDecoration(
+                    labelText: 'Endpoint Upload Foto Server (Python API)',
+                    hintText:
+                        'https://rajaantawijaya.my.id/project/cafe_mayra/demo/api/upload',
+                    helperText:
+                        'Endpoint penerima upload dari POS ke folder images di VPS Anda.',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _mediaBaseUrlCtrl.text =
+                            CafeSettings.defaultMediaBaseUrl;
+                        _mediaUploadUrlCtrl.text =
+                            CafeSettings.defaultMediaUploadUrl;
+                      });
+                    },
+                    icon: const Icon(Icons.restore_rounded, size: 16),
+                    label: const Text('Reset ke URL Default'),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -1960,11 +2000,6 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                 label: 'Transfer',
                 selected: _debit,
                 onTap: () => setState(() => _debit = !_debit),
-              ),
-              _methodPill(
-                label: 'Kredit',
-                selected: _kredit,
-                onTap: () => setState(() => _kredit = !_kredit),
               ),
             ],
           ),
@@ -2329,101 +2364,4 @@ class _DashedRoundedBorderPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DashedRoundedBorderPainter oldDelegate) =>
       oldDelegate.color != color || oldDelegate.radius != radius;
-}
-
-class _PrinterNameDialog extends StatefulWidget {
-  const _PrinterNameDialog({
-    required this.initialName,
-    required this.printMode,
-  });
-
-  final String initialName;
-  final String printMode;
-
-  @override
-  State<_PrinterNameDialog> createState() => _PrinterNameDialogState();
-}
-
-class _PrinterNameDialogState extends State<_PrinterNameDialog> {
-  static const _presets = [
-    'POS-58 Thermal USB',
-    'RPP02N Bluetooth Printer',
-    'Epson TM-T82X (80mm)',
-    'Print Dialog Browser / PDF',
-  ];
-
-  late final TextEditingController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = TextEditingController(text: widget.initialName);
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Pilih Printer Nota'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 400),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.printMode == 'bluetooth'
-                      ? 'Pastikan printer Bluetooth aktif & sudah di-pair di perangkat, lalu pilih atau ketik nama printer:'
-                      : 'Masukkan nama printer default atau pilih preset untuk referensi kasir:',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: PosColors.mutedText,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _ctrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama Printer',
-                    hintText: 'Contoh: RPP02N Bluetooth Printer',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: _presets
-                      .map(
-                        (p) => ActionChip(
-                          label: Text(p, style: const TextStyle(fontSize: 12)),
-                          onPressed: () => _ctrl.text = p,
-                        ),
-                      )
-                      .toList(),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Batal'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
-          child: const Text('Simpan Printer'),
-        ),
-      ],
-    );
-  }
 }

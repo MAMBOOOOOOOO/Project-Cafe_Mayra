@@ -60,11 +60,6 @@ class CatalogCategoryConfig {
       label: 'Cake & Pastry',
       icon: Icons.cake_outlined,
     ),
-    CatalogCategoryIconOption(
-      key: 'gift',
-      label: 'Bundling / Paket',
-      icon: Icons.card_giftcard_outlined,
-    ),
   ];
 
   static const List<int> colorPalette = [
@@ -103,9 +98,6 @@ class CatalogCategoryConfig {
         lower.contains('pastry') ||
         lower.contains('cake')) {
       return Icons.cake_outlined;
-    }
-    if (lower.contains('bundling') || lower.contains('paket')) {
-      return Icons.card_giftcard_outlined;
     }
     if (lower.contains('tea') ||
         lower.contains('matcha') ||
@@ -157,12 +149,6 @@ class CatalogCategoryConfig {
       useDrinkOptions: false,
       iconKey: 'cake',
       colorValue: 0xFFD19A0A,
-    ),
-    CatalogCategoryConfig(
-      nama: 'Paket Bundling',
-      useDrinkOptions: true,
-      iconKey: 'gift',
-      colorValue: 0xFF8362B8,
     ),
   ];
 

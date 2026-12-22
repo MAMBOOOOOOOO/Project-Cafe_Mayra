@@ -382,7 +382,6 @@ class _MenuTabState extends State<MenuTab> {
 
   @override
   Widget build(BuildContext context) {
-    final defaultBranch = resolveActiveCafeBranch(widget.settings, null);
     final activeBranch = resolveActiveCafeBranch(
       widget.settings,
       widget.selectedBranchId ?? _localBranchId,
@@ -391,7 +390,7 @@ class _MenuTabState extends State<MenuTab> {
         .where(
           (item) => item.belongsToBranch(
             activeBranch.branchId,
-            defaultBranchId: defaultBranch.branchId,
+            defaultBranchId: widget.settings.primaryBranchId,
           ),
         )
         .toList();
