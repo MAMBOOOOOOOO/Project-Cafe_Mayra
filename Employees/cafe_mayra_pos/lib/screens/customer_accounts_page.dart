@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/report_downloader_stub.dart'
     if (dart.library.js_interop) '../services/report_downloader_web.dart';
+import '../services/report_exporter.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/pos_action_button.dart';
+import '../widgets/staggered_entrance.dart';
 
 enum _CustomerFilter {
   semua('Semua'),
+  top10('Top 10 Belanja'),
   repeatOrder('Repeat order'),
   sekaliBeli('Sekali beli'),
   baruDiAplikasi('Baru di aplikasi');
@@ -67,6 +70,8 @@ class _CustomerSummaryRow {
 class _CustomerMetricsSnapshot {
   const _CustomerMetricsSnapshot({
     required this.rows,
+    required this.top10Rows,
+    required this.rankByKey,
     required this.totalCustomers,
     required this.repeatCustomers,
     required this.repeatPercent,
@@ -75,6 +80,8 @@ class _CustomerMetricsSnapshot {
   });
 
   final List<_CustomerSummaryRow> rows;
+  final List<_CustomerSummaryRow> top10Rows;
+  final Map<String, int> rankByKey;
   final int totalCustomers;
   final int repeatCustomers;
   final int repeatPercent;
@@ -88,11 +95,18 @@ class CustomerAccountsPage extends StatefulWidget {
     required this.orders,
     this.users = const [],
     this.authService,
+    this.settings = const CafeSettings(),
+    this.onExportPdf,
   });
 
   final List<OrderModel> orders;
   final List<AppUser> users;
   final AuthService? authService;
+  final CafeSettings settings;
+  final Future<void> Function(
+    List<CustomerReportEntry> allRows,
+    List<CustomerReportEntry> topSpenders,
+  )? onExportPdf;
 
   @override
   State<CustomerAccountsPage> createState() => _CustomerAccountsPageState();
@@ -126,6 +140,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
   _CustomerSort _sort = _CustomerSort.belanjaTerbesar;
   int _visibleLimit = _pageSize;
   int _cachedVisibleCount = 0;
+  bool _exportingPdf = false;
   late _CustomerMetricsSnapshot _snapshot;
 
   @override
@@ -287,8 +302,26 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
     final totalSpend = rows.fold<double>(0, (s, r) => s + r.totalSpend);
     final avgSpend = totalCustomers == 0 ? 0.0 : totalSpend / totalCustomers;
 
+    // Top 10 registered accounts by highest total spending (excluding Akun Guest pool)
+    final rankedCandidates = rows
+        .where((r) => r.key != 'guest' && r.totalSpend > 0)
+        .toList()
+      ..sort((a, b) {
+        final cmp = b.totalSpend.compareTo(a.totalSpend);
+        if (cmp != 0) return cmp;
+        final ordCmp = b.orderCount.compareTo(a.orderCount);
+        if (ordCmp != 0) return ordCmp;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    final top10Rows = rankedCandidates.take(10).toList(growable: false);
+    final rankByKey = <String, int>{
+      for (int i = 0; i < top10Rows.length; i++) top10Rows[i].key: i + 1,
+    };
+
     return _CustomerMetricsSnapshot(
       rows: rows,
+      top10Rows: top10Rows,
+      rankByKey: rankByKey,
       totalCustomers: totalCustomers,
       repeatCustomers: repeatCustomers,
       repeatPercent: repeatPercent,
@@ -299,6 +332,15 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
 
   List<_CustomerSummaryRow> _visibleRows() {
     final q = _searchCtrl.text.trim().toLowerCase();
+    if (_filter == _CustomerFilter.top10) {
+      return _snapshot.top10Rows.where((r) {
+        if (q.isEmpty) return true;
+        return r.name.toLowerCase().contains(q) ||
+            r.whatsapp.toLowerCase().contains(q) ||
+            r.email.toLowerCase().contains(q);
+      }).toList();
+    }
+
     final list = _snapshot.rows.where((r) {
       if (q.isNotEmpty) {
         final matchName = r.name.toLowerCase().contains(q);
@@ -309,6 +351,8 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
       switch (_filter) {
         case _CustomerFilter.semua:
           return true;
+        case _CustomerFilter.top10:
+          return _snapshot.rankByKey.containsKey(r.key);
         case _CustomerFilter.repeatOrder:
           return r.isRepeat;
         case _CustomerFilter.sekaliBeli:
@@ -373,6 +417,98 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
       SnackBar(
         backgroundColor: PosColors.sage,
         content: Text('Data ${rows.length} pelanggan diekspor ($filename).'),
+      ),
+    );
+  }
+
+  CustomerReportEntry _toReportEntry(_CustomerSummaryRow r) {
+    return CustomerReportEntry(
+      key: r.key,
+      name: r.name,
+      segment: r.segment,
+      whatsapp: r.whatsapp,
+      email: r.email,
+      orderCount: r.orderCount,
+      itemCount: r.itemCount,
+      totalSpend: r.totalSpend,
+      topItemName: r.topItemName,
+      lastOrderDateText:
+          r.lastOrderDate != null ? _shortDateFmt.format(r.lastOrderDate!) : '-',
+    );
+  }
+
+  Future<void> _exportPdf(List<_CustomerSummaryRow> rows) async {
+    if (_exportingPdf) return;
+    setState(() => _exportingPdf = true);
+    try {
+      final allEntries = rows.map(_toReportEntry).toList(growable: false);
+      final topEntries =
+          _snapshot.top10Rows.map(_toReportEntry).toList(growable: false);
+      if (widget.onExportPdf != null) {
+        await widget.onExportPdf!(allEntries, topEntries);
+      } else {
+        await ReportExporter.exportCustomerReportPdf(
+          settings: widget.settings,
+          allRows: allEntries,
+          topSpenders: topEntries,
+          totalCustomers: _snapshot.totalCustomers,
+          repeatCustomers: _snapshot.repeatCustomers,
+          repeatPercent: _snapshot.repeatPercent,
+          avgSpend: _snapshot.avgSpend,
+          totalSpend: _snapshot.totalSpend,
+          filterLabel: _filter.label,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PosColors.danger,
+          content: Text('Gagal mengekspor PDF pelanggan: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _exportingPdf = false);
+    }
+  }
+
+  Widget _buildRankBadge(int rank) {
+    final Color bg;
+    final Color fg;
+    final Color border;
+    switch (rank) {
+      case 1:
+        bg = const Color(0xFFFEF3C7);
+        fg = const Color(0xFF92400E);
+        border = const Color(0xFFF59E0B);
+      case 2:
+        bg = const Color(0xFFF1F5F9);
+        fg = const Color(0xFF334155);
+        border = const Color(0xFF94A3B8);
+      case 3:
+        bg = const Color(0xFFFFEDD5);
+        fg = const Color(0xFF9A3412);
+        border = const Color(0xFFEA580C);
+      default:
+        bg = PosColors.softCream;
+        fg = PosColors.espresso;
+        border = PosColors.border;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: border.withValues(alpha: 0.55)),
+      ),
+      child: Text(
+        '#$rank',
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w800,
+          color: fg,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
       ),
     );
   }
@@ -794,7 +930,9 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
       controller: _scrollCtrl,
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
       children: [
-        Wrap(
+        StaggeredFadeSlideIn(
+          order: 0,
+          child: Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 12,
@@ -809,15 +947,27 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                 color: PosColors.espresso,
               ),
             ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 OutlinedButton.icon(
-                  onPressed: () => _exportCsv(visible),
-                  icon: const Icon(Icons.description_outlined, size: 17),
-                  label: const Text('Export'),
+                  key: const ValueKey('export_customers_pdf_btn'),
+                  onPressed: _exportingPdf ? null : () => _exportPdf(visible),
+                  icon: _exportingPdf
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.picture_as_pdf_outlined, size: 17),
+                  label: Text(_exportingPdf ? 'Menyiapkan...' : 'Export PDF'),
                 ),
-                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => _exportCsv(visible),
+                  icon: const Icon(Icons.table_view_outlined, size: 17),
+                  label: const Text('Export CSV'),
+                ),
                 FilledButton.icon(
                   onPressed: _openAddCustomerDialog,
                   style: FilledButton.styleFrom(
@@ -838,6 +988,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
             ),
           ],
         ),
+        ),
           const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, c) {
@@ -852,7 +1003,9 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                 spacing: gap,
                 runSpacing: gap,
                 children: [
-                  SizedBox(
+                  StaggeredFadeSlideIn(
+                    order: 1,
+                    child: SizedBox(
                     width: cardWidth,
                     child: Container(
                       height: 108,
@@ -894,7 +1047,10 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                       ),
                     ),
                   ),
-                  SizedBox(
+                  ),
+                  StaggeredFadeSlideIn(
+                    order: 2,
+                    child: SizedBox(
                     width: cardWidth,
                     child: InkWell(
                       onTap: () => setState(() {
@@ -970,7 +1126,10 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                       ),
                     ),
                   ),
-                  SizedBox(
+                  ),
+                  StaggeredFadeSlideIn(
+                    order: 3,
+                    child: SizedBox(
                     width: cardWidth,
                     child: Container(
                       height: 108,
@@ -1010,7 +1169,10 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                       ),
                     ),
                   ),
-                  SizedBox(
+                  ),
+                  StaggeredFadeSlideIn(
+                    order: 4,
+                    child: SizedBox(
                     width: cardWidth,
                     child: Container(
                       height: 108,
@@ -1049,6 +1211,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                         ],
                       ),
                     ),
+                  ),
                   ),
                 ],
               );
@@ -1126,26 +1289,96 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
             ],
           ),
           const SizedBox(height: 12),
-          Card(
+          StaggeredFadeSlideIn(
+            order: 5,
+            child: Card(
             margin: EdgeInsets.zero,
             clipBehavior: Clip.antiAlias,
-            child: visible.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.all(28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_filter == _CustomerFilter.top10)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 11,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: PosColors.softCream,
+                      border: Border(
+                        bottom: BorderSide(color: PosColors.border),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.emoji_events_outlined,
+                          size: 18,
+                          color: PosColors.caramel,
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'TOP 10 PERINGKAT PENGELUARAN TERBANYAK',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.7,
+                                  color: PosColors.espresso,
+                                ),
+                              ),
+                              Text(
+                                'Peringkat akun pelanggan terdaftar berdasarkan total belanja terbesar (di luar gabungan Akun Guest).',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: PosColors.mutedText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          '${visible.length} akun',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: PosColors.espresso,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (visible.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(28),
                     child: Center(
                       child: Text(
-                        'Tidak ada pelanggan yang sesuai filter.',
-                        style: TextStyle(color: PosColors.mutedText),
+                        _filter == _CustomerFilter.top10
+                            ? 'Belum ada akun pelanggan terdaftar dengan transaksi lunas.'
+                            : 'Tidak ada pelanggan yang sesuai filter.',
+                        style: const TextStyle(color: PosColors.mutedText),
                       ),
                     ),
                   )
-                : ListView.separated(
+                else
+                  ListView.separated(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: renderedCount,
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, idx) {
                         final r = visible[idx];
+                        final rank = _snapshot.rankByKey[r.key];
+                        final topSpend = _snapshot.top10Rows.isNotEmpty
+                            ? _snapshot.top10Rows.first.totalSpend
+                            : 0.0;
+                        final spendRatio = (_filter == _CustomerFilter.top10 &&
+                                topSpend > 0)
+                            ? (r.totalSpend / topSpend).clamp(0.0, 1.0)
+                            : null;
                         final paletteIdx =
                             r.name.hashCode.abs() % _avatarBgColors.length;
                         final waDisplay =
@@ -1154,7 +1387,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                             ? ' • terakhir ${_shortDateFmt.format(r.lastOrderDate!)}'
                             : '';
 
-                        return InkWell(
+                        final rowTile = InkWell(
                           onTap: () => _openCustomerDetail(r),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
@@ -1183,6 +1416,8 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                                         crossAxisAlignment:
                                             WrapCrossAlignment.center,
                                         children: [
+                                          if (rank != null)
+                                            _buildRankBadge(rank),
                                           Text(
                                             r.name,
                                             style: const TextStyle(
@@ -1224,6 +1459,23 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                                           color: PosColors.mutedText,
                                         ),
                                       ),
+                                      if (spendRatio != null) ...[
+                                        const SizedBox(height: 6),
+                                        ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          child: LinearProgressIndicator(
+                                            value: spendRatio,
+                                            minHeight: 5,
+                                            backgroundColor:
+                                                PosColors.softCream,
+                                            color: rank == 1
+                                                ? PosColors.caramel
+                                                : PosColors.espresso
+                                                    .withValues(alpha: 0.72),
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -1237,6 +1489,9 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                                         fontSize: 14,
                                         fontWeight: FontWeight.w700,
                                         color: PosColors.espresso,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
                                       ),
                                     ),
                                     const SizedBox(height: 2),
@@ -1255,8 +1510,12 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                             ),
                           ),
                         );
+                        return rowTile;
                       },
                     ),
+              ],
+            ),
+          ),
           ),
           if (visible.isNotEmpty) ...[
             const SizedBox(height: 12),

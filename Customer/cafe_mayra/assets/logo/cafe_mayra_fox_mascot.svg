@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="fox_fur" x1="128" y1="88" x2="384" y2="396" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D68247"/>
+      <stop offset="100%" stop-color="#BA6E38"/>
+    </linearGradient>
+    <linearGradient id="fox_apron" x1="140" y1="340" x2="372" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3A261C"/>
+      <stop offset="100%" stop-color="#221610"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Warm Soft Latte Backdrop Medallion -->
+  <circle cx="256" cy="256" r="236" fill="#F3EBE1" stroke="#E7DDD0" stroke-width="6"/>
+
+  <!-- Fluffy Tail Peeking Behind -->
+  <path d="M352 372 C424 356 446 292 420 248 C396 276 376 286 352 316 Z" fill="url(#fox_fur)"/>
+  <path d="M420 248 C436 276 432 308 408 326 C398 302 396 280 404 262 Z" fill="#FAF8F5"/>
+
+  <!-- Left & Right Pointed Fox Ears -->
+  <path d="M126 206 L104 78 L214 148 Z" fill="url(#fox_fur)"/>
+  <path d="M104 78 L113 130 L152 108 Z" fill="#2D1E16"/>
+  <path d="M134 186 L122 114 L188 154 Z" fill="#FAF8F5"/>
+
+  <path d="M386 206 L408 78 L298 148 Z" fill="url(#fox_fur)"/>
+  <path d="M408 78 L399 130 L360 108 Z" fill="#2D1E16"/>
+  <path d="M378 186 L390 114 L324 154 Z" fill="#FAF8F5"/>
+
+  <!-- Barista Shirt & Espresso Apron -->
+  <path d="M136 456 C144 374 192 338 256 338 C320 338 368 374 376 456 Z" fill="#FAF8F5"/>
+  <path d="M168 462 L182 354 H330 L344 462 Z" fill="url(#fox_apron)"/>
+  <path d="M210 354 V326 M302 354 V326" stroke="#2D1E16" stroke-width="14" stroke-linecap="round"/>
+
+  <!-- Mini Cafe Mayra Cup Emblem on Apron -->
+  <path d="M234 402 H278 V418 C278 430 268 440 256 440 C244 440 234 430 234 418 Z" fill="#FAF8F5"/>
+  <path d="M278 407 H285 C291 407 295 411 295 417 C295 423 291 427 285 427 H276" stroke="#FAF8F5" stroke-width="5" stroke-linecap="round"/>
+  <path d="M244 392 C244 384 250 380 253 380 C256 380 258 386 260 388 C262 386 264 380 267 380 C270 380 276 384 276 392" stroke="#E7A97E" stroke-width="4.5" stroke-linecap="round"/>
+
+  <!-- Fox Head Contour -->
+  <path d="M114 236 C114 162 174 126 256 126 C338 126 398 162 398 236 C398 294 334 342 256 348 C178 342 114 294 114 236 Z" fill="url(#fox_fur)"/>
+
+  <!-- Cream Cheek Masks Framing the Terracotta Bridge -->
+  <path d="M116 244 C146 232 198 248 256 346 C176 340 120 296 116 244 Z" fill="#FAF8F5"/>
+  <path d="M396 244 C366 232 314 248 256 346 C336 340 392 296 396 244 Z" fill="#FAF8F5"/>
+
+  <!-- Warm Friendly Eyes -->
+  <circle cx="196" cy="226" r="13" fill="#2D1E16"/>
+  <circle cx="192" cy="222" r="4" fill="#FAF8F5"/>
+  <circle cx="316" cy="226" r="13" fill="#2D1E16"/>
+  <circle cx="312" cy="222" r="4" fill="#FAF8F5"/>
+
+  <!-- Gentle Blush Dots -->
+  <ellipse cx="166" cy="256" rx="14" ry="8" fill="#E7A97E" fill-opacity="0.55"/>
+  <ellipse cx="346" cy="256" rx="14" ry="8" fill="#E7A97E" fill-opacity="0.55"/>
+
+  <!-- Espresso Nose & Smile -->
+  <path d="M242 296 Q256 288 270 296 Q256 314 242 296 Z" fill="#2D1E16"/>
+  <path d="M238 318 Q256 330 274 318" stroke="#2D1E16" stroke-width="5.5" stroke-linecap="round"/>
+</svg>

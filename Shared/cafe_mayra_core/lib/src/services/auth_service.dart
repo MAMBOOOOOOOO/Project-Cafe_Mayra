@@ -22,6 +22,8 @@ class AuthService {
 
   User? get currentFirebaseUser => _auth.currentUser;
 
+  bool get isCurrentEmailVerified => _auth.currentUser?.emailVerified ?? false;
+
   Stream<AppUser?> watchUserProfile(String uid) {
     return _usersRef.doc(uid).snapshots().map((snap) {
       final data = snap.data();
@@ -70,6 +72,23 @@ class AuthService {
   }
 
   static const String phoneAuthDomain = '@phone.cafemayra.local';
+  static const String demoCustomerEmail = 'customer@cafemayra.com';
+
+  static bool isDemoCustomerEmail(String raw) =>
+      normalizeEmail(raw) == demoCustomerEmail;
+
+  /// Returns `true` when [user] is a regular registered email account whose
+  /// email has not yet been verified in Firebase Auth or Firestore.
+  static bool requiresEmailVerificationFor({
+    required AppUser user,
+    required bool authEmailVerified,
+  }) {
+    if (user.isGuest) return false;
+    final cleanEmail = normalizeEmail(user.email);
+    if (cleanEmail.isEmpty) return false;
+    if (isDemoCustomerEmail(cleanEmail)) return false;
+    return !user.emailVerified && !authEmailVerified;
+  }
 
   static bool isSyntheticPhoneAuthEmail(String raw) =>
       raw.trim().toLowerCase().endsWith(phoneAuthDomain);
@@ -137,24 +156,31 @@ class AuthService {
         message: 'Akun staf Anda dinonaktifkan. Hubungi Admin.',
       );
     }
+    if (user.emailVerified && !profile.emailVerified) {
+      try {
+        await _usersRef.doc(user.uid).update({'email_verified': true});
+        return profile.copyWith(emailVerified: true);
+      } catch (_) {}
+    }
     return profile;
   }
 
   Future<AppUser> registerCustomer({
     required String nama,
-    required String whatsapp,
+    String whatsapp = '',
     String email = '',
     required String password,
+    bool sendVerificationEmail = true,
   }) async {
     final cleanPhone = normalizePhone(whatsapp);
-    final cleanEmail = email.trim();
+    final cleanEmail = normalizeEmail(email);
     final authEmail = cleanEmail.isNotEmpty
         ? cleanEmail
         : phoneToAuthAlias(cleanPhone);
     if (authEmail.isEmpty || !authEmail.contains('@')) {
       throw FirebaseAuthException(
-        code: 'invalid-phone-number',
-        message: 'Nomor telpon tidak valid.',
+        code: 'invalid-email',
+        message: 'Format email tidak valid.',
       );
     }
     final cred = await _auth.createUserWithEmailAndPassword(
@@ -169,12 +195,102 @@ class AuthService {
       email: cleanEmail,
       whatsapp: cleanPhone.isNotEmpty ? cleanPhone : whatsapp.trim(),
       role: UserRole.customer,
+      emailVerified: user.emailVerified,
       isActive: true,
       isGuest: false,
       createdAt: DateTime.now(),
     );
     await _usersRef.doc(user.uid).set(profile.toMap());
+    if (sendVerificationEmail &&
+        cleanEmail.isNotEmpty &&
+        !isSyntheticPhoneAuthEmail(authEmail) &&
+        !user.emailVerified) {
+      try {
+        await user.sendEmailVerification();
+      } catch (_) {
+        // Best-effort so account creation succeeds even if rate-limited;
+        // customer can resend from ProfileTab.
+      }
+    }
     return profile;
+  }
+
+  /// Sends a Firebase Authentication verification link to the currently
+  /// signed-in user's email address.
+  Future<void> sendEmailVerification() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw StateError('Silakan masuk akun terlebih dahulu.');
+    }
+    final currentEmail = (user.email ?? '').trim();
+    if (currentEmail.isEmpty || isSyntheticPhoneAuthEmail(currentEmail)) {
+      throw StateError(
+        'Akun ini belum menggunakan email asli. Gunakan tombol Ubah Email untuk menambahkan dan memverifikasi email.',
+      );
+    }
+    if (user.emailVerified) return;
+    await user.sendEmailVerification();
+  }
+
+  /// Reloads Firebase Auth user state and syncs `email_verified` (and updated
+  /// email after `verifyBeforeUpdateEmail`) back to Firestore `users/{uid}`.
+  Future<bool> reloadAndSyncEmailVerification() async {
+    final user = _auth.currentUser;
+    if (user == null) return false;
+    await user.reload();
+    final fresh = _auth.currentUser;
+    if (fresh == null) return false;
+    final verified = fresh.emailVerified;
+    final freshEmail = (fresh.email ?? '').trim();
+    final updates = <String, dynamic>{
+      'email_verified': verified,
+      if (freshEmail.isNotEmpty && !isSyntheticPhoneAuthEmail(freshEmail))
+        'email': normalizeEmail(freshEmail),
+    };
+    try {
+      await _usersRef.doc(fresh.uid).update(updates);
+    } catch (_) {}
+    return verified;
+  }
+
+  /// Re-authenticates the signed-in user with [currentPassword] and triggers
+  /// Firebase `verifyBeforeUpdateEmail` so Firebase sends a verification link
+  /// directly to [newEmail]. Once clicked, the account email switches and
+  /// becomes verified.
+  Future<void> requestEmailChangeVerification({
+    required String newEmail,
+    required String currentPassword,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw StateError('Silakan masuk akun terlebih dahulu.');
+    }
+    final cleanNew = normalizeEmail(newEmail);
+    if (cleanNew.isEmpty || !cleanNew.contains('@')) {
+      throw FirebaseAuthException(
+        code: 'invalid-email',
+        message: 'Format email baru tidak valid.',
+      );
+    }
+    final currentAuthEmail = (user.email ?? '').trim();
+    if (currentAuthEmail.isNotEmpty && currentPassword.isNotEmpty) {
+      final cred = EmailAuthProvider.credential(
+        email: currentAuthEmail,
+        password: currentPassword,
+      );
+      await user.reauthenticateWithCredential(cred);
+    }
+    if (cleanNew.toLowerCase() == currentAuthEmail.toLowerCase()) {
+      if (!user.emailVerified) {
+        await user.sendEmailVerification();
+      }
+      return;
+    }
+    await user.verifyBeforeUpdateEmail(cleanNew);
+    await _usersRef.doc(user.uid).update({
+      'email': cleanNew,
+      'email_verified': false,
+    });
   }
 
   Future<AppUser> signInAsGuest({String guestName = 'Tamu Cafe Mayra'}) async {
@@ -420,17 +536,31 @@ class AuthService {
   }
 
   /// Allows an authenticated customer to add/update their own profile contact
-  /// info (such as email after phone registration) within `firestore.rules`.
+  /// info (nickname with 30-day cooldown, birthday, email, phone) within
+  /// `firestore.rules`.
   Future<void> updateOwnCustomerProfile({
     required String uid,
     String? nama,
     String? email,
     String? whatsapp,
+    DateTime? birthDate,
   }) async {
     final updates = <String, dynamic>{};
     if (nama != null && nama.trim().isNotEmpty) {
-      updates['nama'] = nama.trim();
-      await _auth.currentUser?.updateDisplayName(nama.trim());
+      final cleanName = nama.trim();
+      final now = DateTime.now();
+      final existing = await fetchUserProfile(uid);
+      if (existing != null &&
+          existing.nama.trim() != cleanName &&
+          !existing.canChangeNickname(now)) {
+        final daysLeft = existing.nicknameCooldownDaysRemaining(now);
+        throw StateError(
+          'Nickname hanya dapat diubah setiap ${AppUser.nicknameCooldownDays} hari sekali. Coba lagi dalam $daysLeft hari.',
+        );
+      }
+      updates['nama'] = cleanName;
+      updates['nickname_updated_at'] = Timestamp.fromDate(now);
+      await _auth.currentUser?.updateDisplayName(cleanName);
     }
     if (email != null) {
       updates['email'] = normalizeEmail(email);
@@ -439,8 +569,53 @@ class AuthService {
       final norm = normalizePhone(whatsapp);
       updates['whatsapp'] = norm;
     }
+    if (birthDate != null) {
+      final normalizedBirth = DateTime(
+        birthDate.year,
+        birthDate.month,
+        birthDate.day,
+      );
+      updates['tanggal_lahir'] = Timestamp.fromDate(normalizedBirth);
+    }
     if (updates.isEmpty) return;
     await _usersRef.doc(uid).update(updates);
+  }
+
+  /// Permanently deletes the currently signed-in customer's Firebase
+  /// Authentication account (removing their email from Firebase Auth so it can
+  /// be re-registered) and removes their Firestore `users/{uid}` profile.
+  Future<void> deleteOwnCustomerAccount({
+    required String currentPassword,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw StateError('Silakan masuk akun terlebih dahulu.');
+    }
+    final currentEmail = (user.email ?? '').trim();
+    if (isDemoCustomerEmail(currentEmail)) {
+      throw StateError('Akun demo bawaan tidak dapat dihapus.');
+    }
+    if (!user.isAnonymous && currentEmail.isNotEmpty) {
+      if (currentPassword.isEmpty) {
+        throw FirebaseAuthException(
+          code: 'wrong-password',
+          message: 'Masukkan kata sandi saat ini untuk konfirmasi hapus akun.',
+        );
+      }
+      final cred = EmailAuthProvider.credential(
+        email: currentEmail,
+        password: currentPassword,
+      );
+      await user.reauthenticateWithCredential(cred);
+    }
+    final uid = user.uid;
+    // Delete Firestore profile first while auth token is still valid.
+    try {
+      await _usersRef.doc(uid).delete();
+    } catch (_) {
+      // Proceed with Firebase Auth deletion even if profile doc was already absent.
+    }
+    await user.delete();
   }
 
   Future<void> signOut() => _auth.signOut();

@@ -3,17 +3,24 @@ import 'package:flutter/material.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/pos_action_button.dart';
 import '../widgets/searchable_keyword_dropdown.dart';
+import '../widgets/staggered_entrance.dart';
 
 class StaffManagementPage extends StatefulWidget {
   const StaffManagementPage({
     super.key,
     required this.currentUser,
     required this.authService,
+    this.settings = const CafeSettings(),
+    this.settingsRepo,
+    this.onSaveSettings,
     this.onClose,
   });
 
   final AppUser currentUser;
   final AuthService authService;
+  final CafeSettings settings;
+  final SettingsRepository? settingsRepo;
+  final Future<void> Function(CafeSettings next)? onSaveSettings;
   final VoidCallback? onClose;
 
   @override
@@ -35,6 +42,52 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
     _usersStream = widget.authService.watchStaffUsers();
   }
 
+  Future<void> _openRolePermissionsDialog({
+    UserRole initialRole = UserRole.barista,
+    required bool canEdit,
+  }) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _RoleFeaturePermissionsDialog(
+        initialRole: initialRole,
+        canEdit: canEdit,
+        settings: widget.settings,
+        onSave: (updated) async {
+          if (widget.onSaveSettings != null) {
+            await widget.onSaveSettings!(updated);
+          } else if (widget.settingsRepo != null) {
+            await widget.settingsRepo!.saveSettings(updated);
+          }
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              backgroundColor: PosColors.sage,
+              content: Text('Hak akses fitur peran berhasil disimpan.'),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  String _permissionsSummary(UserRole role) {
+    if (role == UserRole.admin) {
+      return 'Akses Penuh (${PosFeatureKey.all.length} fitur)';
+    }
+    if (role == UserRole.customer) return 'Aplikasi Customer';
+    final active = widget.settings.allowedFeaturesForRole(role);
+    if (active.isEmpty) return 'Belum ada fitur aktif';
+    final labels = PosFeatureDefinition.catalog
+        .where((d) => active.contains(d.key))
+        .map((d) => d.label)
+        .toList();
+    if (labels.length == PosFeatureKey.all.length) {
+      return 'Semua fitur aktif (${labels.length}/${PosFeatureKey.all.length})';
+    }
+    if (labels.length <= 4) return labels.join(' • ');
+    return '${labels.take(4).join(' • ')} (+${labels.length - 4} lainnya)';
+  }
+
   Future<void> _createStaffDialog() async {
     final canChooseAnyRole = widget.currentUser.role.canManageStaffAndSettings;
     final allowedRoles = canChooseAnyRole
@@ -51,17 +104,182 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
     );
   }
 
-  String _permissionsSummary(UserRole role) {
-    switch (role) {
-      case UserRole.barista:
-        return 'Kasir POS • Antrean Customer • Transaksi • Customer';
-      case UserRole.manager:
-        return 'Semua akses operasional, Pengaturan Kafe, lihat staf, daftar & kelola aktif Barista';
-      case UserRole.admin:
-        return 'Akses Penuh + Kelola Staff & Hak Akses • Pengaturan Kafe';
-      case UserRole.customer:
-        return 'Aplikasi Customer';
-    }
+  Widget _buildRoleMatrixCard({required bool canEditRoleMatrix}) {
+    final totalFeatures = PosFeatureKey.all.length;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'MATRIKS HAK AKSES PERAN (RBAC)',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.9,
+                        color: PosColors.espresso,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      canEditRoleMatrix
+                          ? 'Klik peran di bawah atau tombol Atur Hak Akses untuk memilih fitur per role.'
+                          : 'Ringkasan fitur yang dapat dilihat setiap peran (hanya Admin yang dapat mengubah).',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: PosColors.mutedText,
+                      ),
+                    ),
+                  ],
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('open_role_permissions_btn'),
+                  onPressed: () => _openRolePermissionsDialog(
+                    initialRole: UserRole.barista,
+                    canEdit: canEditRoleMatrix,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: PosColors.espresso,
+                    side: const BorderSide(color: PosColors.border),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  icon: Icon(
+                    canEditRoleMatrix
+                        ? Icons.tune_rounded
+                        : Icons.visibility_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    canEditRoleMatrix
+                        ? 'Atur Hak Akses Fitur'
+                        : 'Lihat Detail Fitur',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            LayoutBuilder(
+              builder: (context, c) {
+                final cols = c.maxWidth >= 760
+                    ? 3
+                    : c.maxWidth >= 500
+                        ? 2
+                        : 1;
+                const gap = 10.0;
+                final w = (c.maxWidth - gap * (cols - 1)) / cols;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: _staffRoles.map((r) {
+                    final activeCount =
+                        widget.settings.allowedFeaturesForRole(r).length;
+                    final isCustom = widget.settings.hasCustomRoleFeatures(r);
+                    return SizedBox(
+                      width: w,
+                      child: Material(
+                        color: PosColors.softCream,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          side: const BorderSide(color: PosColors.border),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => _openRolePermissionsDialog(
+                            initialRole: r,
+                            canEdit: canEditRoleMatrix,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        r.label,
+                                        style: const TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: PosColors.espresso,
+                                        ),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isCustom
+                                            ? PosColors.caramel
+                                                .withValues(alpha: 0.14)
+                                            : Colors.white,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        border: Border.all(
+                                          color: isCustom
+                                              ? PosColors.caramel
+                                                  .withValues(alpha: 0.4)
+                                              : PosColors.border,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        r == UserRole.admin
+                                            ? 'Penuh'
+                                            : '$activeCount/$totalFeatures fitur',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: isCustom
+                                              ? PosColors.caramel
+                                              : PosColors.espresso,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _permissionsSummary(r),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: PosColors.mutedText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -79,7 +297,9 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
         return ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            Wrap(
+            StaggeredFadeSlideIn(
+              order: 0,
+              child: Wrap(
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 12,
@@ -101,7 +321,7 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                       ),
                       SizedBox(height: 4),
                       Text(
-                        'Daftar staf & hak akses (RBAC). Admin mengelola seluruh peran; Manager dapat mengatur Pengaturan Kafe, melihat staf, serta mendaftarkan & mengaktifkan/nonaktifkan Barista.',
+                        'Daftar staf & pengaturan hak akses fitur per peran (RBAC). Admin dapat mengatur fitur apa saja yang tampil untuk Barista dan Manager secara real-time.',
                         style: TextStyle(
                           fontSize: 12.5,
                           color: PosColors.mutedText,
@@ -139,79 +359,16 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-            Card(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'MATRIKS HAK AKSES PERAN (RBAC)',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.9,
-                        color: PosColors.espresso,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    LayoutBuilder(
-                      builder: (context, c) {
-                        final cols = c.maxWidth >= 760
-                            ? 3
-                            : c.maxWidth >= 500
-                                ? 2
-                                : 1;
-                        const gap = 10.0;
-                        final w = (c.maxWidth - gap * (cols - 1)) / cols;
-                        return Wrap(
-                          spacing: gap,
-                          runSpacing: gap,
-                          children: _staffRoles.map((r) {
-                            return SizedBox(
-                              width: w,
-                              child: Container(
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: PosColors.softCream,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: PosColors.border),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      r.label,
-                                      style: const TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: PosColors.espresso,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      _permissionsSummary(r),
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        color: PosColors.mutedText,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          }).toList(),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ),
             ),
             const SizedBox(height: 14),
-            Card(
+            StaggeredFadeSlideIn(
+              order: 1,
+              child: _buildRoleMatrixCard(canEditRoleMatrix: canEditStaffRoles),
+            ),
+            const SizedBox(height: 14),
+            StaggeredFadeSlideIn(
+              order: 2,
+              child: Card(
               margin: EdgeInsets.zero,
               clipBehavior: Clip.antiAlias,
               child: staffUsers.isEmpty
@@ -412,6 +569,7 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                       },
                     ),
             ),
+            ),
           ],
         );
       },
@@ -607,6 +765,469 @@ class _CreateStaffDialogState extends State<_CreateStaffDialog> {
           child: Text(_saving ? 'Menyimpan...' : 'Buat Akun'),
         ),
       ],
+    );
+  }
+}
+
+class _RoleFeaturePermissionsDialog extends StatefulWidget {
+  const _RoleFeaturePermissionsDialog({
+    required this.initialRole,
+    required this.canEdit,
+    required this.settings,
+    required this.onSave,
+  });
+
+  final UserRole initialRole;
+  final bool canEdit;
+  final CafeSettings settings;
+  final Future<void> Function(CafeSettings updated) onSave;
+
+  @override
+  State<_RoleFeaturePermissionsDialog> createState() =>
+      _RoleFeaturePermissionsDialogState();
+}
+
+class _RoleFeaturePermissionsDialogState
+    extends State<_RoleFeaturePermissionsDialog> {
+  static const List<UserRole> _staffRoles = [
+    UserRole.barista,
+    UserRole.manager,
+    UserRole.admin,
+  ];
+
+  static const List<String> _featureGroups = [
+    'Operasional',
+    'Menu & Stok',
+    'Keuangan',
+    'Akun',
+    'Pengaturan',
+  ];
+
+  late UserRole _selectedRole;
+  late Map<String, Set<String>> _draftRoleFeatures;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedRole = widget.initialRole;
+    _draftRoleFeatures = {
+      UserRole.barista.value:
+          widget.settings.allowedFeaturesForRole(UserRole.barista),
+      UserRole.manager.value:
+          widget.settings.allowedFeaturesForRole(UserRole.manager),
+    };
+  }
+
+  bool _setEquals(Set<String> a, Set<String> b) =>
+      a.length == b.length && a.containsAll(b);
+
+  Set<String> _activeFeaturesFor(UserRole role) {
+    if (role == UserRole.admin) return Set<String>.from(PosFeatureKey.all);
+    return _draftRoleFeatures[role.value] ??
+        widget.settings.allowedFeaturesForRole(role);
+  }
+
+  bool get _hasChanges {
+    for (final role in const [UserRole.barista, UserRole.manager]) {
+      final current = widget.settings.allowedFeaturesForRole(role);
+      final draft = _activeFeaturesFor(role);
+      if (!_setEquals(current, draft)) return true;
+    }
+    return false;
+  }
+
+  bool _isRoleAtDefault(UserRole role) {
+    if (role == UserRole.admin) return true;
+    return _setEquals(
+      _activeFeaturesFor(role),
+      CafeSettings.defaultFeaturesForRole(role),
+    );
+  }
+
+  void _toggleFeature(UserRole role, String featureKey, bool enabled) {
+    if (role == UserRole.admin) return;
+    setState(() {
+      final next = Set<String>.from(_activeFeaturesFor(role));
+      if (enabled) {
+        next.add(featureKey);
+      } else {
+        next.remove(featureKey);
+      }
+      _draftRoleFeatures[role.value] = next;
+    });
+  }
+
+  void _resetSelectedRoleToDefault() {
+    if (_selectedRole == UserRole.admin) return;
+    setState(() {
+      _draftRoleFeatures[_selectedRole.value] =
+          CafeSettings.defaultFeaturesForRole(_selectedRole);
+    });
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      var updated = widget.settings;
+      for (final role in const [UserRole.barista, UserRole.manager]) {
+        final draft = _activeFeaturesFor(role);
+        final defaults = CafeSettings.defaultFeaturesForRole(role);
+        if (_setEquals(draft, defaults)) {
+          updated = updated.resetRoleFeatures(role);
+        } else {
+          updated = updated.withRoleFeatures(role, draft);
+        }
+      }
+      await widget.onSave(updated);
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'Gagal menyimpan hak akses: $e';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isLockedAdmin = _selectedRole == UserRole.admin;
+    final canToggle = widget.canEdit && !isLockedAdmin && !_saving;
+    final selectedFeatures = _activeFeaturesFor(_selectedRole);
+    final totalFeatures = PosFeatureKey.all.length;
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 780, maxHeight: 720),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Sticky Header
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 16, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Pengaturan Hak Akses Fitur per Role',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: PosColors.espresso,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          widget.canEdit
+                              ? 'Pilih menu & fitur apa saja yang dapat dilihat Barista dan Manager. Perubahan langsung berlaku real-time.'
+                              : 'Mode baca saja — hanya Admin yang dapat mengubah hak akses fitur peran.',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: PosColors.mutedText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  PosIconActionButton.close(
+                    onPressed: _saving ? null : () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+            ),
+
+            // Role Selector Chips
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final r in _staffRoles)
+                    ChoiceChip(
+                      key: ValueKey('role_matrix_tab_${r.value}'),
+                      selected: _selectedRole == r,
+                      showCheckmark: false,
+                      label: Text(
+                        r == UserRole.admin
+                            ? '${r.label} (Penuh)'
+                            : '${r.label} (${_activeFeaturesFor(r).length}/$totalFeatures)',
+                      ),
+                      onSelected: (_) => setState(() => _selectedRole = r),
+                    ),
+                  if (isLockedAdmin)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: PosColors.softCream,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: PosColors.border),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.lock_outline_rounded,
+                            size: 13,
+                            color: PosColors.mutedText,
+                          ),
+                          SizedBox(width: 5),
+                          Text(
+                            'Admin selalu memiliki akses penuh',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: PosColors.mutedText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: PosColors.border),
+
+            // Scrollable Grouped Feature Switches
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: LayoutBuilder(
+                  builder: (context, c) {
+                    final cols = c.maxWidth >= 640 ? 2 : 1;
+                    const gap = 12.0;
+                    final colW = (c.maxWidth - gap * (cols - 1)) / cols;
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: _featureGroups.map((groupName) {
+                        final defs = PosFeatureDefinition.catalog
+                            .where((d) => d.group == groupName)
+                            .toList();
+                        return SizedBox(
+                          width: colW,
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFAF7F2),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: PosColors.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text(
+                                      groupName.toUpperCase(),
+                                      style: const TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.8,
+                                        color: PosColors.mutedText,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    Text(
+                                      '${defs.where((d) => selectedFeatures.contains(d.key)).length}/${defs.length}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: PosColors.espresso,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (groupName == 'Keuangan') ...[
+                                  const SizedBox(height: 4),
+                                  const Text(
+                                    'Jika keduanya aktif, tampil tergabung dalam 1 menu Laporan & Transaksi.',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: PosColors.mutedText,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 8),
+                                for (int i = 0; i < defs.length; i++) ...[
+                                  if (i > 0)
+                                    const Divider(
+                                      height: 12,
+                                      color: PosColors.border,
+                                    ),
+                                  Row(
+                                    children: [
+                                      Container(
+                                        width: 30,
+                                        height: 30,
+                                        decoration: BoxDecoration(
+                                          color: selectedFeatures
+                                                  .contains(defs[i].key)
+                                              ? PosColors.espresso
+                                                  .withValues(alpha: 0.08)
+                                              : Colors.white,
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          border: Border.all(
+                                            color: PosColors.border,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          defs[i].icon,
+                                          size: 16,
+                                          color: selectedFeatures
+                                                  .contains(defs[i].key)
+                                              ? PosColors.espresso
+                                              : PosColors.mutedText,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              defs[i].label,
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: PosColors.espresso,
+                                              ),
+                                            ),
+                                            Text(
+                                              defs[i].description,
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: PosColors.mutedText,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Transform.scale(
+                                        scale: 0.85,
+                                        child: Switch(
+                                          key: ValueKey(
+                                            'role_perm_${_selectedRole.value}_${defs[i].key}',
+                                          ),
+                                          value: selectedFeatures
+                                              .contains(defs[i].key),
+                                          onChanged: canToggle
+                                              ? (v) => _toggleFeature(
+                                                    _selectedRole,
+                                                    defs[i].key,
+                                                    v,
+                                                  )
+                                              : null,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    );
+                  },
+                ),
+              ),
+            ),
+
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  _error!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: PosColors.danger,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+
+            const Divider(height: 1, color: PosColors.border),
+            // Sticky Footer
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              child: Row(
+                children: [
+                  if (widget.canEdit &&
+                      !isLockedAdmin &&
+                      !_isRoleAtDefault(_selectedRole))
+                    OutlinedButton.icon(
+                      onPressed: _saving ? null : _resetSelectedRoleToDefault,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: PosColors.espresso,
+                        side: const BorderSide(color: PosColors.border),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                      label: const Text('Reset Default'),
+                    ),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: _saving ? null : () => Navigator.pop(context),
+                    child: Text(widget.canEdit ? 'Batal' : 'Tutup'),
+                  ),
+                  if (widget.canEdit) ...[
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      key: const ValueKey('save_role_permissions_btn'),
+                      onPressed: (_hasChanges && !_saving) ? _submit : null,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: PosColors.espresso,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: _saving
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.save_outlined, size: 16),
+                      label: Text(_saving ? 'Menyimpan...' : 'Simpan Hak Akses'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

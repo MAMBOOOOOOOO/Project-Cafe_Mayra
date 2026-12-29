@@ -23,6 +23,7 @@ export 'src/utils/order_calculator.dart';
 export 'src/utils/relation_guards.dart';
 export 'src/utils/smooth_scroll_behavior.dart';
 export 'src/widgets/cafe_image_view.dart';
+export 'src/widgets/cafe_mayra_fox_mascot.dart';
 export 'src/widgets/cafe_mayra_logo.dart';
 export 'src/widgets/catalog_category_chip.dart';
 export 'src/widgets/user_profile_avatar.dart';

@@ -347,6 +347,8 @@ class _HomeTabState extends State<HomeTab> {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
       child: Row(
         children: [
+          const CafeMayraFoxMascot(size: 32),
+          const SizedBox(width: 10),
           Expanded(
             child: Text.rich(
               TextSpan(

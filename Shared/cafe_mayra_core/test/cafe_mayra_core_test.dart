@@ -3536,5 +3536,242 @@ void main() {
       expect(pricing.discountedBase, 24000);
       expect(pricing.discountBadge, '-20%');
     });
+
+    test('CafeSettings roleFeaturePermissions round-trips and enforces Admin full access', () {
+      const defaults = CafeSettings();
+      // Barista defaults include transactions but NOT reports
+      expect(
+        defaults.roleCanAccessFeature(
+          UserRole.barista,
+          PosFeatureKey.transactions,
+        ),
+        isTrue,
+      );
+      expect(
+        defaults.roleCanAccessFeature(UserRole.barista, PosFeatureKey.reports),
+        isFalse,
+      );
+      // Manager & Admin defaults include both
+      expect(
+        defaults.roleCanAccessFeature(UserRole.manager, PosFeatureKey.reports),
+        isTrue,
+      );
+      expect(
+        defaults.roleCanAccessFeature(UserRole.admin, PosFeatureKey.reports),
+        isTrue,
+      );
+
+      final customized = defaults
+          .withRoleFeatures(UserRole.barista, [
+            PosFeatureKey.posCashier,
+            PosFeatureKey.inventory,
+            PosFeatureKey.transactions,
+          ])
+          .withRoleFeatures(UserRole.manager, [
+            PosFeatureKey.reports,
+            PosFeatureKey.transactions,
+          ]);
+      final restored = CafeSettings.fromMap(customized.toMap());
+      expect(
+        restored.roleCanAccessFeature(
+          UserRole.barista,
+          PosFeatureKey.inventory,
+        ),
+        isTrue,
+      );
+      expect(
+        restored.roleCanAccessFeature(
+          UserRole.barista,
+          PosFeatureKey.baristaQueue,
+        ),
+        isFalse,
+      );
+      expect(
+        restored.roleCanAccessFeature(
+          UserRole.manager,
+          PosFeatureKey.settings,
+        ),
+        isFalse,
+      );
+      // Admin cannot be restricted
+      final adminAttempt = restored.withRoleFeatures(UserRole.admin, const []);
+      expect(
+        adminAttempt.allowedFeaturesForRole(UserRole.admin).length,
+        PosFeatureKey.all.length,
+      );
+
+      final resetBarista = restored.resetRoleFeatures(UserRole.barista);
+      expect(resetBarista.hasCustomRoleFeatures(UserRole.barista), isFalse);
+      expect(
+        resetBarista.roleCanAccessFeature(
+          UserRole.barista,
+          PosFeatureKey.inventory,
+        ),
+        isFalse,
+      );
+    });
+
+    test(
+        'Americano Espresso deducts exact raw materials, add-ons, and cup packaging across all 12 size/temp/service combinations',
+        () {
+      final bundle = DebugResetService.buildIntegratedStockAndMenuBundle(
+        branchId: 'cabang_utama',
+      );
+      final addonGroups =
+          DebugResetService.buildLinkedAddonGroups(bundle.inventory);
+      final settings = CafeSettings(addonGroups: addonGroups);
+      final americano = bundle.menus.firstWhere(
+        (m) => m.nama == 'Americano Espresso',
+      );
+
+      String invIdOf(String keyword) => bundle.inventory
+          .firstWhere(
+            (i) => i.namaBahan.toLowerCase().contains(keyword.toLowerCase()),
+          )
+          .itemId;
+
+      final beansId = invIdOf('Beans Espresso Arabica');
+      final airId = invIdOf('Air Mineral');
+      final esId = invIdOf('Es Batu');
+      final gulaId = invIdOf('Sirup Gula Cair');
+      final caramelId = invIdOf('Saus Caramel');
+      final cupIced16 = invIdOf('Cup Iced PET 16oz');
+      final cupIced18 = invIdOf('Cup Iced PET 18oz');
+      final cupIced22 = invIdOf('Cup Iced PET 22oz');
+      final cupHot12 = invIdOf('Cup Hot Paper 12oz');
+      final cupHot16 = invIdOf('Cup Hot Paper 16oz');
+
+      final expectedMatrix = <(
+        String size,
+        String temp,
+        double beansQty,
+        double airQty,
+        double esQty,
+        String expectedCupId,
+      )>[
+        ('Regular', 'Ice', 16, 150, 100, cupIced16),
+        ('Regular', 'Hot', 16, 200, 0, cupHot12),
+        ('Medium', 'Ice', 20, 150, 100, cupIced18),
+        ('Medium', 'Hot', 20, 200, 0, cupHot12),
+        ('Large', 'Ice', 24, 150, 100, cupIced22),
+        ('Large', 'Hot', 24, 200, 0, cupHot16),
+      ];
+
+      for (final service in [ServiceType.dineIn, ServiceType.takeaway]) {
+        for (final row in expectedMatrix) {
+          final order = OrderModel(
+            orderId: 'ord_${row.$1}_${row.$2}_${service.value}',
+            orderNumber: 'TRX-TEST',
+            customerId: 'u_cust',
+            customerName: 'Raja',
+            kasirId: '',
+            branchId: 'cabang_utama',
+            tipeOrder: OrderType.appAndroid,
+            tipeLayanan: service,
+            items: [
+              OrderItem(
+                menuId: americano.menuId,
+                namaMenu: americano.nama,
+                hargaSatuan: americano.harga,
+                qty: 2,
+                selectedAddons: [
+                  'Ukuran: ${row.$1}',
+                  'Temperatur: ${row.$2}',
+                  'Level Gula: Normal',
+                  'Topping Minuman: Extra Espresso Shot',
+                  'Topping Minuman: Caramel Drizzle',
+                ],
+              ),
+            ],
+            subtotal: americano.harga * 2,
+            diskon: 0,
+            pajak: 0,
+            biayaLayanan: 0,
+            totalHarga: americano.harga * 2,
+            metodeBayar: PaymentMethod.qris,
+            uangDiterima: americano.harga * 2,
+            kembalian: 0,
+            statusBayar: PaymentStatus.lunas,
+            statusPesanan: OrderStatus.menunggu,
+            createdAt: DateTime(2026, 12, 29, 14, 0),
+          );
+
+          final usage = OrderRepository.computeInventoryUsage(
+            order,
+            bundle.menus,
+            settings: settings,
+          );
+
+          // Base + size extra + Extra Espresso Shot (18g) * qty 2
+          expect(
+            usage[beansId],
+            (row.$3 + 18) * 2,
+            reason: 'Beans mismatch for ${row.$1} ${row.$2} ${service.label}',
+          );
+          expect(
+            usage[airId],
+            row.$4 * 2,
+            reason: 'Air mismatch for ${row.$1} ${row.$2} ${service.label}',
+          );
+          expect(
+            usage[esId] ?? 0,
+            row.$5 * 2,
+            reason: 'Es Batu mismatch for ${row.$1} ${row.$2} ${service.label}',
+          );
+          expect(
+            usage[gulaId],
+            15 * 2,
+            reason: 'Gula mismatch for ${row.$1} ${row.$2} ${service.label}',
+          );
+          expect(
+            usage[caramelId],
+            20 * 2,
+            reason: 'Caramel mismatch for ${row.$1} ${row.$2} ${service.label}',
+          );
+          // Exact cup packaging deducted (2 pcs for qty 2)
+          expect(
+            usage[row.$6],
+            2,
+            reason: 'Cup mismatch for ${row.$1} ${row.$2} ${service.label}',
+          );
+        }
+      }
+    });
+
+    test('AppUser round-trips birthDate and enforces 30-day nickname cooldown', () {
+      final base = AppUser(
+        uid: 'uid_bday_1',
+        nama: 'Raja',
+        email: 'raja@cafemayra.com',
+        role: UserRole.customer,
+        createdAt: DateTime(2026, 12, 1),
+        birthDate: DateTime(2002, 5, 14),
+        nicknameUpdatedAt: DateTime(2026, 12, 10, 9, 0),
+      );
+      final restored = AppUser.fromMap(base.toMap());
+      expect(restored.birthDate, DateTime(2002, 5, 14));
+      expect(restored.nicknameUpdatedAt, DateTime(2026, 12, 10, 9, 0));
+
+      // Within 30 days -> locked
+      final day15 = DateTime(2026, 12, 25, 9, 0);
+      expect(restored.canChangeNickname(day15), isFalse);
+      expect(restored.nicknameCooldownDaysRemaining(day15), 15);
+
+      // Exactly 30 days later -> unlocked
+      final day30 = DateTime(2027, 1, 9, 9, 0);
+      expect(restored.canChangeNickname(day30), isTrue);
+      expect(restored.nicknameCooldownDaysRemaining(day30), 0);
+
+      // Never changed before -> unlocked
+      final fresh = AppUser(
+        uid: 'uid_fresh',
+        nama: 'Baru',
+        email: '',
+        role: UserRole.customer,
+        createdAt: DateTime(2026, 12, 29),
+      );
+      expect(fresh.canChangeNickname(day15), isTrue);
+      expect(fresh.nicknameCooldownDaysRemaining(day15), 0);
+    });
   });
 }

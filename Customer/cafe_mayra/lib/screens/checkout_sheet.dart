@@ -154,7 +154,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
         createdAt: DateTime.now(),
       );
 
-      await widget.orderRepo.createOrder(
+      final savedOrder = await widget.orderRepo.createOrder(
         order,
         menuCatalog: widget.menuCatalog,
         settings: widget.settings,
@@ -162,16 +162,16 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
       );
       widget.cart.clear();
       if (!mounted) return;
-      Navigator.pop(context, true);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            _payWithQris
-                ? 'Pembayaran QRIS berhasil! Pesanan $orderNumber diteruskan ke Barista.'
-                : 'Pesanan $orderNumber dibuat! Silakan lakukan pembayaran di kasir.',
+      Navigator.pop(context, savedOrder);
+      if (!_payWithQris) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              'Pesanan $orderNumber dibuat! Silakan lakukan pembayaran di kasir.',
+            ),
           ),
-        ),
-      );
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       messenger.showSnackBar(

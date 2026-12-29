@@ -2,6 +2,7 @@ import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import '../screens/auth_screen.dart';
 import '../screens/checkout_sheet.dart';
+import '../screens/payment_success_page.dart';
 import '../state/cart_controller.dart';
 import '../theme/customer_theme.dart';
 
@@ -415,7 +416,7 @@ Future<void> openCustomerCheckoutFlow({
     if (activeUser == null || !context.mounted) return;
   }
 
-  final placed = await showModalBottomSheet<bool>(
+  final createdOrder = await showModalBottomSheet<OrderModel?>(
     context: context,
     isScrollControlled: true,
     backgroundColor: CustomerColors.cream,
@@ -432,8 +433,17 @@ Future<void> openCustomerCheckoutFlow({
       selectedBranchId: activeBranch.branchId,
     ),
   );
-  if (placed == true && context.mounted) {
-    onOrderPlaced();
+  if (createdOrder != null && context.mounted) {
+    if (createdOrder.statusBayar == PaymentStatus.lunas) {
+      await PaymentSuccessPage.show(
+        context,
+        order: createdOrder,
+        settings: settings,
+        onViewOrders: onOrderPlaced,
+      );
+    } else {
+      onOrderPlaced();
+    }
   }
 }
 
@@ -728,6 +738,29 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
     final discountedReqOption = selectedVariant == null
         ? selectedReqOpts.where((o) => o.hasOptionDiscount).firstOrNull
         : null;
+    MenuAddonOption? selectedSizeOpt;
+    for (final group
+        in widget.menu.requiredGroups ?? const <AddonGroupTemplate>[]) {
+      final isSize = group.groupId.trim().toLowerCase() == 'req_ukuran' ||
+          group.judul.trim().toLowerCase().contains('ukuran') ||
+          group.judul.trim().toLowerCase().contains('size');
+      if (!isSize) continue;
+      final chosen = _selectedGroupOptions[group.groupId] ?? const <String>{};
+      for (final opt in group.options) {
+        if (chosen.contains(opt.nama)) {
+          selectedSizeOpt = opt;
+          break;
+        }
+      }
+      if (selectedSizeOpt != null) break;
+    }
+    final headerSizeExtra = (selectedVariant == null &&
+            discountedReqOption == null &&
+            selectedSizeOpt != null)
+        ? selectedSizeOpt.harga
+        : 0.0;
+    final headerOriginalPrice = basePricing.originalBase + headerSizeExtra;
+    final headerDiscountedPrice = basePricing.discountedBase + headerSizeExtra;
     double groupAddonsExtra = 0;
     for (final group in availableAddonGroups) {
       final chosen = _selectedGroupOptions[group.groupId] ?? const <String>{};
@@ -904,6 +937,10 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
       };
       final isRequiredGroup = (widget.menu.requiredGroups ?? const [])
           .any((rg) => rg.groupId == group.groupId);
+      final isSizeGroup = isRequiredGroup &&
+          (group.groupId.trim().toLowerCase() == 'req_ukuran' ||
+              group.judul.trim().toLowerCase().contains('ukuran') ||
+              group.judul.trim().toLowerCase().contains('size'));
 
       return [
         const SizedBox(height: 20),
@@ -966,66 +1003,79 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                         color: CustomerColors.danger,
                       ),
                     )
-                  else if (isRequiredGroup && opt.hasOptionDiscount) ...[
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          CurrencyFormatter.formatIdr(
-                            opt.discountedPriceFor(
-                              widget.menu.harga + opt.harga,
-                            ),
+                  else if (isRequiredGroup &&
+                      (opt.hasOptionDiscount ||
+                          (isSizeGroup && widget.menu.hasDiscount))) ...[
+                    () {
+                      final originalTotal = widget.menu.harga + opt.harga;
+                      final finalTotal = opt.hasOptionDiscount
+                          ? opt.discountedPriceFor(originalTotal)
+                          : widget.menu.hargaSetelahDiskon + opt.harga;
+                      final badgeLabel = opt.hasOptionDiscount
+                          ? opt.discountBadgeLabelFor(originalTotal)
+                          : widget.menu.discountBadgeLabel;
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 4,
+                            runSpacing: 2,
+                            children: [
+                              Text(
+                                CurrencyFormatter.formatIdr(finalTotal),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: CustomerColors.danger,
+                                ),
+                              ),
+                              if (badgeLabel.isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 1,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: CustomerColors.danger
+                                        .withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                  child: Text(
+                                    badgeLabel,
+                                    style: const TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: CustomerColors.danger,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: CustomerColors.danger,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color:
-                                CustomerColors.danger.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                          child: Text(
-                            opt.discountBadgeLabelFor(
-                              widget.menu.harga + opt.harga,
-                            ),
+                          Text(
+                            CurrencyFormatter.formatIdr(originalTotal),
                             style: const TextStyle(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                              color: CustomerColors.danger,
+                              fontSize: 10,
+                              decoration: TextDecoration.lineThrough,
+                              color: CustomerColors.mutedText,
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      CurrencyFormatter.formatIdr(
-                        widget.menu.harga + opt.harga,
-                      ),
-                      style: const TextStyle(
-                        fontSize: 10,
-                        decoration: TextDecoration.lineThrough,
-                        color: CustomerColors.mutedText,
-                      ),
-                    ),
+                        ],
+                      );
+                    }(),
                   ] else
                     Text(
-                      opt.formattedPriceLabel,
+                      isSizeGroup
+                          ? CurrencyFormatter.formatIdr(
+                              widget.menu.harga + opt.harga,
+                            )
+                          : opt.formattedPriceLabel,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 11.5,
-                        fontWeight: isSelected
-                            ? FontWeight.w700
-                            : FontWeight.w500,
+                        fontWeight:
+                            isSelected ? FontWeight.w700 : FontWeight.w500,
                         color: isSelected
                             ? CustomerColors.caramel
                             : CustomerColors.mutedText,
@@ -1140,14 +1190,13 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                   ),
                                 ),
                                 const SizedBox(width: 14),
-                                if (basePricing.discountedBase <
-                                    basePricing.originalBase)
+                                if (headerDiscountedPrice < headerOriginalPrice)
                                   Column(
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
                                       Text(
                                         CurrencyFormatter.formatIdr(
-                                          basePricing.discountedBase,
+                                          headerDiscountedPrice,
                                         ),
                                         style: const TextStyle(
                                           fontSize: 18,
@@ -1161,7 +1210,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                         children: [
                                           Text(
                                             CurrencyFormatter.formatIdr(
-                                              basePricing.originalBase,
+                                              headerOriginalPrice,
                                             ),
                                             style: const TextStyle(
                                               fontSize: 12,
@@ -1202,7 +1251,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                 else
                                   Text(
                                     CurrencyFormatter.formatIdr(
-                                      basePricing.originalBase,
+                                      headerOriginalPrice,
                                     ),
                                     style: const TextStyle(
                                       fontSize: 18,

@@ -340,7 +340,7 @@ class _ResizableDataTableState extends State<ResizableDataTable> {
                     itemBuilder: (context, idx) {
                       final cells = widget.rowCellsBuilder(context, idx);
                       final bg = widget.rowBackgroundBuilder?.call(idx);
-                      return _ResizableRowHoverSurface(
+                      final row = _ResizableRowHoverSurface(
                         backgroundColor: bg,
                         child: Padding(
                           padding: EdgeInsets.symmetric(
@@ -371,6 +371,7 @@ class _ResizableDataTableState extends State<ResizableDataTable> {
                           ),
                         ),
                       );
+                      return row;
                     },
                   ),
                 ),

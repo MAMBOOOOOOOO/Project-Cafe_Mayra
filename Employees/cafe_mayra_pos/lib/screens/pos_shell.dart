@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
-import 'dart:ui' as ui;
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import '../services/window_launcher.dart';
@@ -8,6 +6,7 @@ import '../theme/pos_theme.dart';
 import '../widgets/debug_reset_dialog.dart';
 import '../widgets/operational_hours_field.dart';
 import '../widgets/relation_blocked_dialog.dart';
+import '../widgets/staggered_entrance.dart';
 import 'addon_management_page.dart';
 import 'barista_queue_page.dart';
 import 'cafe_settings_page.dart';
@@ -101,6 +100,7 @@ class _PosShellState extends State<PosShell> {
   final _posDraft = PosWalkInDraft();
 
   late _NavId _selectedNav;
+  final Set<_NavId> _loadedNavs = {};
   int _resetVersion = 0;
   String _selectedBranchId = '';
   bool _syncingGlobalInventory = false;
@@ -108,6 +108,7 @@ class _PosShellState extends State<PosShell> {
   final Set<String> _deductingOrderIds = {};
 
   CafeSettings _settings = const CafeSettings();
+  bool _settingsLoaded = false;
   List<MenuItemModel> _menus = const [];
   List<OrderModel> _orders = const [];
   List<OrderModel> _waitingOrders = const [];
@@ -180,24 +181,34 @@ class _PosShellState extends State<PosShell> {
             s.enableSecondDisplay != _settings.enableSecondDisplay;
         final branchListChanged =
             s.branches.length != _settings.branches.length;
+        final rolePermsChanged =
+            s.roleFeaturePermissions.toString() !=
+                _settings.roleFeaturePermissions.toString();
         _settings = s;
+        _settingsLoaded = true;
         if (_selectedBranchId.isNotEmpty) {
           _selectedBranchId = s.resolveBranchById(_selectedBranchId).branchId;
         }
         _recomputeBranchBadges();
-        if (!s.enableSecondDisplay &&
-            _selectedNav == _NavId.secondDisplayConfig) {
-          _selectedNav = _defaultNavForRole(widget.currentUser.role);
+        final allowedNavs = _navGroupsForRole(widget.currentUser.role)
+            .expand((g) => g.children)
+            .map((c) => c.id)
+            .toList();
+        if (allowedNavs.isNotEmpty && !allowedNavs.contains(_selectedNav)) {
+          _selectedNav = allowedNavs.first;
+          _ensureStreamsForNav(_selectedNav);
         }
         if (!mounted) return;
         if (nameChanged ||
             displayToggleChanged ||
             branchListChanged ||
+            rolePermsChanged ||
             _navUses(const {
               _NavId.posCashier,
               _NavId.baristaQueue,
               _NavId.transactions,
               _NavId.reports,
+              _NavId.staff,
               _NavId.menuCatalog,
               _NavId.addonTemplates,
               _NavId.inventory,
@@ -283,7 +294,12 @@ class _PosShellState extends State<PosShell> {
   /// Customer App orders (e.g. QRIS) that could not write to `inventory`
   /// directly under `firestore.rules`. Idempotent via `inventory_deducted`.
   Future<void> _schedulePendingCustomerStockDeductions() async {
-    if (_menus.isEmpty || _inventory.isEmpty || _orders.isEmpty) return;
+    if (!_settingsLoaded ||
+        _menus.isEmpty ||
+        _inventory.isEmpty ||
+        _orders.isEmpty) {
+      return;
+    }
     final pending = _orders.where(
       (o) =>
           o.orderId.trim().isNotEmpty &&
@@ -375,7 +391,9 @@ class _PosShellState extends State<PosShell> {
     }
 
     if (!_usersBound &&
-        (nav == _NavId.posCashier || nav == _NavId.customers)) {
+        (nav == _NavId.posCashier ||
+            nav == _NavId.customers ||
+            nav == _NavId.reports)) {
       _usersBound = true;
       _subs.add(
         widget.authService.watchAllUsers().listen((users) {
@@ -384,7 +402,11 @@ class _PosShellState extends State<PosShell> {
               .where((u) => u.role == UserRole.customer && !u.isGuest)
               .toList(growable: false);
           if (!mounted) return;
-          if (_navUses(const {_NavId.posCashier, _NavId.customers})) {
+          if (_navUses(const {
+            _NavId.posCashier,
+            _NavId.customers,
+            _NavId.reports,
+          })) {
             setState(() {});
           }
         }),
@@ -398,8 +420,8 @@ class _PosShellState extends State<PosShell> {
     if (widget.currentUser.role != oldWidget.currentUser.role) {
       final navGroups = _navGroupsForRole(widget.currentUser.role);
       final allNavIds = navGroups.expand((g) => g.children).map((c) => c.id);
-      if (!allNavIds.contains(_selectedNav)) {
-        _selectedNav = navGroups.first.children.first.id;
+      if (allNavIds.isNotEmpty && !allNavIds.contains(_selectedNav)) {
+        _selectedNav = allNavIds.first;
         _ensureStreamsForNav(_selectedNav);
       }
     }
@@ -1026,6 +1048,7 @@ class _PosShellState extends State<PosShell> {
   List<_NavGroup> _navGroupsForRole(UserRole role) => _buildNavGroupsForRole(
         role,
         enableSecondDisplay: _settings.enableSecondDisplay,
+        settings: _settings,
       );
 
   String _navLabelFor(_NavId id) {
@@ -1106,12 +1129,15 @@ class _PosShellState extends State<PosShell> {
         return StaffManagementPage(
           currentUser: widget.currentUser,
           authService: widget.authService,
+          settings: _settings,
+          settingsRepo: _settingsRepo,
         );
       case _NavId.customers:
         return CustomerAccountsPage(
           orders: _orders,
           users: _allUsers,
           authService: widget.authService,
+          settings: _settings,
         );
       case _NavId.menuCatalog:
         return MenuManagementPage(
@@ -1172,7 +1198,10 @@ class _PosShellState extends State<PosShell> {
           orders: _orders,
           menus: _menus,
           inventory: _inventory,
-          onOpenReports: widget.currentUser.role.canViewReports
+          onOpenReports: _settings.roleCanAccessFeature(
+            widget.currentUser.role,
+            PosFeatureKey.reports,
+          )
               ? () => _selectNav(_NavId.reports)
               : null,
           onOpenDebugReset: _openDebugResetDialog,
@@ -1183,16 +1212,44 @@ class _PosShellState extends State<PosShell> {
   @override
   Widget build(BuildContext context) {
     final navGroups = _navGroupsForRole(widget.currentUser.role);
-    final allNavIds = navGroups.expand((g) => g.children).map((c) => c.id);
-    final effectiveNav = allNavIds.contains(_selectedNav)
-        ? _selectedNav
-        : navGroups.first.children.first.id;
+    final allNavIds =
+        navGroups.expand((g) => g.children).map((c) => c.id).toList();
+    final hasAnyNav = allNavIds.isNotEmpty;
+    final effectiveNav = hasAnyNav
+        ? (allNavIds.contains(_selectedNav) ? _selectedNav : allNavIds.first)
+        : _NavId.posCashier;
 
-    final body = LazyMenuGate(
-      key: ValueKey('lazy_nav_${effectiveNav.name}'),
-      label: _navLabelFor(effectiveNav),
-      builder: (ctx) => _buildNavPage(ctx, effectiveNav),
-    );
+    final hasInternalStagger = const {
+      _NavId.posCashier,
+      _NavId.transactions,
+      _NavId.reports,
+      _NavId.menuCatalog,
+      _NavId.inventory,
+      _NavId.customers,
+      _NavId.staff,
+    }.contains(effectiveNav);
+    final alreadyLoaded = _loadedNavs.contains(effectiveNav);
+
+    final body = hasAnyNav
+        ? LazyMenuGate(
+            key: ValueKey('lazy_nav_${effectiveNav.name}'),
+            label: _navLabelFor(effectiveNav),
+            animateContainer: !hasInternalStagger,
+            animateEntrance: true,
+            skipPlaceholder: alreadyLoaded,
+            onLoaded: () => _loadedNavs.add(effectiveNav),
+            builder: (ctx) => _buildNavPage(ctx, effectiveNav),
+          )
+        : const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'Belum ada fitur yang diaktifkan untuk peran ini. Hubungi Admin.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: PosColors.mutedText),
+              ),
+            ),
+          );
 
     final sidebar = _Sidebar(
       cafeName: _settings.namaKafe,
@@ -1209,7 +1266,7 @@ class _PosShellState extends State<PosShell> {
       onLogout: () => widget.authService.signOut(),
     );
 
-    final themedBody = _WarmDotCanvas(child: body);
+    final themedBody = ColoredBox(color: PosColors.canvas, child: body);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1853,107 +1910,56 @@ class _CompactNavRail extends StatelessWidget {
   }
 }
 
-class _WarmDotCanvas extends StatelessWidget {
-  const _WarmDotCanvas({required this.child});
-
-  final Widget child;
-
-  static const Widget _backdrop = IgnorePointer(
-    child: RepaintBoundary(
-      child: CustomPaint(painter: _WarmDotPainter()),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const ColoredBox(color: PosColors.canvas),
-        _backdrop,
-        child,
-      ],
-    );
-  }
-}
-
-class _WarmDotPainter extends CustomPainter {
-  const _WarmDotPainter();
-
-  static Size? _cachedSize;
-  static Float32List? _cachedPoints;
-  static final Paint _dotPaint = Paint()
-    ..color = PosColors.dot
-    ..strokeWidth = 2.4
-    ..strokeCap = StrokeCap.round;
-
-  static Float32List _pointsFor(Size size) {
-    if (_cachedSize == size && _cachedPoints != null) {
-      return _cachedPoints!;
-    }
-    const step = 28.0;
-    final cols = ((size.width - 14) / step).floor().clamp(0, 200) + 1;
-    final rows = ((size.height - 14) / step).floor().clamp(0, 200) + 1;
-    final pts = Float32List(cols * rows * 2);
-    int idx = 0;
-    for (int r = 0; r < rows; r++) {
-      final y = 14.0 + r * step;
-      if (y >= size.height) break;
-      for (int c = 0; c < cols; c++) {
-        final x = 14.0 + c * step;
-        if (x >= size.width) break;
-        pts[idx++] = x;
-        pts[idx++] = y;
-      }
-    }
-    final trimmed = idx == pts.length ? pts : pts.sublist(0, idx);
-    _cachedSize = size;
-    _cachedPoints = trimmed;
-    return trimmed;
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final points = _pointsFor(size);
-    if (points.isNotEmpty) {
-      canvas.drawRawPoints(ui.PointMode.points, points, _dotPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
 /// Defers heavy destination-page tree construction by one frame when switching
-/// to a newly opened menu so sidebar/drawer transitions remain responsive.
+/// to a newly opened menu so sidebar/drawer transitions remain responsive,
+/// then smoothly fades the page in.
 class LazyMenuGate extends StatefulWidget {
   const LazyMenuGate({
     super.key,
     required this.label,
     required this.builder,
+    this.animateContainer = true,
+    this.animateEntrance = true,
+    this.skipPlaceholder = false,
+    this.onLoaded,
   });
 
   final String label;
   final WidgetBuilder builder;
+  final bool animateContainer;
+  final bool animateEntrance;
+  final bool skipPlaceholder;
+  final VoidCallback? onLoaded;
 
   @override
   State<LazyMenuGate> createState() => _LazyMenuGateState();
 }
 
 class _LazyMenuGateState extends State<LazyMenuGate> {
-  bool _ready = false;
+  late bool _ready;
+  late final bool _shouldAnimate;
+  DateTime _entranceStartedAt = DateTime.now();
 
   @override
   void initState() {
     super.initState();
-    _scheduleLoad();
+    _shouldAnimate = widget.animateEntrance;
+    _ready = widget.skipPlaceholder;
+    if (_ready) {
+      _entranceStartedAt = DateTime.now();
+    } else {
+      _scheduleLoad();
+    }
   }
 
   void _scheduleLoad() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_ready) {
-        setState(() => _ready = true);
+        widget.onLoaded?.call();
+        setState(() {
+          _entranceStartedAt = DateTime.now();
+          _ready = true;
+        });
       }
     });
   }
@@ -1961,7 +1967,20 @@ class _LazyMenuGateState extends State<LazyMenuGate> {
   @override
   Widget build(BuildContext context) {
     if (_ready) {
-      return widget.builder(context);
+      final page = widget.builder(context);
+      final wrapped = widget.animateContainer && _shouldAnimate
+          ? StaggeredFadeSlideIn(
+              order: 0,
+              duration: const Duration(milliseconds: 300),
+              slideOffsetY: -22,
+              child: page,
+            )
+          : page;
+      return StaggeredEntranceScope(
+        enabled: _shouldAnimate,
+        startedAt: _entranceStartedAt,
+        child: wrapped,
+      );
     }
     return Center(
       child: Container(
@@ -1998,146 +2017,172 @@ class _LazyMenuGateState extends State<LazyMenuGate> {
 List<String> posNavGroupLabelsForRole(
   UserRole role, {
   bool enableSecondDisplay = true,
+  CafeSettings settings = const CafeSettings(),
 }) =>
     _buildNavGroupsForRole(
       role,
       enableSecondDisplay: enableSecondDisplay,
+      settings: settings,
     ).map((g) => g.label).toList();
+
+List<String> posNavItemLabelsForRole(
+  UserRole role, {
+  bool enableSecondDisplay = true,
+  CafeSettings settings = const CafeSettings(),
+}) =>
+    _buildNavGroupsForRole(
+      role,
+      enableSecondDisplay: enableSecondDisplay,
+      settings: settings,
+    ).expand((g) => g.children).map((c) => c.label).toList();
 
 List<_NavGroup> _buildNavGroupsForRole(
   UserRole role, {
   bool enableSecondDisplay = true,
+  CafeSettings settings = const CafeSettings(),
 }) {
+  bool can(String key) => settings.roleCanAccessFeature(role, key);
   final groups = <_NavGroup>[];
 
-  if (role.canOperatePos || role.canOperateBarista) {
+  final opChildren = <_NavItem>[
+    if (can(PosFeatureKey.posCashier))
+      const _NavItem(
+        id: _NavId.posCashier,
+        label: 'Kasir POS',
+        icon: Icons.point_of_sale_outlined,
+      ),
+    if (can(PosFeatureKey.baristaQueue))
+      const _NavItem(
+        id: _NavId.baristaQueue,
+        label: 'Antrean Customer',
+        icon: Icons.format_list_numbered_rounded,
+      ),
+  ];
+  if (opChildren.isNotEmpty) {
     groups.add(
       _NavGroup(
         keyId: 'operations',
         label: 'Operasional',
         icon: Icons.storefront_outlined,
-        children: [
-          if (role.canOperatePos)
-            const _NavItem(
-              id: _NavId.posCashier,
-              label: 'Kasir POS',
-              icon: Icons.point_of_sale_outlined,
-            ),
-          if (role.canOperateBarista)
-            const _NavItem(
-              id: _NavId.baristaQueue,
-              label: 'Antrean Customer',
-              icon: Icons.format_list_numbered_rounded,
-            ),
-        ],
+        children: opChildren,
       ),
     );
   }
 
-  if (role.canManageCatalogAndStock) {
+  final productChildren = <_NavItem>[
+    if (can(PosFeatureKey.menuCatalog))
+      const _NavItem(
+        id: _NavId.menuCatalog,
+        label: 'Katalog Menu',
+        icon: Icons.menu_book_outlined,
+      ),
+    if (can(PosFeatureKey.addonTemplates))
+      const _NavItem(
+        id: _NavId.addonTemplates,
+        label: 'Add-On',
+        icon: Icons.tune_rounded,
+      ),
+    if (can(PosFeatureKey.inventory))
+      const _NavItem(
+        id: _NavId.inventory,
+        label: 'Stok',
+        icon: Icons.inventory_2_outlined,
+      ),
+    if (can(PosFeatureKey.mediaGallery))
+      const _NavItem(
+        id: _NavId.mediaGallery,
+        label: 'Lihat Foto',
+        icon: Icons.photo_library_outlined,
+      ),
+  ];
+  if (productChildren.isNotEmpty) {
     groups.add(
-      const _NavGroup(
+      _NavGroup(
         keyId: 'products',
         label: 'Menu & Stok',
         icon: Icons.menu_book_outlined,
-        children: [
-          _NavItem(
-            id: _NavId.menuCatalog,
-            label: 'Katalog Menu',
-            icon: Icons.menu_book_outlined,
-          ),
-          _NavItem(
-            id: _NavId.addonTemplates,
-            label: 'Add-On',
-            icon: Icons.tune_rounded,
-          ),
-          _NavItem(
-            id: _NavId.inventory,
-            label: 'Stok',
-            icon: Icons.inventory_2_outlined,
-          ),
-          _NavItem(
-            id: _NavId.mediaGallery,
-            label: 'Lihat Foto',
-            icon: Icons.photo_library_outlined,
-          ),
-        ],
+        children: productChildren,
       ),
     );
   }
 
-  if (role.canOperatePos || role.canOperateBarista || role.canViewReports) {
+  final financeChildren = <_NavItem>[
+    if (can(PosFeatureKey.transactions))
+      const _NavItem(
+        id: _NavId.transactions,
+        label: 'Riwayat Transaksi',
+        icon: Icons.receipt_long_outlined,
+      ),
+    if (can(PosFeatureKey.reports))
+      const _NavItem(
+        id: _NavId.reports,
+        label: 'Laporan & HPP',
+        icon: Icons.bar_chart_rounded,
+      ),
+  ];
+  if (financeChildren.isNotEmpty) {
     groups.add(
       _NavGroup(
         keyId: 'finance',
         label: 'Keuangan',
         icon: Icons.account_balance_wallet_outlined,
-        children: [
-          const _NavItem(
-            id: _NavId.transactions,
-            label: 'Riwayat Transaksi',
-            icon: Icons.receipt_long_outlined,
-          ),
-          if (role.canViewReports)
-            const _NavItem(
-              id: _NavId.reports,
-              label: 'Laporan & HPP',
-              icon: Icons.bar_chart_rounded,
-            ),
-        ],
+        children: financeChildren,
       ),
     );
   }
 
-  if (role.canViewAndRegisterStaff || role.canOperatePos) {
+  final accountChildren = <_NavItem>[
+    if (can(PosFeatureKey.staff))
+      const _NavItem(
+        id: _NavId.staff,
+        label: 'Staff',
+        icon: Icons.manage_accounts_outlined,
+      ),
+    if (can(PosFeatureKey.customers))
+      const _NavItem(
+        id: _NavId.customers,
+        label: 'Customer',
+        icon: Icons.people_outline_rounded,
+      ),
+  ];
+  if (accountChildren.isNotEmpty) {
     groups.add(
       _NavGroup(
         keyId: 'accounts',
         label: 'Akun',
         icon: Icons.people_outline_rounded,
-        children: [
-          if (role.canViewAndRegisterStaff)
-            const _NavItem(
-              id: _NavId.staff,
-              label: 'Staff',
-              icon: Icons.manage_accounts_outlined,
-            ),
-          if (role.canOperatePos)
-            const _NavItem(
-              id: _NavId.customers,
-              label: 'Customer',
-              icon: Icons.people_outline_rounded,
-            ),
-        ],
+        children: accountChildren,
       ),
     );
   }
 
-  if (role.canManageCatalogAndStock || role.canManageCafeSettings) {
+  final settingsChildren = <_NavItem>[
+    if (can(PosFeatureKey.customerAppConfig))
+      const _NavItem(
+        id: _NavId.customerAppConfig,
+        label: 'Aplikasi Customer',
+        icon: Icons.phone_iphone_rounded,
+      ),
+    if (enableSecondDisplay && can(PosFeatureKey.secondDisplayConfig))
+      const _NavItem(
+        id: _NavId.secondDisplayConfig,
+        label: 'Layar ke-2 Kasir',
+        icon: Icons.monitor_outlined,
+      ),
+    if (can(PosFeatureKey.settings))
+      const _NavItem(
+        id: _NavId.settings,
+        label: 'Pengaturan Kafe',
+        icon: Icons.tune_outlined,
+      ),
+  ];
+  if (settingsChildren.isNotEmpty) {
     groups.add(
       _NavGroup(
         keyId: 'settings_group',
         label: 'Pengaturan',
         icon: Icons.settings_outlined,
-        children: [
-          const _NavItem(
-            id: _NavId.customerAppConfig,
-            label: 'Aplikasi Customer',
-            icon: Icons.phone_iphone_rounded,
-          ),
-          if (enableSecondDisplay)
-            const _NavItem(
-              id: _NavId.secondDisplayConfig,
-              label: 'Layar ke-2 Kasir',
-              icon: Icons.monitor_outlined,
-            ),
-          if (role.canManageCafeSettings)
-            const _NavItem(
-              id: _NavId.settings,
-              label: 'Pengaturan Kafe',
-              icon: Icons.tune_outlined,
-            ),
-        ],
+        children: settingsChildren,
       ),
     );
   }

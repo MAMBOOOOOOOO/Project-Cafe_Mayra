@@ -97,7 +97,7 @@ class CustomerReceiptPdf {
                   style: const pw.TextStyle(fontSize: 9)),
               pw.Text('Tanggal   : ${DateFormatter.dateTime(order.createdAt)}',
                   style: const pw.TextStyle(fontSize: 9)),
-              pw.Text('Pelanggan : ${order.customerName}',
+              pw.Text('Nickname  : ${order.customerName}',
                   style: const pw.TextStyle(fontSize: 9)),
               pw.Text(
                 'Layanan   : ${order.tipeLayanan.label}',

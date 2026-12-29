@@ -16,6 +16,7 @@ import 'package:cafe_mayra_pos/screens/second_display_config_page.dart';
 import 'package:cafe_mayra_pos/screens/staff_auth_screen.dart';
 import 'package:cafe_mayra_pos/screens/staff_management_page.dart';
 import 'package:cafe_mayra_pos/screens/transactions_page.dart';
+import 'package:cafe_mayra_pos/services/report_exporter.dart';
 import 'package:cafe_mayra_pos/services/thermal_printer_service.dart';
 import 'package:cafe_mayra_pos/theme/pos_theme.dart';
 import 'package:cafe_mayra_pos/widgets/debug_reset_dialog.dart';
@@ -3067,6 +3068,66 @@ void main() {
 
     expect(chartCtrl.offset, greaterThan(0));
     expect(outerCtrl.offset, equals(initialOuterOffset));
+  });
+
+  testWidgets(
+      'ReportsPage chart switches to hourly granularity on Hari ini and toggles Batang/Garis mode',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime.now();
+    final orders = [
+      _buildSampleTestOrder(
+        idx: 1,
+        createdAt: DateTime(now.year, now.month, now.day, 9, 15),
+      ),
+      _buildSampleTestOrder(
+        idx: 2,
+        createdAt: DateTime(now.year, now.month, now.day, 14, 30),
+      ),
+      _buildSampleTestOrder(
+        idx: 3,
+        createdAt: DateTime(now.year, now.month, now.day, 19, 45),
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReportsPage(
+            orders: orders,
+            settings: const CafeSettings(),
+            menus: const [],
+            inventory: const [],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Default preset is Bulan ini -> Per Hari
+    expect(find.text('Per Hari'), findsOneWidget);
+
+    // Switch to Hari Ini -> continuous hourly breakdown (08:00 - 22:00)
+    await tester.tap(find.text('Hari Ini'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Per Jam'), findsOneWidget);
+    expect(find.text('08:00'), findsOneWidget);
+    expect(find.text('14:00'), findsOneWidget);
+    expect(find.text('22:00'), findsOneWidget);
+
+    // Toggle to smooth Area/Line mode (Garis) and back to Batang
+    await tester.tap(find.byKey(const Key('chart_mode_line')));
+    await tester.pumpAndSettle();
+    expect(find.text('08:00'), findsOneWidget);
+    expect(find.text('22:00'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('chart_mode_bar')));
+    await tester.pumpAndSettle();
+    expect(find.text('Per Jam'), findsOneWidget);
   });
 
   testWidgets('LazyMenuGate shows loading placeholder on open then lazily builds menu body',
@@ -6253,6 +6314,307 @@ void main() {
 
     // Registered member keeps their real name
     expect(find.text('Sinta Rahma'), findsOneWidget);
+  });
+
+  testWidgets(
+      'PosShell separates Riwayat Transaksi and Laporan & HPP per role and TransactionsPage filters by period',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    // 1. Sidebar separates Riwayat Transaksi & Laporan & HPP for Manager/Admin,
+    //    while Barista only sees Riwayat Transaksi.
+    final managerItems = posNavItemLabelsForRole(UserRole.manager);
+    expect(managerItems, contains('Riwayat Transaksi'));
+    expect(managerItems, contains('Laporan & HPP'));
+
+    final baristaItems = posNavItemLabelsForRole(UserRole.barista);
+    expect(baristaItems, contains('Riwayat Transaksi'));
+    expect(baristaItems, isNot(contains('Laporan & HPP')));
+
+    // 2. TransactionsPage filters by period presets (Semua waktu / Hari Ini / 7 Hari / Bulan Ini)
+    final now = DateTime.now();
+    final todayOrder = _buildSampleTestOrder(
+      idx: 1,
+      createdAt: DateTime(now.year, now.month, now.day, 10, 0),
+      customerId: 'u_cust_1',
+      customerName: 'Dina Hari Ini',
+    );
+    final fiveDaysAgo = now.subtract(const Duration(days: 5));
+    final weekOrder = _buildSampleTestOrder(
+      idx: 2,
+      createdAt: DateTime(
+        fiveDaysAgo.year,
+        fiveDaysAgo.month,
+        fiveDaysAgo.day,
+        14,
+        0,
+      ),
+      customerId: 'u_cust_2',
+      customerName: 'Budi 5 Hari Lalu',
+    );
+    final oldDate = DateTime(now.year, now.month - 2, 10, 11, 0);
+    final oldOrder = _buildSampleTestOrder(
+      idx: 3,
+      createdAt: oldDate,
+      customerId: 'u_cust_3',
+      customerName: 'Tono Lama',
+    );
+
+    final managerUser = AppUser(
+      uid: 'u_mgr',
+      nama: 'Manager Cafe',
+      email: 'manager@cafemayra.com',
+      role: UserRole.manager,
+      createdAt: now,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TransactionsPage(
+            currentUser: managerUser,
+            orders: [todayOrder, weekOrder, oldOrder],
+            settings: const CafeSettings(),
+            orderRepo: _DummyOrderRepository(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Default: Semua waktu shows all 3 orders
+    expect(find.textContaining(todayOrder.orderNumber), findsOneWidget);
+    expect(find.textContaining(weekOrder.orderNumber), findsOneWidget);
+    expect(find.textContaining(oldOrder.orderNumber), findsOneWidget);
+    expect(find.byKey(const Key('tx_pick_date_range_btn')), findsOneWidget);
+
+    // Filter: Hari Ini -> only todayOrder
+    await tester.tap(find.text('Hari Ini'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(todayOrder.orderNumber), findsOneWidget);
+    expect(find.textContaining(weekOrder.orderNumber), findsNothing);
+    expect(find.textContaining(oldOrder.orderNumber), findsNothing);
+
+    // Filter: 7 Hari -> todayOrder + weekOrder, excludes oldOrder
+    await tester.tap(find.text('7 Hari'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(todayOrder.orderNumber), findsOneWidget);
+    expect(find.textContaining(weekOrder.orderNumber), findsOneWidget);
+    expect(find.textContaining(oldOrder.orderNumber), findsNothing);
+
+    // Reset back to Semua waktu -> all 3 visible again
+    await tester.tap(find.text('Semua waktu'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(oldOrder.orderNumber), findsOneWidget);
+  });
+
+  testWidgets(
+      'StaffManagementPage lets Admin customize per-role feature permissions and updates PosShell nav groups',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime(2026, 12, 29, 10, 0);
+    final adminUser = AppUser(
+      uid: 'u_admin',
+      nama: 'Admin Cafe Mayra',
+      email: 'admin@cafemayra.com',
+      role: UserRole.admin,
+      createdAt: now,
+    );
+    final fakeAuth = _FakeStaffAuthService(
+      (email, password) async => adminUser,
+      usersStream: Stream.value([adminUser]),
+    );
+    CafeSettings? savedSettings;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StaffManagementPage(
+            currentUser: adminUser,
+            authService: fakeAuth,
+            settings: const CafeSettings(),
+            onSaveSettings: (next) async => savedSettings = next,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Default Barista nav does NOT include 'Menu & Stok'
+    expect(
+      posNavGroupLabelsForRole(UserRole.barista),
+      isNot(contains('Menu & Stok')),
+    );
+
+    // Open Pengaturan Hak Akses Fitur dialog and toggle Stok ON for Barista
+    await tester.tap(find.byKey(const ValueKey('open_role_permissions_btn')));
+    await tester.pumpAndSettle();
+
+    final invSwitch = find.byKey(const ValueKey('role_perm_barista_inventory'));
+    await tester.ensureVisible(invSwitch);
+    await tester.tap(invSwitch);
+    await tester.pumpAndSettle();
+
+    final saveBtn = find.byKey(const ValueKey('save_role_permissions_btn'));
+    await tester.tap(saveBtn);
+    await tester.pumpAndSettle();
+
+    expect(savedSettings, isNotNull);
+    expect(
+      savedSettings!.roleCanAccessFeature(
+        UserRole.barista,
+        PosFeatureKey.inventory,
+      ),
+      isTrue,
+    );
+    expect(
+      posNavGroupLabelsForRole(UserRole.barista, settings: savedSettings!),
+      contains('Menu & Stok'),
+    );
+  });
+
+  testWidgets(
+      'CustomerAccountsPage ranks Top 10 spenders excluding Guest and exports valid PDF report',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime(2026, 12, 29, 12, 0);
+    // Create 12 registered accounts with distinct spend (120k down to 10k) + 1 large Guest order (500k)
+    final users = <AppUser>[
+      for (int i = 1; i <= 12; i++)
+        AppUser(
+          uid: 'u_top_$i',
+          nama: 'Member $i',
+          email: 'member$i@mail.com',
+          whatsapp: '0812000000${i.toString().padLeft(2, '0')}',
+          role: UserRole.customer,
+          createdAt: now,
+        ),
+    ];
+    final orders = <OrderModel>[
+      OrderModel(
+        orderId: 'o_guest_big',
+        orderNumber: 'TRX-2912-2026-999',
+        customerId: '',
+        customerName: 'Tamu Besar (Guest)',
+        kasirId: 'k1',
+        tipeOrder: OrderType.posWeb,
+        tipeLayanan: ServiceType.dineIn,
+        items: const [
+          OrderItem(
+            menuId: 'm1',
+            namaMenu: 'Americano',
+            hargaSatuan: 500000,
+            qty: 1,
+          ),
+        ],
+        subtotal: 500000,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: 500000,
+        metodeBayar: PaymentMethod.qris,
+        uangDiterima: 500000,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.selesai,
+        createdAt: now,
+      ),
+      for (int i = 1; i <= 12; i++)
+        OrderModel(
+          orderId: 'o_top_$i',
+          orderNumber: 'TRX-2912-2026-${i.toString().padLeft(3, '0')}',
+          customerId: 'u_top_$i',
+          customerName: 'Member $i',
+          kasirId: 'k1',
+          tipeOrder: OrderType.appAndroid,
+          tipeLayanan: ServiceType.takeaway,
+          items: [
+            OrderItem(
+              menuId: 'm1',
+              namaMenu: 'Es Kopi Susu',
+              hargaSatuan: (13 - i) * 10000.0, // Member 1 = 120k .. Member 12 = 10k
+              qty: 1,
+            ),
+          ],
+          subtotal: (13 - i) * 10000.0,
+          diskon: 0,
+          pajak: 0,
+          biayaLayanan: 0,
+          totalHarga: (13 - i) * 10000.0,
+          metodeBayar: PaymentMethod.qris,
+          uangDiterima: (13 - i) * 10000.0,
+          kembalian: 0,
+          statusBayar: PaymentStatus.lunas,
+          statusPesanan: OrderStatus.selesai,
+          createdAt: now,
+        ),
+    ];
+
+    List<CustomerReportEntry>? capturedAll;
+    List<CustomerReportEntry>? capturedTop;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomerAccountsPage(
+            orders: orders,
+            users: users,
+            onExportPdf: (all, top) async {
+              capturedAll = all;
+              capturedTop = top;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Rank #1 badge appears for Member 1 (top registered spender), NOT Akun Guest
+    expect(find.text('#1'), findsOneWidget);
+    expect(find.text('Top 10 Belanja'), findsOneWidget);
+    expect(find.text('Export PDF'), findsOneWidget);
+
+    // Filter to Top 10 Belanja -> strictly top 10 registered accounts, no Akun Guest, no Member 11/12
+    await tester.tap(find.text('Top 10 Belanja'));
+    await tester.pumpAndSettle();
+    expect(find.text('TOP 10 PERINGKAT PENGELUARAN TERBANYAK'), findsOneWidget);
+    expect(find.text('Member 1'), findsOneWidget);
+    expect(find.text('Member 10'), findsOneWidget);
+    expect(find.text('Member 11'), findsNothing);
+    expect(find.text('Member 12'), findsNothing);
+    expect(find.text('Akun Guest'), findsNothing);
+
+    // Click Export PDF button and verify callback payload + PDF byte generation
+    await tester.tap(find.byKey(const ValueKey('export_customers_pdf_btn')));
+    await tester.pumpAndSettle();
+
+    expect(capturedTop, isNotNull);
+    expect(capturedTop!.length, 10);
+    expect(capturedTop!.first.name, 'Member 1');
+    expect(capturedTop!.last.name, 'Member 10');
+    expect(capturedTop!.any((e) => e.isGuestBucket), isFalse);
+
+    final pdfBytes = await ReportExporter.buildCustomerReportPdfBytes(
+      settings: const CafeSettings(),
+      allRows: capturedAll!,
+      topSpenders: capturedTop!,
+      totalCustomers: 13,
+      repeatCustomers: 0,
+      repeatPercent: 0,
+      avgSpend: 100000,
+      totalSpend: 1280000,
+      filterLabel: 'Top 10 Belanja',
+    );
+    expect(pdfBytes.length, greaterThan(500));
+    expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
   });
 }
 

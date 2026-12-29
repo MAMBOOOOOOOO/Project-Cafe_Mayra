@@ -6,6 +6,7 @@ import '../widgets/pos_action_button.dart';
 import '../widgets/relation_blocked_dialog.dart';
 import '../widgets/resizable_table.dart';
 import '../widgets/searchable_keyword_dropdown.dart';
+import '../widgets/staggered_entrance.dart';
 
 class MenuManagementPage extends StatefulWidget {
   const MenuManagementPage({
@@ -450,7 +451,9 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Clean Editorial Header (aligned with Laporan & HPP and Manajemen Stok)
-          Wrap(
+          StaggeredFadeSlideIn(
+            order: 0,
+            child: Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 16,
@@ -531,6 +534,7 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
               ),
             ],
           ),
+          ),
           const SizedBox(height: 14),
 
           // 4 Balanced Quiet KPI Cards
@@ -602,7 +606,12 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
                     children: [
                       for (int i = 0; i < cards.length; i++) ...[
                         if (i > 0) const SizedBox(width: 12),
-                        Expanded(child: cards[i]),
+                        Expanded(
+                          child: StaggeredFadeSlideIn(
+                            order: i + 1,
+                            child: cards[i],
+                          ),
+                        ),
                       ],
                     ],
                   ),
@@ -614,9 +623,16 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
               return Wrap(
                 spacing: gap,
                 runSpacing: gap,
-                children: cards
-                    .map((c) => SizedBox(width: cardW, child: c))
-                    .toList(),
+                children: [
+                  for (int i = 0; i < cards.length; i++)
+                    SizedBox(
+                      width: cardW,
+                      child: StaggeredFadeSlideIn(
+                        order: i + 1,
+                        child: cards[i],
+                      ),
+                    ),
+                ],
               );
             },
           ),
@@ -624,7 +640,9 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
 
           // Unified White Card: Category Chips + Compact Search + Structured Table
           Expanded(
-            child: Container(
+            child: StaggeredFadeSlideIn(
+              order: 5,
+              child: Container(
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
@@ -817,6 +835,7 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
                   ),
                 ],
               ),
+            ),
             ),
           ),
         ],

@@ -1,18 +1,24 @@
+import 'package:cafe_mayra/main.dart';
 import 'package:cafe_mayra/screens/auth_screen.dart';
 import 'package:cafe_mayra/screens/checkout_sheet.dart';
 import 'package:cafe_mayra/screens/customer_shell.dart';
 import 'package:cafe_mayra/screens/home_tab.dart';
 import 'package:cafe_mayra/screens/menu_tab.dart';
+import 'package:cafe_mayra/screens/onboarding_page.dart';
 import 'package:cafe_mayra/screens/orders_tab.dart';
+import 'package:cafe_mayra/screens/payment_success_page.dart';
 import 'package:cafe_mayra/screens/profile_tab.dart';
+import 'package:cafe_mayra/services/onboarding_preferences.dart';
 import 'package:cafe_mayra/state/cart_controller.dart';
 import 'package:cafe_mayra/theme/customer_theme.dart';
 import 'package:cafe_mayra/widgets/menu_catalog_widgets.dart';
 import 'package:cafe_mayra/widgets/promo_carousel.dart';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test('CartController merges identical customized items and updates totals', () {
@@ -202,10 +208,10 @@ void main() {
 
     await tester.tap(find.text('Daftar'));
     await tester.pumpAndSettle();
-    expect(find.text('Nama Lengkap'), findsOneWidget);
-    expect(find.byKey(const ValueKey('register_phone')), findsOneWidget);
+    expect(find.text('Nickname'), findsOneWidget);
+    expect(find.byKey(const ValueKey('register_email')), findsOneWidget);
     expect(find.byKey(const ValueKey('login_identifier')), findsNothing);
-    expect(find.widgetWithText(TextFormField, 'Email'), findsNothing);
+    expect(find.text('No. Telpon'), findsNothing);
 
     await tester.tap(find.text('Masuk'));
     await tester.pumpAndSettle();
@@ -221,13 +227,16 @@ void main() {
   });
 
   testWidgets(
-      'Customer registers with phone number without email and adds email after login in ProfileTab',
+      'Customer registers with Email + auto verification and verifies/updates email in ProfileTab',
       (tester) async {
     String? regNama;
-    String? regPhone;
     String? regEmail;
-    String? updatedUid;
-    String? updatedEmail;
+    bool? regSentVerify;
+    int resendVerifyCount = 0;
+    bool authVerifiedState = false;
+    String? changedEmail;
+    String? changedEmailPassword;
+    String? deletedAccountPassword;
 
     final fakeAuth = _FakeCustomerAuthService(
       (email, password) async => AppUser(
@@ -239,25 +248,36 @@ void main() {
       ),
       onRegister: ({
         required nama,
-        required whatsapp,
+        whatsapp = '',
         email = '',
         required password,
+        sendVerificationEmail = true,
       }) async {
         regNama = nama;
-        regPhone = whatsapp;
         regEmail = email;
+        regSentVerify = sendVerificationEmail;
         return AppUser(
-          uid: 'uid_phone',
+          uid: 'uid_email',
           nama: nama.trim(),
           email: email,
-          whatsapp: AuthService.normalizePhone(whatsapp),
           role: UserRole.customer,
+          emailVerified: false,
           createdAt: DateTime(2026, 12, 3),
         );
       },
-      onUpdateOwnProfile: ({required uid, email}) async {
-        updatedUid = uid;
-        updatedEmail = email;
+      onSendVerification: () async {
+        resendVerifyCount++;
+      },
+      onReloadVerification: () async => authVerifiedState,
+      onRequestEmailChange: ({
+        required newEmail,
+        required currentPassword,
+      }) async {
+        changedEmail = newEmail;
+        changedEmailPassword = currentPassword;
+      },
+      onDeleteAccount: ({required currentPassword}) async {
+        deletedAccountPassword = currentPassword;
       },
     );
 
@@ -271,16 +291,16 @@ void main() {
     await tester.tap(find.text('Daftar'));
     await tester.pumpAndSettle();
 
-    expect(find.text('No. Telpon'), findsOneWidget);
-    expect(find.widgetWithText(TextFormField, 'Email'), findsNothing);
+    expect(find.byKey(const ValueKey('register_email')), findsOneWidget);
+    expect(find.text('No. Telpon'), findsNothing);
 
     await tester.enterText(
       find.byKey(const ValueKey('register_name')),
-      'Siti Aminah',
+      'Siti',
     );
     await tester.enterText(
-      find.byKey(const ValueKey('register_phone')),
-      '0812-3456-7890',
+      find.byKey(const ValueKey('register_email')),
+      'siti@example.com',
     );
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Kata Sandi'),
@@ -289,24 +309,53 @@ void main() {
     await tester.tap(find.text('Daftar Akun Customer'));
     await tester.pumpAndSettle();
 
-    expect(regNama, 'Siti Aminah');
-    expect(regPhone, '0812-3456-7890');
-    expect(regEmail, '');
+    expect(regNama, 'Siti');
+    expect(regEmail, 'siti@example.com');
+    expect(regSentVerify, isTrue);
 
-    final signedPhoneUser = AppUser(
-      uid: 'uid_phone',
-      nama: 'Siti Aminah',
-      email: '',
-      whatsapp: '081234567890',
+    // Must land on EmailVerificationGatePage before entering Beranda
+    expect(find.text('Verifikasi Email Anda'), findsOneWidget);
+    expect(find.byKey(const ValueKey('verify_gate_check_btn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('verify_gate_resend_btn')), findsOneWidget);
+
+    // Still unverified -> stays blocked on gate
+    final checkBtn = find.byKey(const ValueKey('verify_gate_check_btn'));
+    await tester.ensureVisible(checkBtn);
+    await tester.tap(checkBtn);
+    await tester.pump();
+    expect(find.text('Verifikasi Email Anda'), findsOneWidget);
+
+    // Resend verification email from gate
+    final resendBtn = find.byKey(const ValueKey('verify_gate_resend_btn'));
+    await tester.ensureVisible(resendBtn);
+    await tester.tap(resendBtn);
+    await tester.pump();
+    expect(resendVerifyCount, 1);
+
+    // Once verified -> unlocks gate
+    authVerifiedState = true;
+    await tester.ensureVisible(checkBtn);
+    await tester.tap(checkBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('Verifikasi Email Anda'), findsNothing);
+
+    // Reset state to also test ProfileTab verification & email change UI
+    authVerifiedState = false;
+    final unverifiedUser = AppUser(
+      uid: 'uid_email',
+      nama: 'Siti',
+      email: 'siti@example.com',
       role: UserRole.customer,
+      emailVerified: false,
       createdAt: DateTime(2026, 12, 3),
     );
 
     await tester.pumpWidget(
       MaterialApp(
+        key: const ValueKey('profile_test_app'),
         home: Scaffold(
           body: ProfileTab(
-            user: signedPhoneUser,
+            user: unverifiedUser,
             settings: const CafeSettings(),
             authService: fakeAuth,
           ),
@@ -315,21 +364,68 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('081234567890'), findsOneWidget);
-    expect(find.text('Tambahkan Email'), findsOneWidget);
+    expect(find.text('Belum Verifikasi'), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile_send_verify_btn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile_check_verify_btn')), findsOneWidget);
 
-    await tester.tap(find.text('Tambahkan Email'));
-    await tester.pumpAndSettle();
+    // Send verification email
+    await tester.tap(find.byKey(const ValueKey('profile_send_verify_btn')));
+    await tester.pump();
+    expect(resendVerifyCount, 2);
+
+    // User clicks link in inbox -> Cek Status flips badge to Terverifikasi
+    authVerifiedState = true;
+    await tester.tap(find.byKey(const ValueKey('profile_check_verify_btn')));
+    await tester.pump();
+    expect(find.text('Terverifikasi'), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile_send_verify_btn')), findsNothing);
+
+    // Change email triggers Firebase verifyBeforeUpdateEmail dialog
+    await tester.tap(find.byKey(const ValueKey('profile_email_tile')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.enterText(
       find.widgetWithText(TextField, 'Alamat Email'),
-      'siti@example.com',
+      'siti.baru@example.com',
     );
-    await tester.tap(find.text('Simpan Email'));
-    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Kata Sandi Saat Ini'),
+      'secret123',
+    );
+    await tester.tap(find.text('Kirim Link Verifikasi'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
-    expect(updatedUid, 'uid_phone');
-    expect(updatedEmail, 'siti@example.com');
-    expect(find.text('siti@example.com'), findsAtLeastNWidgets(1));
+    expect(changedEmail, 'siti.baru@example.com');
+    expect(changedEmailPassword, 'secret123');
+    expect(find.text('siti.baru@example.com'), findsAtLeastNWidgets(1));
+    expect(find.text('Belum Verifikasi'), findsOneWidget);
+
+    // Delete own Firebase account & email from ProfileTab
+    ScaffoldMessenger.of(tester.element(find.byType(ProfileTab)))
+      ..clearSnackBars()
+      ..removeCurrentSnackBar();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final deleteBtn = find.byKey(const ValueKey('profile_delete_account_btn'));
+    await tester.scrollUntilVisible(
+      deleteBtn,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(deleteBtn);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Hapus Akun & Email'), findsWidgets);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('delete_account_password_field')),
+      'secret123',
+    );
+    await tester.tap(find.byKey(const ValueKey('delete_account_confirm_btn')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(deletedAccountPassword, 'secret123');
   });
 
   testWidgets(
@@ -2193,6 +2289,338 @@ void main() {
     );
     expect(cart.items.first.hargaSatuan, 30000);
   });
+
+  testWidgets(
+      'QRIS checkout displays GoPay-style Transaksi Berhasil page and ProfileTab edits Nickname',
+      (tester) async {
+    PaymentSuccessPage.resetShownCache();
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final user = AppUser(
+      uid: 'uid_nick',
+      nama: 'Raja',
+      email: 'raja@cafemayra.com',
+      whatsapp: '081234567890',
+      role: UserRole.customer,
+      createdAt: DateTime(2026, 12, 29),
+    );
+    final cart = CartController()
+      ..addItem(
+        const OrderItem(
+          menuId: 'm1',
+          namaMenu: 'Caramel Latte',
+          qty: 2,
+          hargaSatuan: 26000,
+          cupSize: 'Regular',
+        ),
+      );
+    final orderRepo = _FakeCustomerOrderRepository();
+    bool viewedOrders = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () => openCustomerCheckoutFlow(
+                  context: ctx,
+                  user: user,
+                  authService: null,
+                  cart: cart,
+                  orderRepo: orderRepo,
+                  settings: const CafeSettings(qrisEnabled: true),
+                  catalog: const [],
+                  onOrderPlaced: () => viewedOrders = true,
+                ),
+                child: const Text('Buka Checkout'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Buka Checkout'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('Bayar via QRIS'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Pembayaran QRIS Dinamis'), findsOneWidget);
+
+    await tester.tap(find.text('Verifikasi Pembayaran'));
+    await tester.pumpAndSettle();
+
+    // GoPay-style success page is shown immediately
+    expect(find.text('Transaksi Berhasil!'), findsOneWidget);
+    expect(find.text('LUNAS • QRIS DINAMIS'), findsOneWidget);
+    expect(find.text('Nickname'), findsOneWidget);
+    expect(find.text('Raja'), findsOneWidget);
+    expect(find.text('TRX-0312-2026-077'), findsOneWidget);
+    expect(find.text('Caramel Latte'), findsOneWidget);
+    expect(find.byKey(const Key('payment_success_pdf_btn')), findsOneWidget);
+
+    // Tapping Lihat Status Pesanan closes page and navigates to History
+    await tester.tap(find.byKey(const Key('payment_success_done_btn')));
+    await tester.pumpAndSettle();
+    expect(viewedOrders, isTrue);
+
+    // ProfileTab displays UID, Birthday, edits Nickname, and enforces 30-day cooldown
+    String? savedNickname;
+    DateTime? savedBirthDate;
+    final fakeAuth = _FakeCustomerAuthService(
+      (email, password) async => user,
+      onUpdateNickname: ({required uid, required nama}) async {
+        savedNickname = nama;
+      },
+      onUpdateBirthDate: ({required uid, required birthDate}) async {
+        savedBirthDate = birthDate;
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: ProfileTab(
+            user: user.copyWith(birthDate: DateTime(2002, 5, 14)),
+            settings: const CafeSettings(),
+            authService: fakeAuth,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // UID Akun and Ulang Tahun are displayed cleanly
+    expect(find.byKey(const ValueKey('profile_uid_tile')), findsOneWidget);
+    expect(find.text('uid_nick'), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile_birthday_tile')), findsOneWidget);
+    expect(find.text(DateFormatter.dateOnly(DateTime(2002, 5, 14))), findsOneWidget);
+
+    // Edit Nickname succeeds the first time
+    expect(find.byKey(const ValueKey('profile_nickname_tile')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('profile_nickname_tile')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ubah Nickname'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Raja Kopi');
+    await tester.tap(find.text('Simpan Nickname'));
+    await tester.pumpAndSettle();
+
+    expect(savedNickname, 'Raja Kopi');
+    expect(find.text('Raja Kopi'), findsWidgets);
+    expect(find.text('30 hr'), findsOneWidget);
+
+    // Tapping Nickname again immediately is blocked by the 30-day cooldown
+    await tester.tap(find.byKey(const ValueKey('profile_nickname_tile')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ubah Nickname'), findsNothing);
+    expect(savedBirthDate, isNull);
+  });
+
+  testWidgets(
+      'CustomerOnboardingPage renders Mayra Fox mascot responsively and respects Web login vs Native fresh-install rules',
+      (tester) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.view.devicePixelRatio = 1.0;
+
+    final fakeAuth = _FakeCustomerAuthService(
+      (e, p) async => AppUser(
+        uid: 'u1',
+        nama: 'Raja',
+        email: e,
+        role: UserRole.customer,
+        createdAt: DateTime(2026, 12, 30),
+      ),
+    );
+    final menuRepo = _FakeCustomerMenuRepository(const []);
+    final invRepo = _FakeCustomerInventoryRepository(const []);
+    final orderRepo = _FakeCustomerOrderRepository();
+    final settingsRepo = _FakeCustomerSettingsRepository(const CafeSettings());
+
+    // 1. Web: Never logged in -> shows Onboarding responsively on Desktop (1280x820)
+    SharedPreferences.setMockInitialValues({});
+    final webPrefs = await OnboardingPreferences.load();
+    tester.view.physicalSize = const Size(1280, 820);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('web_first_visit'),
+        theme: buildCustomerTheme(),
+        home: CustomerHomeRoot(
+          authService: fakeAuth,
+          onboardingPreferences: webPrefs,
+          isWebOverride: true,
+          menuRepo: menuRepo,
+          inventoryRepo: invRepo,
+          orderRepo: orderRepo,
+          settingsRepo: settingsRepo,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CustomerOnboardingPage), findsOneWidget);
+    expect(find.byType(PageView), findsNothing); // No slide PageView; uses Fade-In/Out stage
+    expect(find.byType(CafeMayraFoxMascot), findsWidgets);
+    expect(find.text('Mayra Fox • Barista Guide'), findsNothing);
+    expect(find.text('01 / 03'), findsNothing);
+    expect(find.text('Iced Americano'), findsOneWidget);
+    expect(find.text('Cabang Bekasi • Buka'), findsOneWidget);
+    expect(
+      find.text(
+        'Pilih outlet terdekat yang sedang buka, lalu sesuaikan ukuran cup, suhu, takaran gula, hingga topping favoritmu.',
+      ),
+      findsOneWidget,
+    );
+
+    // Step through all 4 fade-in/fade-out scenes on wide desktop layout
+    expect(find.byKey(const ValueKey('onboarding_skip_btn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('onboarding_prev_btn')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('onboarding_next_btn')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Atur ukuran cup, suhu, dan takaran gula sesukamu'),
+      findsOneWidget,
+    );
+    expect(find.text('-15%'), findsOneWidget);
+    // Skip button is at the top, Back button is at the bottom
+    final skipTopY =
+        tester.getTopLeft(find.byKey(const ValueKey('onboarding_skip_btn'))).dy;
+    final backBottomY =
+        tester.getTopLeft(find.byKey(const ValueKey('onboarding_prev_btn'))).dy;
+    expect(skipTopY, lessThan(backBottomY));
+
+    // Tap Back returns to Step 1, then advance again
+    await tester.tap(find.byKey(const ValueKey('onboarding_prev_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Iced Americano'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('onboarding_next_btn')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('onboarding_next_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Bayar langsung via QRIS atau di kasir'), findsOneWidget);
+    expect(find.text('Transaksi Berhasil'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('onboarding_next_btn')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Pantau progres racikan secara real-time'),
+      findsOneWidget,
+    );
+    expect(find.text('Siap Diambil'), findsOneWidget);
+    expect(find.byKey(const ValueKey('onboarding_prev_btn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('onboarding_skip_btn')), findsNothing);
+    expect(find.byKey(const ValueKey('onboarding_finish_btn')), findsOneWidget);
+
+    // Once user has ever logged in on Web -> reopening skips Onboarding even when logged out
+    await webPrefs.recordUserLoggedIn();
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('web_returning_after_login'),
+        theme: buildCustomerTheme(),
+        home: CustomerHomeRoot(
+          authService: fakeAuth,
+          onboardingPreferences: webPrefs,
+          isWebOverride: true,
+          menuRepo: menuRepo,
+          inventoryRepo: invRepo,
+          orderRepo: orderRepo,
+          settingsRepo: settingsRepo,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(CustomerOnboardingPage), findsNothing);
+    expect(find.byType(CustomerShell), findsOneWidget);
+
+    // 2. Native App (isWeb: false): Fresh install shows Onboarding on Phone (390x844)
+    SharedPreferences.setMockInitialValues({});
+    final freshInstallPrefs = await OnboardingPreferences.load();
+    tester.view.physicalSize = const Size(390, 844);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('native_fresh_install_1'),
+        theme: buildCustomerTheme(),
+        home: CustomerHomeRoot(
+          authService: fakeAuth,
+          onboardingPreferences: freshInstallPrefs,
+          isWebOverride: false,
+          menuRepo: menuRepo,
+          inventoryRepo: invRepo,
+          orderRepo: orderRepo,
+          settingsRepo: settingsRepo,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CustomerOnboardingPage), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Step through all 4 fade-in/fade-out scenes on 390x844 mobile viewport
+    for (int step = 0; step < 3; step++) {
+      await tester.tap(find.byKey(const ValueKey('onboarding_next_btn')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    // Complete onboarding on this install -> marks nativeInstallOnboardingDone
+    await tester.tap(find.byKey(const ValueKey('onboarding_finish_btn')));
+    await tester.pumpAndSettle();
+    expect(freshInstallPrefs.nativeInstallOnboardingDone, isTrue);
+    expect(find.byType(CustomerShell), findsOneWidget);
+
+    // Subsequent launch of the SAME install skips onboarding
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('native_same_install_relaunch'),
+        theme: buildCustomerTheme(),
+        home: CustomerHomeRoot(
+          authService: fakeAuth,
+          onboardingPreferences: freshInstallPrefs,
+          isWebOverride: false,
+          menuRepo: menuRepo,
+          inventoryRepo: invRepo,
+          orderRepo: orderRepo,
+          settingsRepo: settingsRepo,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(CustomerOnboardingPage), findsNothing);
+
+    // Fresh reinstall (wiped app preferences) shows onboarding again
+    SharedPreferences.setMockInitialValues({});
+    final reinstalledPrefs = await OnboardingPreferences.load();
+    await tester.pumpWidget(
+      MaterialApp(
+        key: const ValueKey('native_fresh_reinstall'),
+        theme: buildCustomerTheme(),
+        home: CustomerHomeRoot(
+          authService: fakeAuth,
+          onboardingPreferences: reinstalledPrefs,
+          isWebOverride: false,
+          menuRepo: menuRepo,
+          inventoryRepo: invRepo,
+          orderRepo: orderRepo,
+          settingsRepo: settingsRepo,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(CustomerOnboardingPage), findsOneWidget);
+  });
 }
 
 class _FakeCustomerInventoryRepository implements InventoryRepository {
@@ -2235,6 +2663,16 @@ class _FakeCustomerOrderRepository implements OrderRepository {
       'TRX-0312-2026-077';
 
   @override
+  Future<OrderModel> createOrder(
+    OrderModel order, {
+    List<MenuItemModel> menuCatalog = const [],
+    List<InventoryItem> inventoryCatalog = const [],
+    CafeSettings? settings,
+    bool deductInventory = true,
+  }) async =>
+      order;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -2242,20 +2680,45 @@ class _FakeCustomerAuthService implements AuthService {
   _FakeCustomerAuthService(
     this._onSignIn, {
     this.onRegister,
-    this.onUpdateOwnProfile,
+    this.onUpdateNickname,
+    this.onUpdateBirthDate,
+    this.onSendVerification,
+    this.onReloadVerification,
+    this.onRequestEmailChange,
+    this.onDeleteAccount,
   });
 
   final Future<AppUser> Function(String email, String password) _onSignIn;
   final Future<AppUser> Function({
     required String nama,
-    required String whatsapp,
+    String whatsapp,
     String email,
     required String password,
+    bool sendVerificationEmail,
   })? onRegister;
   final Future<void> Function({
     required String uid,
-    String? email,
-  })? onUpdateOwnProfile;
+    required String nama,
+  })? onUpdateNickname;
+  final Future<void> Function({
+    required String uid,
+    required DateTime birthDate,
+  })? onUpdateBirthDate;
+  final Future<void> Function()? onSendVerification;
+  final Future<bool> Function()? onReloadVerification;
+  final Future<void> Function({
+    required String newEmail,
+    required String currentPassword,
+  })? onRequestEmailChange;
+  final Future<void> Function({
+    required String currentPassword,
+  })? onDeleteAccount;
+
+  @override
+  bool get isCurrentEmailVerified => false;
+
+  @override
+  Stream<User?> authStateChanges() => Stream<User?>.value(null);
 
   @override
   Future<AppUser> signInWithEmail({
@@ -2267,9 +2730,10 @@ class _FakeCustomerAuthService implements AuthService {
   @override
   Future<AppUser> registerCustomer({
     required String nama,
-    required String whatsapp,
+    String whatsapp = '',
     String email = '',
     required String password,
+    bool sendVerificationEmail = true,
   }) async {
     if (onRegister != null) {
       return onRegister!(
@@ -2277,6 +2741,7 @@ class _FakeCustomerAuthService implements AuthService {
         whatsapp: whatsapp,
         email: email,
         password: password,
+        sendVerificationEmail: sendVerificationEmail,
       );
     }
     return AppUser(
@@ -2290,13 +2755,50 @@ class _FakeCustomerAuthService implements AuthService {
   }
 
   @override
+  Future<void> sendEmailVerification() async {
+    await onSendVerification?.call();
+  }
+
+  @override
+  Future<bool> reloadAndSyncEmailVerification() async {
+    if (onReloadVerification != null) {
+      return onReloadVerification!();
+    }
+    return false;
+  }
+
+  @override
+  Future<void> requestEmailChangeVerification({
+    required String newEmail,
+    required String currentPassword,
+  }) async {
+    await onRequestEmailChange?.call(
+      newEmail: newEmail,
+      currentPassword: currentPassword,
+    );
+  }
+
+  @override
+  Future<void> deleteOwnCustomerAccount({
+    required String currentPassword,
+  }) async {
+    await onDeleteAccount?.call(currentPassword: currentPassword);
+  }
+
+  @override
   Future<void> updateOwnCustomerProfile({
     required String uid,
     String? nama,
     String? email,
     String? whatsapp,
+    DateTime? birthDate,
   }) async {
-    await onUpdateOwnProfile?.call(uid: uid, email: email);
+    if (nama != null) {
+      await onUpdateNickname?.call(uid: uid, nama: nama);
+    }
+    if (birthDate != null) {
+      await onUpdateBirthDate?.call(uid: uid, birthDate: birthDate);
+    }
   }
 
   @override

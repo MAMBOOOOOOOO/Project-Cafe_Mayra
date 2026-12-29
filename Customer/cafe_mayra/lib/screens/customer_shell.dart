@@ -9,6 +9,7 @@ import 'auth_screen.dart';
 import 'home_tab.dart';
 import 'menu_tab.dart';
 import 'orders_tab.dart';
+import 'payment_success_page.dart';
 import 'profile_tab.dart';
 
 class CustomerShell extends StatefulWidget {
@@ -56,6 +57,8 @@ class _CustomerShellState extends State<CustomerShell> {
       ValueNotifier<List<OrderModel>>(const []);
   final ValueNotifier<bool> _ordersLoadingNotifier = ValueNotifier<bool>(false);
   int _activeOrderCount = 0;
+  bool _ordersStreamInitialized = false;
+  final Map<String, PaymentStatus> _knownPaymentStatusByKey = {};
 
   @override
   void initState() {
@@ -108,6 +111,8 @@ class _CustomerShellState extends State<CustomerShell> {
   void _syncOrdersSubscription() {
     _ordersSub?.cancel();
     _ordersSub = null;
+    _ordersStreamInitialized = false;
+    _knownPaymentStatusByKey.clear();
     final currentUser = widget.user;
     if (currentUser == null) {
       _ordersNotifier.value = const [];
@@ -125,6 +130,23 @@ class _CustomerShellState extends State<CustomerShell> {
         .watchCustomerOrders(currentUser.uid, limit: 40)
         .listen((orders) {
       if (!mounted) return;
+      OrderModel? newlyPaidOrder;
+      for (final o in orders) {
+        final key = o.orderId.trim().isNotEmpty
+            ? o.orderId.trim()
+            : o.orderNumber.trim();
+        if (key.isEmpty) continue;
+        final prev = _knownPaymentStatusByKey[key];
+        if (_ordersStreamInitialized &&
+            prev == PaymentStatus.belumBayar &&
+            o.statusBayar == PaymentStatus.lunas &&
+            !PaymentSuccessPage.wasOrderShown(o)) {
+          newlyPaidOrder ??= o;
+        }
+        _knownPaymentStatusByKey[key] = o.statusBayar;
+      }
+      _ordersStreamInitialized = true;
+
       final active = orders
           .where((o) =>
               o.statusBayar != PaymentStatus.voided &&
@@ -135,6 +157,18 @@ class _CustomerShellState extends State<CustomerShell> {
       if (_activeOrderCount != active) {
         setState(() {
           _activeOrderCount = active;
+        });
+      }
+      if (newlyPaidOrder != null) {
+        final paidOrder = newlyPaidOrder;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          PaymentSuccessPage.show(
+            context,
+            order: paidOrder,
+            settings: _settings,
+            onViewOrders: _openOrdersScreen,
+          );
         });
       }
     });

@@ -8,6 +8,7 @@ import '../services/report_exporter.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/hover_data_row.dart';
 import '../widgets/searchable_keyword_dropdown.dart';
+import '../widgets/staggered_entrance.dart';
 
 enum _ReportPeriodPreset {
   all,
@@ -81,10 +82,12 @@ class _ChartBucket {
   const _ChartBucket({
     required this.label,
     required this.total,
+    this.txCount = 0,
   });
 
   final String label;
   final double total;
+  final int txCount;
 }
 
 class _BranchReportSummary {
@@ -176,6 +179,33 @@ class _ReportsPageState extends State<ReportsPage> {
   final ScrollController _pageFallbackCtrl = SmoothScrollController();
   double? _chartTargetOffset;
   int? _hoveredChartIndex;
+  bool _chartAsLine = false;
+
+  bool get _isHourlyChart {
+    final spanDays = _endDate.difference(_startDate).inDays + 1;
+    return _period == _ReportPeriodPreset.today || spanDays <= 1;
+  }
+
+  bool get _isMonthlyChart {
+    if (_isHourlyChart) return false;
+    final spanDays = _endDate.difference(_startDate).inDays + 1;
+    return _period == _ReportPeriodPreset.all ||
+        _period == _ReportPeriodPreset.thisYear ||
+        spanDays > 45;
+  }
+
+  String get _chartGranularityLabel {
+    if (_isHourlyChart) return 'Per Jam';
+    if (_isMonthlyChart) return 'Per Bulan';
+    return 'Per Hari';
+  }
+
+  void _resetChartScroll() {
+    _chartTargetOffset = null;
+    if (_chartScrollCtrl.hasClients) {
+      _chartScrollCtrl.jumpTo(0);
+    }
+  }
 
   List<CafeBranch> get _configuredBranches => widget.settings.resolveBranches();
 
@@ -189,6 +219,7 @@ class _ReportsPageState extends State<ReportsPage> {
     final clean = branchId.trim();
     if (_selectedBranchScope == clean) return;
     _tableLazyTimer?.cancel();
+    _resetChartScroll();
     setState(() {
       _selectedBranchScope = clean;
       _hoveredChartIndex = null;
@@ -305,6 +336,7 @@ class _ReportsPageState extends State<ReportsPage> {
 
     if (notify) {
       _tableLazyTimer?.cancel();
+      _resetChartScroll();
       setState(() {
         _period = preset;
         _hoveredChartIndex = null;
@@ -360,15 +392,31 @@ class _ReportsPageState extends State<ReportsPage> {
   }
 
   List<_ChartBucket> _buildChartBuckets(List<OrderModel> paidOrders) {
-    final spanDays = _endDate.difference(_startDate).inDays + 1;
-    final useMonthly = _period == _ReportPeriodPreset.all ||
-        _period == _ReportPeriodPreset.thisYear ||
-        spanDays > 45;
+    if (paidOrders.isEmpty) return const [];
 
-    final Map<String, double> sums = {};
-    final Map<String, DateTime> keysOrder = {};
+    if (_isHourlyChart) {
+      final Map<int, double> sums = {};
+      final Map<int, int> counts = {};
+      int startHour = 8;
+      int endHour = 22;
+      for (final o in paidOrders) {
+        final h = o.createdAt.hour.clamp(0, 23);
+        sums[h] = (sums[h] ?? 0) + o.totalHarga;
+        counts[h] = (counts[h] ?? 0) + 1;
+        if (h < startHour) startHour = h;
+        if (h > endHour) endHour = h;
+      }
+      return List.generate(endHour - startHour + 1, (idx) {
+        final h = startHour + idx;
+        return _ChartBucket(
+          label: '${h.toString().padLeft(2, '0')}:00',
+          total: sums[h] ?? 0,
+          txCount: counts[h] ?? 0,
+        );
+      });
+    }
 
-    if (useMonthly) {
+    if (_isMonthlyChart) {
       const monthNames = [
         'Jan',
         'Feb',
@@ -383,42 +431,79 @@ class _ReportsPageState extends State<ReportsPage> {
         'Nov',
         'Des',
       ];
+      final Map<String, double> sums = {};
+      final Map<String, int> counts = {};
+      DateTime? earliest;
+      DateTime? latest;
       for (final o in paidOrders) {
-        final key =
-            '${o.createdAt.year}-${o.createdAt.month.toString().padLeft(2, '0')}';
+        final m = DateTime(o.createdAt.year, o.createdAt.month, 1);
+        final key = '${m.year}-${m.month.toString().padLeft(2, '0')}';
         sums[key] = (sums[key] ?? 0) + o.totalHarga;
-        keysOrder.putIfAbsent(
-          key,
-          () => DateTime(o.createdAt.year, o.createdAt.month, 1),
-        );
+        counts[key] = (counts[key] ?? 0) + 1;
+        if (earliest == null || m.isBefore(earliest)) earliest = m;
+        if (latest == null || m.isAfter(latest)) latest = m;
       }
-      final sortedKeys = keysOrder.keys.toList()
-        ..sort((a, b) => keysOrder[a]!.compareTo(keysOrder[b]!));
-      return sortedKeys.map((k) {
-        final dt = keysOrder[k]!;
-        final lbl = '${monthNames[dt.month - 1]} ${dt.year % 100}';
-        return _ChartBucket(label: lbl, total: sums[k] ?? 0);
-      }).toList();
+
+      DateTime startMonth;
+      DateTime endMonth;
+      if (_period == _ReportPeriodPreset.thisYear) {
+        final now = DateTime.now();
+        startMonth = DateTime(_startDate.year, 1, 1);
+        final nowMonth = DateTime(now.year, now.month, 1);
+        endMonth = latest != null && latest.isAfter(nowMonth)
+            ? latest
+            : nowMonth;
+      } else {
+        startMonth = earliest!;
+        endMonth = latest!;
+      }
+
+      final buckets = <_ChartBucket>[];
+      DateTime cursor = startMonth;
+      int guard = 0;
+      while (!cursor.isAfter(endMonth) && guard < 120) {
+        final key = '${cursor.year}-${cursor.month.toString().padLeft(2, '0')}';
+        buckets.add(
+          _ChartBucket(
+            label: '${monthNames[cursor.month - 1]} ${cursor.year % 100}',
+            total: sums[key] ?? 0,
+            txCount: counts[key] ?? 0,
+          ),
+        );
+        cursor = DateTime(cursor.year, cursor.month + 1, 1);
+        guard++;
+      }
+      return buckets;
     }
 
+    // Continuous daily series (7 Hari, Bulan ini, custom 2-45 hari)
+    final Map<String, double> sums = {};
+    final Map<String, int> counts = {};
     for (final o in paidOrders) {
       final key =
           '${o.createdAt.year}-${o.createdAt.month.toString().padLeft(2, '0')}-${o.createdAt.day.toString().padLeft(2, '0')}';
       sums[key] = (sums[key] ?? 0) + o.totalHarga;
-      keysOrder.putIfAbsent(
-        key,
-        () => DateTime(o.createdAt.year, o.createdAt.month, o.createdAt.day),
-      );
+      counts[key] = (counts[key] ?? 0) + 1;
     }
-    final sortedKeys = keysOrder.keys.toList()
-      ..sort((a, b) => keysOrder[a]!.compareTo(keysOrder[b]!));
-    return sortedKeys.map((k) {
-      final dt = keysOrder[k]!;
-      return _ChartBucket(
-        label: '${dt.day}/${dt.month}',
-        total: sums[k] ?? 0,
+    final startDay = DateTime(_startDate.year, _startDate.month, _startDate.day);
+    final endDay = DateTime(_endDate.year, _endDate.month, _endDate.day);
+    final buckets = <_ChartBucket>[];
+    DateTime cursor = startDay;
+    int guard = 0;
+    while (!cursor.isAfter(endDay) && guard < 60) {
+      final key =
+          '${cursor.year}-${cursor.month.toString().padLeft(2, '0')}-${cursor.day.toString().padLeft(2, '0')}';
+      buckets.add(
+        _ChartBucket(
+          label: '${cursor.day}/${cursor.month}',
+          total: sums[key] ?? 0,
+          txCount: counts[key] ?? 0,
+        ),
       );
-    }).toList();
+      cursor = cursor.add(const Duration(days: 1));
+      guard++;
+    }
+    return buckets;
   }
 
   String _compactAmount(double val) {
@@ -1059,7 +1144,13 @@ class _ReportsPageState extends State<ReportsPage> {
                       children: [
                         for (int i = 0; i < cards.length; i++) ...[
                           if (i > 0) const SizedBox(width: 12),
-                          Expanded(flex: i == 3 ? 4 : 3, child: cards[i]),
+                          Expanded(
+                            flex: i == 3 ? 4 : 3,
+                            child: StaggeredFadeSlideIn(
+                              order: i + 1,
+                              child: cards[i],
+                            ),
+                          ),
                         ],
                       ],
                     ),
@@ -1071,9 +1162,16 @@ class _ReportsPageState extends State<ReportsPage> {
                 return Wrap(
                   spacing: gap,
                   runSpacing: gap,
-                  children: cards
-                      .map((c) => SizedBox(width: cardW, child: c))
-                      .toList(),
+                  children: [
+                    for (int i = 0; i < cards.length; i++)
+                      SizedBox(
+                        width: cardW,
+                        child: StaggeredFadeSlideIn(
+                          order: i + 1,
+                          child: cards[i],
+                        ),
+                      ),
+                  ],
                 );
               },
             ),
@@ -1123,17 +1221,26 @@ class _ReportsPageState extends State<ReportsPage> {
             const SizedBox(height: 10),
 
             // Full-Width Sales Trend Chart + Full-Width 2-Column Product Rankings
-            _buildChartCard(chartBuckets),
+            StaggeredFadeSlideIn(
+              order: 5,
+              child: _buildChartCard(chartBuckets),
+            ),
             const SizedBox(height: 14),
             LayoutBuilder(
               builder: (context, constraints) {
                 final wide = constraints.maxWidth >= 780;
-                final topProductsCard = _buildTopProductsCard(topProducts);
-                final leastProductsCard = _buildLeastProductsCard(
-                  leastProducts,
-                  scaleMaxQty: topProducts.isEmpty
-                      ? 1
-                      : math.max(1, topProducts.first.qtySold),
+                final topProductsCard = StaggeredFadeSlideIn(
+                  order: 6,
+                  child: _buildTopProductsCard(topProducts),
+                );
+                final leastProductsCard = StaggeredFadeSlideIn(
+                  order: 7,
+                  child: _buildLeastProductsCard(
+                    leastProducts,
+                    scaleMaxQty: topProducts.isEmpty
+                        ? 1
+                        : math.max(1, topProducts.first.qtySold),
+                  ),
                 );
                 if (wide) {
                   return IntrinsicHeight(
@@ -1228,7 +1335,10 @@ class _ReportsPageState extends State<ReportsPage> {
           children: [
             topContent,
             const SizedBox(height: 16),
-            SizedBox(height: effectiveTableHeight, child: tableCard),
+            StaggeredFadeSlideIn(
+              order: 8,
+              child: SizedBox(height: effectiveTableHeight, child: tableCard),
+            ),
           ],
         );
       },
@@ -1661,10 +1771,41 @@ class _ReportsPageState extends State<ReportsPage> {
         ? _hoveredChartIndex
         : null;
 
-    const chartBodyHeight = 204.0;
+    const chartBodyHeight = 208.0;
     const topLabelSpace = 24.0;
-    const plotHeight = 138.0;
-    const slotWidth = 58.0;
+    const plotHeight = 144.0;
+    final double barWidth = buckets.length <= 8
+        ? 44.0
+        : buckets.length <= 14
+            ? 32.0
+            : 24.0;
+    final double slotWidth = buckets.length <= 8
+        ? 78.0
+        : buckets.length <= 14
+            ? 66.0
+            : 60.0;
+
+    String subtitleText = '';
+    if (buckets.isNotEmpty) {
+      if (activeHover != null) {
+        final b = buckets[activeHover];
+        String deltaText = '';
+        if (buckets.length >= 2 && avgTotal > 0) {
+          final pct = (((b.total - avgTotal) / avgTotal) * 100).round();
+          final sign = pct >= 0 ? '+' : '';
+          deltaText = ' • $sign$pct% vs rata-rata';
+        }
+        subtitleText =
+            '${b.label} • ${CurrencyFormatter.formatIdr(b.total)} (${b.txCount} trx)$deltaText';
+      } else {
+        subtitleText =
+            'Rata-rata ${_compactAmount(avgTotal)} • Tertinggi ${_compactAmount(buckets[peakIndex].total)} (${buckets[peakIndex].label})';
+      }
+    }
+
+    final animKey = ValueKey(
+      '${_period.name}_${_selectedBranchScope}_${_channel.name}_${_chartAsLine ? 'line' : 'bar'}_${buckets.length}_${rawMax.round()}',
+    );
 
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
@@ -1676,63 +1817,119 @@ class _ReportsPageState extends State<ReportsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
             children: [
-              Expanded(
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 200, maxWidth: 520),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Tren Penjualan',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: PosColors.espresso,
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Tren Penjualan',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: PosColors.espresso,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: PosColors.softCream,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: PosColors.caramel.withValues(alpha: 0.30),
+                            ),
+                          ),
+                          child: Text(
+                            _chartGranularityLabel,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: PosColors.caramel,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    if (buckets.isNotEmpty) ...[
-                      const SizedBox(height: 2),
+                    if (subtitleText.isNotEmpty) ...[
+                      const SizedBox(height: 3),
                       Text(
-                        'Rata-rata ${_compactAmount(avgTotal)} • Tertinggi ${_compactAmount(buckets[peakIndex].total)} (${buckets[peakIndex].label})',
+                        subtitleText,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
-                          color: PosColors.mutedText,
-                          fontFeatures: [FontFeature.tabularFigures()],
+                          fontWeight: activeHover != null
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: activeHover != null
+                              ? PosColors.espresso
+                              : PosColors.mutedText,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
                   ],
                 ),
               ),
-              if (buckets.isNotEmpty) ...[
-                const SizedBox(width: 10),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+              if (buckets.isNotEmpty)
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 6,
                   children: [
                     _chartLegendItem(
                       color: PosColors.espresso,
                       label: 'Tertinggi',
                     ),
-                    if (buckets.length >= 2) ...[
-                      const SizedBox(width: 10),
+                    if (buckets.length >= 2)
                       _chartLegendItem(
                         color: PosColors.caramel,
                         label: 'Rata-rata',
                         dashed: true,
                       ),
-                    ],
+                    const SizedBox(width: 2),
+                    _buildChartModeChip(
+                      key: const Key('chart_mode_bar'),
+                      icon: Icons.bar_chart_rounded,
+                      label: 'Batang',
+                      selected: !_chartAsLine,
+                      onSelected: () {
+                        if (_chartAsLine) {
+                          setState(() => _chartAsLine = false);
+                        }
+                      },
+                    ),
+                    _buildChartModeChip(
+                      key: const Key('chart_mode_line'),
+                      icon: Icons.show_chart_rounded,
+                      label: 'Garis',
+                      selected: _chartAsLine,
+                      onSelected: () {
+                        if (!_chartAsLine) {
+                          setState(() => _chartAsLine = true);
+                        }
+                      },
+                    ),
                   ],
                 ),
-              ],
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           SizedBox(
             height: chartBodyHeight,
             child: buckets.isEmpty
@@ -1745,7 +1942,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     children: [
                       // Fixed Left Y-Axis Scale
                       SizedBox(
-                        width: 48,
+                        width: 50,
                         height: chartBodyHeight,
                         child: Stack(
                           clipBehavior: Clip.none,
@@ -1776,7 +1973,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           ],
                         ),
                       ),
-                      // Scrollable Bar Plot with Gridlines & Average Reference Line
+                      // Scrollable Bar / Smooth Area Plot with Gridlines & Average Reference Line
                       Expanded(
                         child: LayoutBuilder(
                           builder: (context, constraints) {
@@ -1787,6 +1984,10 @@ class _ReportsPageState extends State<ReportsPage> {
                             final avgRatio = niceMax > 0
                                 ? (avgTotal / niceMax).clamp(0.0, 1.0)
                                 : 0.0;
+                            final showAvgLine =
+                                buckets.length >= 2 && avgTotal > 0;
+                            final avgTopPx = topLabelSpace +
+                                plotHeight * (1 - avgRatio);
 
                             return Stack(
                               children: [
@@ -1796,14 +1997,12 @@ class _ReportsPageState extends State<ReportsPage> {
                                       painter: _SalesBarGridPainter(
                                         topOffset: topLabelSpace,
                                         plotHeight: plotHeight,
-                                        gridColor: PosColors.border,
+                                        gridColor: PosColors.border
+                                            .withValues(alpha: 0.72),
                                         baselineColor: const Color(0xFFD9CBB8),
-                                        avgRatio: buckets.length >= 2 &&
-                                                avgTotal > 0
-                                            ? avgRatio
-                                            : null,
+                                        avgRatio: showAvgLine ? avgRatio : null,
                                         avgColor: PosColors.caramel
-                                            .withValues(alpha: 0.55),
+                                            .withValues(alpha: 0.62),
                                       ),
                                     ),
                                   ),
@@ -1885,338 +2084,115 @@ class _ReportsPageState extends State<ReportsPage> {
                                             right: 16,
                                             bottom: 12,
                                           ),
-                                          child: ConstrainedBox(
-                                            constraints: BoxConstraints(
-                                              minWidth: math.max(
-                                                0,
-                                                constraints.maxWidth - 20,
-                                              ),
+                                          child: TweenAnimationBuilder<double>(
+                                            key: animKey,
+                                            tween: Tween<double>(
+                                              begin: 0.0,
+                                              end: 1.0,
                                             ),
-                                            child: Row(
-                                              mainAxisAlignment: isScrollable
-                                                  ? MainAxisAlignment.start
-                                                  : MainAxisAlignment
-                                                      .spaceEvenly,
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.end,
-                                              children: List.generate(
-                                                buckets.length,
-                                                (index) {
-                                                  final b = buckets[index];
-                                                  final isPeak =
-                                                      index == peakIndex &&
-                                                          b.total > 0;
-                                                  final isHovered =
-                                                      activeHover == index;
-                                                  final ratio = niceMax > 0
-                                                      ? (b.total / niceMax)
-                                                          .clamp(0.0, 1.0)
-                                                      : 0.0;
-                                                  final barHeight = b.total <= 0
-                                                      ? 0.0
-                                                      : math.max(
-                                                          8.0,
-                                                          plotHeight * ratio,
-                                                        );
-
-                                                  final Gradient barGradient =
-                                                      isHovered
-                                                          ? const LinearGradient(
-                                                              begin: Alignment
-                                                                  .topCenter,
-                                                              end: Alignment
-                                                                  .bottomCenter,
-                                                              colors: [
-                                                                Color(
-                                                                    0xFF3E2417),
-                                                                Color(
-                                                                    0xFF6B3E26),
-                                                              ],
-                                                            )
-                                                          : isPeak
-                                                              ? const LinearGradient(
-                                                                  begin: Alignment
-                                                                      .topCenter,
-                                                                  end: Alignment
-                                                                      .bottomCenter,
-                                                                  colors: [
-                                                                    PosColors
-                                                                        .espresso,
-                                                                    PosColors
-                                                                        .caramel,
-                                                                  ],
-                                                                )
-                                                              : const LinearGradient(
-                                                                  begin: Alignment
-                                                                      .topCenter,
-                                                                  end: Alignment
-                                                                      .bottomCenter,
-                                                                  colors: [
-                                                                    PosColors
-                                                                        .caramel,
-                                                                    Color(
-                                                                        0xFFD89763),
-                                                                  ],
-                                                                );
-
-                                                  return MouseRegion(
-                                                    cursor: SystemMouseCursors
-                                                        .click,
-                                                    onEnter: (_) {
-                                                      if (_hoveredChartIndex !=
-                                                          index) {
-                                                        setState(() =>
-                                                            _hoveredChartIndex =
-                                                                index);
-                                                      }
-                                                    },
-                                                    onExit: (_) {
-                                                      if (_hoveredChartIndex ==
-                                                          index) {
-                                                        setState(() =>
-                                                            _hoveredChartIndex =
-                                                                null);
-                                                      }
-                                                    },
-                                                    child: GestureDetector(
-                                                      onTap: () {
-                                                        setState(() {
-                                                          _hoveredChartIndex =
-                                                              _hoveredChartIndex ==
-                                                                      index
-                                                                  ? null
-                                                                  : index;
-                                                        });
-                                                      },
-                                                      child: Tooltip(
-                                                        message:
-                                                            '${b.label} • ${CurrencyFormatter.formatIdr(b.total)}',
-                                                        waitDuration:
-                                                            const Duration(
-                                                          milliseconds: 220,
-                                                        ),
-                                                        decoration:
-                                                            BoxDecoration(
-                                                          color:
-                                                              PosColors.espresso,
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(8),
-                                                        ),
-                                                        textStyle:
-                                                            const TextStyle(
-                                                          color: Colors.white,
-                                                          fontSize: 11.5,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                        ),
-                                                        child: SizedBox(
-                                                          width: slotWidth,
-                                                          height:
-                                                              chartBodyHeight -
-                                                                  12,
-                                                          child: Column(
-                                                            mainAxisAlignment:
-                                                                MainAxisAlignment
-                                                                    .end,
-                                                            children: [
-                                                              SizedBox(
-                                                                width:
-                                                                    slotWidth,
-                                                                height:
-                                                                    topLabelSpace +
-                                                                        plotHeight,
-                                                                child: Stack(
-                                                                  alignment:
-                                                                      Alignment
-                                                                          .bottomCenter,
-                                                                  clipBehavior:
-                                                                      Clip.none,
-                                                                  children: [
-                                                                    // Subtle full-height bar track
-                                                                    Container(
-                                                                      width: 26,
-                                                                      height:
-                                                                          plotHeight,
-                                                                      decoration:
-                                                                          BoxDecoration(
-                                                                        color: isHovered
-                                                                            ? PosColors.caramel.withValues(alpha: 0.08)
-                                                                            : PosColors.softCream.withValues(alpha: 0.72),
-                                                                        borderRadius:
-                                                                            const BorderRadius.vertical(
-                                                                          top: Radius.circular(8),
-                                                                        ),
-                                                                      ),
-                                                                    ),
-                                                                    // Actual Data Bar
-                                                                    AnimatedContainer(
-                                                                      duration:
-                                                                          const Duration(
-                                                                        milliseconds:
-                                                                            180,
-                                                                      ),
-                                                                      curve: Curves
-                                                                          .easeOutCubic,
-                                                                      width: isHovered
-                                                                          ? 28
-                                                                          : 26,
-                                                                      height:
-                                                                          barHeight,
-                                                                      decoration:
-                                                                          BoxDecoration(
-                                                                        gradient:
-                                                                            barGradient,
-                                                                        borderRadius:
-                                                                            const BorderRadius.vertical(
-                                                                          top: Radius.circular(8),
-                                                                        ),
-                                                                        boxShadow: isHovered ||
-                                                                                isPeak
-                                                                            ? [
-                                                                                BoxShadow(
-                                                                                  color: (isHovered ? PosColors.espresso : PosColors.caramel).withValues(alpha: 0.22),
-                                                                                  blurRadius: 8,
-                                                                                  offset: const Offset(0, 3),
-                                                                                ),
-                                                                              ]
-                                                                            : null,
-                                                                      ),
-                                                                    ),
-                                                                    // Value label floating directly above bar
-                                                                    Positioned(
-                                                                      bottom:
-                                                                          barHeight +
-                                                                              4,
-                                                                      child:
-                                                                          AnimatedContainer(
-                                                                        duration:
-                                                                            const Duration(milliseconds: 160),
-                                                                        padding: isHovered ||
-                                                                                isPeak
-                                                                            ? const EdgeInsets.symmetric(
-                                                                                horizontal: 5,
-                                                                                vertical: 1.5,
-                                                                              )
-                                                                            : EdgeInsets.zero,
-                                                                        decoration:
-                                                                            BoxDecoration(
-                                                                          color: isHovered
-                                                                              ? PosColors.espresso
-                                                                              : isPeak
-                                                                                  ? PosColors.softCream
-                                                                                  : Colors.transparent,
-                                                                          borderRadius:
-                                                                              BorderRadius.circular(5),
-                                                                          border: isPeak && !isHovered
-                                                                              ? Border.all(
-                                                                                  color: PosColors.caramel.withValues(alpha: 0.35),
-                                                                                )
-                                                                              : null,
-                                                                        ),
-                                                                        child:
-                                                                            Text(
-                                                                          _compactAmount(
-                                                                              b.total),
-                                                                          maxLines:
-                                                                              1,
-                                                                          overflow:
-                                                                              TextOverflow.ellipsis,
-                                                                          style:
-                                                                              TextStyle(
-                                                                            fontSize:
-                                                                                9.5,
-                                                                            fontWeight:
-                                                                                FontWeight.w700,
-                                                                            color: isHovered
-                                                                                ? Colors.white
-                                                                                : isPeak
-                                                                                    ? PosColors.espresso
-                                                                                    : PosColors.espresso.withValues(alpha: 0.72),
-                                                                            fontFeatures: const [
-                                                                              FontFeature.tabularFigures(),
-                                                                            ],
-                                                                          ),
-                                                                        ),
-                                                                      ),
-                                                                    ),
-                                                                  ],
-                                                                ),
-                                                              ),
-                                                              const SizedBox(
-                                                                  height: 6),
-                                                              Container(
-                                                                height: 22,
-                                                                alignment:
-                                                                    Alignment
-                                                                        .center,
-                                                                padding:
-                                                                    const EdgeInsets
-                                                                        .symmetric(
-                                                                  horizontal: 5,
-                                                                ),
-                                                                decoration:
-                                                                    BoxDecoration(
-                                                                  color: isHovered
-                                                                      ? PosColors
-                                                                          .caramel
-                                                                          .withValues(
-                                                                              alpha:
-                                                                                  0.14)
-                                                                      : isPeak
-                                                                          ? PosColors
-                                                                              .softCream
-                                                                          : Colors
-                                                                              .transparent,
-                                                                  borderRadius:
-                                                                      BorderRadius
-                                                                          .circular(
-                                                                              6),
-                                                                ),
-                                                                child: Text(
-                                                                  b.label,
-                                                                  maxLines: 1,
-                                                                  overflow:
-                                                                      TextOverflow
-                                                                          .ellipsis,
-                                                                  style:
-                                                                      TextStyle(
-                                                                    fontSize:
-                                                                        10.5,
-                                                                    fontWeight: isHovered ||
-                                                                            isPeak
-                                                                        ? FontWeight
-                                                                            .w700
-                                                                        : FontWeight
-                                                                            .w500,
-                                                                    color: isHovered ||
-                                                                            isPeak
-                                                                        ? PosColors
-                                                                            .espresso
-                                                                        : PosColors
-                                                                            .mutedText,
-                                                                    fontFeatures: const [
-                                                                      FontFeature
-                                                                          .tabularFigures(),
-                                                                    ],
-                                                                  ),
-                                                                ),
-                                                              ),
-                                                            ],
-                                                          ),
-                                                        ),
-                                                      ),
+                                            duration: const Duration(
+                                              milliseconds: 320,
+                                            ),
+                                            curve: Curves.easeOutCubic,
+                                            builder: (context, progress, _) {
+                                              final contentMinWidth = math.max(
+                                                0.0,
+                                                constraints.maxWidth - 20.0,
+                                              );
+                                              if (_chartAsLine) {
+                                                return _buildAreaLinePlot(
+                                                  buckets: buckets,
+                                                  niceMax: niceMax,
+                                                  peakIndex: peakIndex,
+                                                  activeHover: activeHover,
+                                                  slotWidth: slotWidth,
+                                                  isScrollable: isScrollable,
+                                                  contentMinWidth:
+                                                      contentMinWidth,
+                                                  chartBodyHeight:
+                                                      chartBodyHeight,
+                                                  topLabelSpace: topLabelSpace,
+                                                  plotHeight: plotHeight,
+                                                  progress: progress,
+                                                );
+                                              }
+                                              return ConstrainedBox(
+                                                constraints: BoxConstraints(
+                                                  minWidth: contentMinWidth,
+                                                ),
+                                                child: Row(
+                                                  mainAxisAlignment:
+                                                      isScrollable
+                                                          ? MainAxisAlignment
+                                                              .start
+                                                          : MainAxisAlignment
+                                                              .spaceEvenly,
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.end,
+                                                  children: List.generate(
+                                                    buckets.length,
+                                                    (index) => _buildBarColumn(
+                                                      bucket: buckets[index],
+                                                      index: index,
+                                                      niceMax: niceMax,
+                                                      peakIndex: peakIndex,
+                                                      activeHover: activeHover,
+                                                      slotWidth: slotWidth,
+                                                      barWidth: barWidth,
+                                                      chartBodyHeight:
+                                                          chartBodyHeight,
+                                                      topLabelSpace:
+                                                          topLabelSpace,
+                                                      plotHeight: plotHeight,
+                                                      progress: progress,
                                                     ),
-                                                  );
-                                                },
-                                              ),
-                                            ),
+                                                  ),
+                                                ),
+                                              );
+                                            },
                                           ),
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
+                                if (showAvgLine)
+                                  Positioned(
+                                    right: isScrollable ? 18 : 6,
+                                    top: (avgTopPx - 10).clamp(
+                                      2.0,
+                                      topLabelSpace + plotHeight - 18,
+                                    ),
+                                    child: IgnorePointer(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 1.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white
+                                              .withValues(alpha: 0.94),
+                                          borderRadius:
+                                              BorderRadius.circular(5),
+                                          border: Border.all(
+                                            color: PosColors.caramel
+                                                .withValues(alpha: 0.35),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'Avg ${_compactAmount(avgTotal)}',
+                                          style: const TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: PosColors.caramel,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 if (isScrollable)
                                   Positioned(
                                     right: 0,
@@ -2246,6 +2222,461 @@ class _ReportsPageState extends State<ReportsPage> {
                       ),
                     ],
                   ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChartModeChip({
+    Key? key,
+    required IconData icon,
+    required String label,
+    required bool selected,
+    required VoidCallback onSelected,
+  }) {
+    return ChoiceChip(
+      key: key,
+      selected: selected,
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+      avatar: Icon(
+        icon,
+        size: 14,
+        color: selected ? Colors.white : PosColors.mutedText,
+      ),
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: selected ? Colors.white : PosColors.espresso,
+        ),
+      ),
+      selectedColor: PosColors.espresso,
+      backgroundColor: Colors.white,
+      side: BorderSide(
+        color: selected ? PosColors.espresso : PosColors.border,
+      ),
+      shape: const StadiumBorder(),
+      onSelected: (_) => onSelected(),
+    );
+  }
+
+  Widget _buildBarColumn({
+    required _ChartBucket bucket,
+    required int index,
+    required double niceMax,
+    required int peakIndex,
+    required int? activeHover,
+    required double slotWidth,
+    required double barWidth,
+    required double chartBodyHeight,
+    required double topLabelSpace,
+    required double plotHeight,
+    required double progress,
+  }) {
+    final isPeak = index == peakIndex && bucket.total > 0;
+    final isHovered = activeHover == index;
+    final isDimmed = activeHover != null && !isHovered;
+    final ratio =
+        niceMax > 0 ? (bucket.total / niceMax).clamp(0.0, 1.0) : 0.0;
+    final targetBarHeight =
+        bucket.total <= 0 ? 0.0 : math.max(8.0, plotHeight * ratio);
+    final barHeight = targetBarHeight * progress;
+
+    final Gradient barGradient = isHovered
+        ? const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              PosColors.espresso,
+              Color(0xFF5A3420),
+            ],
+          )
+        : isPeak
+            ? const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  PosColors.espresso,
+                  PosColors.caramel,
+                ],
+              )
+            : const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  PosColors.caramel,
+                  Color(0xFFD99A66),
+                ],
+              );
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) {
+        if (_hoveredChartIndex != index) {
+          setState(() => _hoveredChartIndex = index);
+        }
+      },
+      onExit: (_) {
+        if (_hoveredChartIndex == index) {
+          setState(() => _hoveredChartIndex = null);
+        }
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          setState(() {
+            _hoveredChartIndex = _hoveredChartIndex == index ? null : index;
+          });
+        },
+        child: Tooltip(
+          message:
+              '${bucket.label} • ${CurrencyFormatter.formatIdr(bucket.total)} (${bucket.txCount} trx)',
+          waitDuration: const Duration(milliseconds: 220),
+          decoration: BoxDecoration(
+            color: PosColors.espresso,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          textStyle: const TextStyle(
+            color: Colors.white,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+          ),
+          child: SizedBox(
+            width: slotWidth,
+            height: chartBodyHeight - 12,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                SizedBox(
+                  width: slotWidth,
+                  height: topLabelSpace + plotHeight,
+                  child: AnimatedOpacity(
+                    opacity: isDimmed ? 0.40 : 1.0,
+                    duration: const Duration(milliseconds: 160),
+                    child: Stack(
+                      alignment: Alignment.bottomCenter,
+                      clipBehavior: Clip.none,
+                      children: [
+                        // Subtle hover highlight column
+                        if (isHovered)
+                          Container(
+                            width: barWidth + 10,
+                            height: plotHeight,
+                            decoration: BoxDecoration(
+                              color: PosColors.caramel.withValues(alpha: 0.06),
+                              borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(10),
+                              ),
+                            ),
+                          ),
+                        // Data bar or minimal zero baseline tick
+                        if (bucket.total <= 0)
+                          Container(
+                            width: math.max(12.0, barWidth * 0.48),
+                            height: 3.0,
+                            decoration: BoxDecoration(
+                              color: isHovered
+                                  ? PosColors.caramel.withValues(alpha: 0.55)
+                                  : PosColors.border,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          )
+                        else
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            curve: Curves.easeOutCubic,
+                            width: isHovered ? barWidth + 2 : barWidth,
+                            height: barHeight,
+                            decoration: BoxDecoration(
+                              gradient: barGradient,
+                              borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(8),
+                              ),
+                              boxShadow: isHovered || isPeak
+                                  ? [
+                                      BoxShadow(
+                                        color: (isHovered
+                                                ? PosColors.espresso
+                                                : PosColors.caramel)
+                                            .withValues(alpha: 0.22),
+                                        blurRadius: 10,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                          ),
+                        // Crisp value label (only when total > 0 or hovered)
+                        if (bucket.total > 0 || isHovered)
+                          Positioned(
+                            bottom: (bucket.total <= 0 ? 6.0 : barHeight) + 5,
+                            child: Container(
+                              padding: isHovered || isPeak
+                                  ? const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    )
+                                  : EdgeInsets.zero,
+                              decoration: BoxDecoration(
+                                color: isHovered
+                                    ? PosColors.espresso
+                                    : isPeak
+                                        ? PosColors.softCream
+                                        : Colors.transparent,
+                                borderRadius: BorderRadius.circular(5),
+                                border: isPeak && !isHovered
+                                    ? Border.all(
+                                        color: PosColors.caramel
+                                            .withValues(alpha: 0.35),
+                                      )
+                                    : null,
+                              ),
+                              child: Text(
+                                _compactAmount(bucket.total),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: isHovered
+                                      ? Colors.white
+                                      : isPeak
+                                          ? PosColors.espresso
+                                          : PosColors.espresso
+                                              .withValues(alpha: 0.78),
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  height: 22,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  decoration: BoxDecoration(
+                    color: isHovered
+                        ? PosColors.caramel.withValues(alpha: 0.14)
+                        : isPeak
+                            ? PosColors.softCream
+                            : Colors.transparent,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    bucket.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: isHovered || isPeak
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      color: isHovered || isPeak
+                          ? PosColors.espresso
+                          : PosColors.mutedText,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAreaLinePlot({
+    required List<_ChartBucket> buckets,
+    required double niceMax,
+    required int peakIndex,
+    required int? activeHover,
+    required double slotWidth,
+    required bool isScrollable,
+    required double contentMinWidth,
+    required double chartBodyHeight,
+    required double topLabelSpace,
+    required double plotHeight,
+    required double progress,
+  }) {
+    final totalWidth = math.max(contentMinWidth, buckets.length * slotWidth);
+    final effectiveSlotWidth =
+        buckets.isEmpty ? slotWidth : totalWidth / buckets.length;
+    final values = buckets.map((b) => b.total).toList(growable: false);
+
+    return SizedBox(
+      width: totalWidth,
+      height: chartBodyHeight - 12,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: topLabelSpace + plotHeight,
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _SalesAreaChartPainter(
+                  values: values,
+                  maxVal: niceMax,
+                  topOffset: topLabelSpace,
+                  plotHeight: plotHeight,
+                  progress: progress,
+                  peakIndex: peakIndex,
+                  hoveredIndex: activeHover,
+                  lineColor: PosColors.caramel,
+                  peakColor: PosColors.espresso,
+                ),
+              ),
+            ),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: List.generate(buckets.length, (index) {
+              final b = buckets[index];
+              final isPeak = index == peakIndex && b.total > 0;
+              final isHovered = activeHover == index;
+              final ratio =
+                  niceMax > 0 ? (b.total / niceMax).clamp(0.0, 1.0) : 0.0;
+              final pointYFromBottom = plotHeight * ratio * progress;
+
+              return MouseRegion(
+                cursor: SystemMouseCursors.click,
+                onEnter: (_) {
+                  if (_hoveredChartIndex != index) {
+                    setState(() => _hoveredChartIndex = index);
+                  }
+                },
+                onExit: (_) {
+                  if (_hoveredChartIndex == index) {
+                    setState(() => _hoveredChartIndex = null);
+                  }
+                },
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    setState(() {
+                      _hoveredChartIndex =
+                          _hoveredChartIndex == index ? null : index;
+                    });
+                  },
+                  child: Tooltip(
+                    message:
+                        '${b.label} • ${CurrencyFormatter.formatIdr(b.total)} (${b.txCount} trx)',
+                    waitDuration: const Duration(milliseconds: 220),
+                    decoration: BoxDecoration(
+                      color: PosColors.espresso,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    textStyle: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    child: SizedBox(
+                      width: effectiveSlotWidth,
+                      height: chartBodyHeight - 12,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          SizedBox(
+                            width: effectiveSlotWidth,
+                            height: topLabelSpace + plotHeight,
+                            child: Stack(
+                              alignment: Alignment.bottomCenter,
+                              clipBehavior: Clip.none,
+                              children: [
+                                if (isHovered || isPeak)
+                                  Positioned(
+                                    bottom: pointYFromBottom + 10,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isHovered
+                                            ? PosColors.espresso
+                                            : PosColors.softCream,
+                                        borderRadius: BorderRadius.circular(5),
+                                        border: isPeak && !isHovered
+                                            ? Border.all(
+                                                color: PosColors.caramel
+                                                    .withValues(alpha: 0.35),
+                                              )
+                                            : null,
+                                      ),
+                                      child: Text(
+                                        _compactAmount(b.total),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: isHovered
+                                              ? Colors.white
+                                              : PosColors.espresso,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Container(
+                            height: 22,
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(horizontal: 5),
+                            decoration: BoxDecoration(
+                              color: isHovered
+                                  ? PosColors.caramel.withValues(alpha: 0.14)
+                                  : isPeak
+                                      ? PosColors.softCream
+                                      : Colors.transparent,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              b.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: isHovered || isPeak
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: isHovered || isPeak
+                                    ? PosColors.espresso
+                                    : PosColors.mutedText,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
           ),
         ],
       ),
@@ -2981,5 +3412,154 @@ class _SalesBarGridPainter extends CustomPainter {
         oldDelegate.baselineColor != baselineColor ||
         oldDelegate.avgRatio != avgRatio ||
         oldDelegate.avgColor != avgColor;
+  }
+}
+
+class _SalesAreaChartPainter extends CustomPainter {
+  const _SalesAreaChartPainter({
+    required this.values,
+    required this.maxVal,
+    required this.topOffset,
+    required this.plotHeight,
+    required this.progress,
+    required this.peakIndex,
+    required this.hoveredIndex,
+    required this.lineColor,
+    required this.peakColor,
+  });
+
+  final List<double> values;
+  final double maxVal;
+  final double topOffset;
+  final double plotHeight;
+  final double progress;
+  final int peakIndex;
+  final int? hoveredIndex;
+  final Color lineColor;
+  final Color peakColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.isEmpty || size.width <= 0) return;
+
+    final baselineY = topOffset + plotHeight;
+    final slotWidth = size.width / values.length;
+
+    final points = <Offset>[];
+    for (int i = 0; i < values.length; i++) {
+      final ratio = maxVal > 0 ? (values[i] / maxVal).clamp(0.0, 1.0) : 0.0;
+      final x = slotWidth * i + slotWidth / 2;
+      final y = baselineY - (plotHeight * ratio * progress);
+      points.add(Offset(x, y));
+    }
+
+    // Build smooth cubic bezier line path (clamped vertically to avoid overshoot below baseline)
+    final linePath = Path()..moveTo(points.first.dx, points.first.dy);
+    if (points.length == 1) {
+      linePath.lineTo(points.first.dx + 0.1, points.first.dy);
+    } else {
+      for (int i = 0; i < points.length - 1; i++) {
+        final p0 = points[i];
+        final p1 = points[i + 1];
+        final midX = (p0.dx + p1.dx) / 2;
+        linePath.cubicTo(midX, p0.dy, midX, p1.dy, p1.dx, p1.dy);
+      }
+    }
+
+    // Vertical gradient area fill underneath
+    if (points.length >= 2) {
+      final areaPath = Path.from(linePath)
+        ..lineTo(points.last.dx, baselineY)
+        ..lineTo(points.first.dx, baselineY)
+        ..close();
+
+      final areaPaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            lineColor.withValues(alpha: 0.24),
+            lineColor.withValues(alpha: 0.02),
+          ],
+        ).createShader(
+          Rect.fromLTWH(0, topOffset, size.width, plotHeight),
+        );
+      canvas.drawPath(areaPath, areaPaint);
+    }
+
+    // Hover vertical dashed guide line
+    if (hoveredIndex != null &&
+        hoveredIndex! >= 0 &&
+        hoveredIndex! < points.length) {
+      final hx = points[hoveredIndex!].dx;
+      final guidePaint = Paint()
+        ..color = peakColor.withValues(alpha: 0.28)
+        ..strokeWidth = 1.2;
+      double y = topOffset;
+      while (y < baselineY) {
+        final endY = math.min(y + 4, baselineY);
+        canvas.drawLine(Offset(hx, y), Offset(hx, endY), guidePaint);
+        y += 8;
+      }
+    }
+
+    // Crisp smooth stroke
+    final strokePaint = Paint()
+      ..color = lineColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(linePath, strokePaint);
+
+    // Data point dots
+    for (int i = 0; i < points.length; i++) {
+      final pt = points[i];
+      final isHovered = hoveredIndex == i;
+      final isPeak = i == peakIndex && values[i] > 0;
+      final hasValue = values[i] > 0;
+      if (!hasValue && !isHovered) continue;
+
+      if (isHovered || isPeak) {
+        canvas.drawCircle(
+          pt,
+          isHovered ? 8.5 : 7.0,
+          Paint()
+            ..color = (isHovered ? peakColor : lineColor)
+                .withValues(alpha: 0.16),
+        );
+      }
+      canvas.drawCircle(
+        pt,
+        isHovered
+            ? 5.0
+            : isPeak
+                ? 4.4
+                : 3.4,
+        Paint()..color = Colors.white,
+      );
+      canvas.drawCircle(
+        pt,
+        isHovered
+            ? 3.4
+            : isPeak
+                ? 3.0
+                : 2.2,
+        Paint()..color = (isHovered || isPeak) ? peakColor : lineColor,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SalesAreaChartPainter oldDelegate) {
+    return oldDelegate.values != values ||
+        oldDelegate.maxVal != maxVal ||
+        oldDelegate.topOffset != topOffset ||
+        oldDelegate.plotHeight != plotHeight ||
+        oldDelegate.progress != progress ||
+        oldDelegate.peakIndex != peakIndex ||
+        oldDelegate.hoveredIndex != hoveredIndex ||
+        oldDelegate.lineColor != lineColor ||
+        oldDelegate.peakColor != peakColor;
   }
 }

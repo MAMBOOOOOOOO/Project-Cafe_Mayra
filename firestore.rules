@@ -64,7 +64,14 @@ service cloud.firestore {
           request.resource.data.get('is_active', true) == resource.data.get('is_active', true))
       );
 
-      allow delete: if isAdmin();
+      // Admins can delete any user account;
+      // Authenticated customers may delete only their own profile document when deleting their account.
+      allow delete: if isAdmin() || (
+        isSignedIn() &&
+        request.auth.uid == uid &&
+        resource != null &&
+        resource.data.get('role', '') == 'customer'
+      );
     }
 
     // Menus collection: public read for catalog, Manager/Admin write

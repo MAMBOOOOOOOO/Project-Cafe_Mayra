@@ -2,6 +2,7 @@ import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../theme/customer_theme.dart';
+import 'email_verification_gate_page.dart';
 
 class CustomerAuthScreen extends StatefulWidget {
   const CustomerAuthScreen({
@@ -20,7 +21,7 @@ class CustomerAuthScreen extends StatefulWidget {
 class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
-  final _phoneCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
   final _loginCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
 
@@ -28,11 +29,12 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
   bool _loading = false;
   bool _obscurePassword = true;
   String? _error;
+  AppUser? _pendingVerificationUser;
 
   @override
   void dispose() {
     _nameCtrl.dispose();
-    _phoneCtrl.dispose();
+    _emailCtrl.dispose();
     _loginCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
@@ -42,7 +44,7 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
     if (_loading) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     await _performAuth(
-      identifier: _isRegister ? _phoneCtrl.text : _loginCtrl.text,
+      identifier: _isRegister ? _emailCtrl.text : _loginCtrl.text,
       password: _passwordCtrl.text,
       isRegister: _isRegister,
       nama: _nameCtrl.text,
@@ -77,16 +79,41 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
     try {
       final AppUser signedUser;
       if (isRegister) {
+        final cleanEmail = AuthService.normalizeEmail(identifier);
         signedUser = await widget.authService.registerCustomer(
           nama: nama,
-          whatsapp: identifier,
+          email: cleanEmail,
           password: password,
+          sendVerificationEmail: true,
         );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Akun berhasil dibuat! Link verifikasi telah dikirim ke $cleanEmail.',
+              ),
+            ),
+          );
+        }
       } else {
         signedUser = await widget.authService.signInWithEmail(
           email: identifier,
           password: password,
         );
+      }
+      bool authVerified = false;
+      try {
+        authVerified = widget.authService.isCurrentEmailVerified;
+      } catch (_) {}
+      final needsVerification = AuthService.requiresEmailVerificationFor(
+        user: signedUser,
+        authEmailVerified: authVerified,
+      );
+      if (needsVerification) {
+        if (mounted) {
+          setState(() => _pendingVerificationUser = signedUser);
+        }
+        return;
       }
       if (mounted && widget.popOnSuccess) {
         Navigator.of(context).pop(signedUser);
@@ -105,20 +132,17 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
       case 'user-not-found':
       case 'wrong-password':
       case 'invalid-credential':
-        return 'No. telpon / email atau kata sandi salah.';
+        return 'Email atau kata sandi salah.';
       case 'email-already-in-use':
-        return _isRegister
-            ? 'No. telpon ini sudah terdaftar. Silakan masuk.'
-            : 'Akun ini sudah terdaftar. Silakan login.';
+        return 'Email ini sudah terdaftar. Silakan masuk.';
       case 'weak-password':
         return 'Kata sandi minimal 6 karakter.';
       case 'invalid-email':
-      case 'invalid-phone-number':
-        return _isRegister
-            ? 'Format no. telpon tidak valid.'
-            : 'Format no. telpon atau email tidak valid.';
+        return 'Format email tidak valid.';
+      case 'too-many-requests':
+        return 'Terlalu banyak percobaan. Silakan tunggu sebentar.';
       case 'operation-not-allowed':
-        return 'Login metode ini belum diaktifkan di Firebase Console.';
+        return 'Login email belum diaktifkan di Firebase Console.';
       default:
         return e.message ?? 'Terjadi kesalahan autentikasi (${e.code}).';
     }
@@ -134,6 +158,27 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final pendingUser = _pendingVerificationUser;
+    if (pendingUser != null) {
+      return EmailVerificationGatePage(
+        email: pendingUser.email,
+        nickname: pendingUser.nama,
+        authService: widget.authService,
+        onVerified: () {
+          if (!mounted) return;
+          if (widget.popOnSuccess) {
+            Navigator.of(context).pop(pendingUser.copyWith(emailVerified: true));
+          } else {
+            setState(() => _pendingVerificationUser = null);
+          }
+        },
+        onSignedOut: () {
+          if (!mounted) return;
+          setState(() => _pendingVerificationUser = null);
+        },
+      );
+    }
+
     return Scaffold(
       appBar: widget.popOnSuccess
           ? AppBar(
@@ -176,35 +221,34 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                                 textInputAction: TextInputAction.next,
                                 autofillHints: const [AutofillHints.name],
                                 decoration: const InputDecoration(
-                                  labelText: 'Nama Lengkap',
+                                  labelText: 'Nickname',
+                                  hintText: 'Nama panggilan (mis. Budi)',
                                   prefixIcon: Icon(Icons.person_outline),
                                 ),
                                 validator: (v) => InputValidators.validateText(
                                   v ?? '',
-                                  label: 'Nama Lengkap',
+                                  label: 'Nickname',
                                   minLength: 2,
                                   maxLength: 80,
                                 ),
                               ),
                               const SizedBox(height: 12),
                               TextFormField(
-                                key: const ValueKey('register_phone'),
-                                controller: _phoneCtrl,
-                                keyboardType: TextInputType.phone,
-                                inputFormatters: InputValidators.phone(),
+                                key: const ValueKey('register_email'),
+                                controller: _emailCtrl,
+                                keyboardType: TextInputType.emailAddress,
+                                inputFormatters: InputValidators.maxLength(120),
                                 textInputAction: TextInputAction.next,
-                                autofillHints: const [
-                                  AutofillHints.telephoneNumber,
-                                ],
+                                autofillHints: const [AutofillHints.email],
                                 decoration: const InputDecoration(
-                                  labelText: 'No. Telpon',
-                                  hintText: 'Contoh: 081234567890',
-                                  prefixIcon: Icon(Icons.phone_outlined),
+                                  labelText: 'Email',
+                                  hintText: 'contoh@email.com',
+                                  prefixIcon: Icon(Icons.email_outlined),
                                 ),
-                                validator: (v) => InputValidators.validatePhone(
+                                validator: (v) => InputValidators.validateEmail(
                                   v ?? '',
                                   required: true,
-                                  label: 'No. Telpon',
+                                  label: 'Email',
                                 ),
                               ),
                               const SizedBox(height: 12),
@@ -215,33 +259,17 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                                 keyboardType: TextInputType.emailAddress,
                                 inputFormatters: InputValidators.maxLength(120),
                                 textInputAction: TextInputAction.next,
-                                autofillHints: const [
-                                  AutofillHints.telephoneNumber,
-                                  AutofillHints.email,
-                                ],
+                                autofillHints: const [AutofillHints.email],
                                 decoration: const InputDecoration(
-                                  labelText: 'No. Telpon / Email',
-                                  hintText: '08xxxxxxxxxx atau email@contoh.com',
-                                  prefixIcon: Icon(Icons.account_circle_outlined),
+                                  labelText: 'Email',
+                                  hintText: 'contoh@email.com',
+                                  prefixIcon: Icon(Icons.email_outlined),
                                 ),
-                                validator: (v) {
-                                  final raw = (v ?? '').trim();
-                                  if (raw.isEmpty) {
-                                    return 'Masukkan no. telpon atau email';
-                                  }
-                                  if (raw.contains('@')) {
-                                    return InputValidators.validateEmail(
-                                      raw,
-                                      required: true,
-                                      label: 'Email',
-                                    );
-                                  }
-                                  return InputValidators.validatePhone(
-                                    raw,
-                                    required: true,
-                                    label: 'No. Telpon',
-                                  );
-                                },
+                                validator: (v) => InputValidators.validateEmail(
+                                  v ?? '',
+                                  required: true,
+                                  label: 'Email',
+                                ),
                               ),
                               const SizedBox(height: 12),
                             ],
@@ -272,7 +300,7 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                             if (_isRegister) ...[
                               const SizedBox(height: 10),
                               const Text(
-                                'Email bisa ditambahkan nanti di halaman Profil setelah masuk.',
+                                'Link verifikasi email akan dikirim otomatis ke kotak masuk Anda setelah mendaftar.',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: CustomerColors.mutedText,

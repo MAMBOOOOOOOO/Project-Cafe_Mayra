@@ -7,6 +7,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../services/thermal_printer_service.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/pos_action_button.dart';
+import '../widgets/staggered_entrance.dart';
 
 /// Represents an unfinished walk-in bill parked temporarily at POS.
 class ParkedOrder {
@@ -93,6 +94,7 @@ class PosCashierPage extends StatefulWidget {
 
 class _PosCashierPageState extends State<PosCashierPage>
     with SingleTickerProviderStateMixin {
+  final DateTime _mountedAt = DateTime.now();
   late final TabController _tabCtrl;
   late final PosWalkInDraft _draft;
   late final CustomerDisplayRepository _displayRepo =
@@ -672,6 +674,30 @@ class _PosCashierPageState extends State<PosCashierPage>
           final discountedReqOpt = selectedVariant == null
               ? selectedReqOpts.where((o) => o.hasOptionDiscount).firstOrNull
               : null;
+          MenuAddonOption? selectedSizeOpt;
+          for (final g in menu.requiredGroups ?? const <AddonGroupTemplate>[]) {
+            final isSize = g.groupId.trim().toLowerCase() == 'req_ukuran' ||
+                g.judul.trim().toLowerCase().contains('ukuran') ||
+                g.judul.trim().toLowerCase().contains('size');
+            if (!isSize) continue;
+            final chosen = chosenGroupOptionNames[g.groupId] ?? const <String>{};
+            for (final opt in g.options) {
+              if (chosen.contains(opt.nama)) {
+                selectedSizeOpt = opt;
+                break;
+              }
+            }
+            if (selectedSizeOpt != null) break;
+          }
+          final headerSizeExtra = (selectedVariant == null &&
+                  discountedReqOpt == null &&
+                  selectedSizeOpt != null)
+              ? selectedSizeOpt.harga
+              : 0.0;
+          final headerOriginalPrice =
+              basePricing.originalBase + headerSizeExtra;
+          final headerDiscountedPrice =
+              basePricing.discountedBase + headerSizeExtra;
           double groupAddonsExtra = 0;
           for (final g in availableAddonGroups) {
             final chosen = chosenGroupOptionNames[g.groupId] ?? const <String>{};
@@ -956,60 +982,106 @@ class _PosCashierPageState extends State<PosCashierPage>
                                     ),
                                   )
                                 else if (isRequiredGroup &&
-                                    opt.hasOptionDiscount) ...[
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        CurrencyFormatter.formatIdr(
-                                          opt.discountedPriceFor(
-                                            menu.harga + opt.harga,
-                                          ),
+                                    (opt.hasOptionDiscount ||
+                                        ((group.groupId.trim().toLowerCase() ==
+                                                    'req_ukuran' ||
+                                                group.judul
+                                                    .trim()
+                                                    .toLowerCase()
+                                                    .contains('ukuran') ||
+                                                group.judul
+                                                    .trim()
+                                                    .toLowerCase()
+                                                    .contains('size')) &&
+                                            menu.hasDiscount))) ...[
+                                  () {
+                                    final originalTotal =
+                                        menu.harga + opt.harga;
+                                    final finalTotal = opt.hasOptionDiscount
+                                        ? opt.discountedPriceFor(originalTotal)
+                                        : menu.hargaSetelahDiskon + opt.harga;
+                                    final badgeLabel = opt.hasOptionDiscount
+                                        ? opt.discountBadgeLabelFor(
+                                            originalTotal,
+                                          )
+                                        : menu.discountBadgeLabel;
+                                    return Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Wrap(
+                                          alignment: WrapAlignment.center,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          spacing: 4,
+                                          runSpacing: 2,
+                                          children: [
+                                            Text(
+                                              CurrencyFormatter.formatIdr(
+                                                finalTotal,
+                                              ),
+                                              style: const TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: PosColors.danger,
+                                              ),
+                                            ),
+                                            if (badgeLabel.isNotEmpty)
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 4,
+                                                  vertical: 1,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: PosColors.danger
+                                                      .withValues(alpha: 0.12),
+                                                  borderRadius:
+                                                      BorderRadius.circular(5),
+                                                ),
+                                                child: Text(
+                                                  badgeLabel,
+                                                  style: const TextStyle(
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: PosColors.danger,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
                                         ),
-                                        style: const TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: PosColors.danger,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 4,
-                                          vertical: 1,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: PosColors.danger
-                                              .withValues(alpha: 0.12),
-                                          borderRadius:
-                                              BorderRadius.circular(5),
-                                        ),
-                                        child: Text(
-                                          opt.discountBadgeLabelFor(
-                                            menu.harga + opt.harga,
+                                        Text(
+                                          CurrencyFormatter.formatIdr(
+                                            originalTotal,
                                           ),
                                           style: const TextStyle(
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: PosColors.danger,
+                                            fontSize: 10,
+                                            decoration:
+                                                TextDecoration.lineThrough,
+                                            color: PosColors.mutedText,
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                  Text(
-                                    CurrencyFormatter.formatIdr(
-                                      menu.harga + opt.harga,
-                                    ),
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      decoration: TextDecoration.lineThrough,
-                                      color: PosColors.mutedText,
-                                    ),
-                                  ),
+                                      ],
+                                    );
+                                  }(),
                                 ] else
                                   Text(
-                                    opt.formattedPriceLabel,
+                                    (isRequiredGroup &&
+                                            (group.groupId
+                                                        .trim()
+                                                        .toLowerCase() ==
+                                                    'req_ukuran' ||
+                                                group.judul
+                                                    .trim()
+                                                    .toLowerCase()
+                                                    .contains('ukuran') ||
+                                                group.judul
+                                                    .trim()
+                                                    .toLowerCase()
+                                                    .contains('size')))
+                                        ? CurrencyFormatter.formatIdr(
+                                            menu.harga + opt.harga,
+                                          )
+                                        : opt.formattedPriceLabel,
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       fontSize: 11.5,
@@ -1224,15 +1296,14 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 ),
                               ],
                               const SizedBox(height: 6),
-                              if (basePricing.discountedBase <
-                                  basePricing.originalBase)
+                              if (headerDiscountedPrice < headerOriginalPrice)
                                 Wrap(
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   spacing: 8,
                                   children: [
                                     Text(
                                       CurrencyFormatter.formatIdr(
-                                          basePricing.originalBase),
+                                          headerOriginalPrice),
                                       style: const TextStyle(
                                         fontSize: 13,
                                         decoration: TextDecoration.lineThrough,
@@ -1241,7 +1312,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                     ),
                                     Text(
                                       CurrencyFormatter.formatIdr(
-                                          basePricing.discountedBase),
+                                          headerDiscountedPrice),
                                       style: const TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w700,
@@ -1274,7 +1345,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                               else
                                 Text(
                                   CurrencyFormatter.formatIdr(
-                                      basePricing.originalBase),
+                                      headerOriginalPrice),
                                   style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w700,
@@ -3254,7 +3325,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                         inventoryById: invById,
                         serviceType: _serviceType,
                       );
-                      return Card(
+                      final card = Card(
                         color: canOrder ? null : const Color(0xFFEEEEEE),
                         shape: canOrder
                             ? null
@@ -3566,6 +3637,18 @@ class _PosCashierPageState extends State<PosCashierPage>
                             ),
                           ),
                         );
+                      final animateCard = idx < 24 &&
+                          DateTime.now().difference(_mountedAt).inMilliseconds <
+                              450;
+                      if (!animateCard) return card;
+                      return StaggeredFadeSlideIn(
+                        order: (idx ~/ 4) + (idx % 4) + 1,
+                        stepDelay: const Duration(milliseconds: 35),
+                        duration: const Duration(milliseconds: 280),
+                        slideOffsetY: -18,
+                        maxOrder: 24,
+                        child: card,
+                      );
                     },
                   ),
           ),

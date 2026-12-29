@@ -8,6 +8,7 @@ import '../theme/pos_theme.dart';
 import '../widgets/hover_data_row.dart';
 import '../widgets/pos_action_button.dart';
 import '../widgets/relation_blocked_dialog.dart';
+import '../widgets/staggered_entrance.dart';
 
 class TransactionsPage extends StatefulWidget {
   const TransactionsPage({
@@ -57,11 +58,22 @@ class _TxOrderRow extends _TxListEntry {
   final bool isLastInGroup;
 }
 
+enum _TxPeriodPreset {
+  all,
+  today,
+  last7Days,
+  thisMonth,
+  custom,
+}
+
 class _TransactionsPageState extends State<TransactionsPage> {
   static const int _pageStep = 25;
 
   String _search = '';
   String _statusFilter = 'Semua';
+  _TxPeriodPreset _period = _TxPeriodPreset.all;
+  DateTime? _startDate;
+  DateTime? _endDate;
   int _displayLimit = _pageStep;
   Timer? _searchDebounce;
   Timer? _lazyLoadTimer;
@@ -149,6 +161,98 @@ class _TransactionsPageState extends State<TransactionsPage> {
     return '$dayName, ${dt.day} $monthName ${dt.year}';
   }
 
+  void _applyPeriodPreset(_TxPeriodPreset preset) {
+    final now = DateTime.now();
+    DateTime? start;
+    DateTime? end;
+
+    switch (preset) {
+      case _TxPeriodPreset.all:
+        start = null;
+        end = null;
+      case _TxPeriodPreset.today:
+        start = DateTime(now.year, now.month, now.day);
+        end = DateTime(now.year, now.month, now.day, 23, 59, 59);
+      case _TxPeriodPreset.last7Days:
+        final weekAgo = now.subtract(const Duration(days: 6));
+        start = DateTime(weekAgo.year, weekAgo.month, weekAgo.day);
+        end = DateTime(now.year, now.month, now.day, 23, 59, 59);
+      case _TxPeriodPreset.thisMonth:
+        start = DateTime(now.year, now.month, 1);
+        end = DateTime(now.year, now.month, now.day, 23, 59, 59);
+      case _TxPeriodPreset.custom:
+        start = _startDate;
+        end = _endDate;
+    }
+
+    _lazyLoadTimer?.cancel();
+    setState(() {
+      _period = preset;
+      _startDate = start;
+      _endDate = end;
+      _isLazyLoading = false;
+      _displayLimit = _pageStep;
+      _rebuildEntries();
+    });
+  }
+
+  Future<void> _pickDateRange() async {
+    final now = DateTime.now();
+    final initialStart = _startDate ??
+        DateTime(now.year, now.month, now.day).subtract(const Duration(days: 6));
+    final initialEnd = _endDate ?? DateTime(now.year, now.month, now.day);
+    final defaultFirst = DateTime(2024);
+    final minFirst = initialStart.isBefore(defaultFirst)
+        ? DateTime(initialStart.year, initialStart.month, initialStart.day)
+        : defaultFirst;
+    final defaultLast = now.add(const Duration(days: 365));
+    final maxLast = initialEnd.isAfter(defaultLast)
+        ? DateTime(initialEnd.year, initialEnd.month, initialEnd.day)
+        : defaultLast;
+
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: minFirst,
+      lastDate: maxLast,
+      initialDateRange: DateTimeRange(
+        start: DateTime(initialStart.year, initialStart.month, initialStart.day),
+        end: DateTime(initialEnd.year, initialEnd.month, initialEnd.day),
+      ),
+    );
+    if (!mounted || picked == null) return;
+    _lazyLoadTimer?.cancel();
+    setState(() {
+      _period = _TxPeriodPreset.custom;
+      _startDate = DateTime(
+        picked.start.year,
+        picked.start.month,
+        picked.start.day,
+      );
+      _endDate = DateTime(
+        picked.end.year,
+        picked.end.month,
+        picked.end.day,
+        23,
+        59,
+        59,
+      );
+      _isLazyLoading = false;
+      _displayLimit = _pageStep;
+      _rebuildEntries();
+    });
+  }
+
+  Widget _periodChip(String label, _TxPeriodPreset preset) {
+    final selected = _period == preset;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) => _applyPeriodPreset(preset),
+    );
+  }
+
   void _rebuildEntries() {
     final q = _search.trim().toLowerCase();
     final branchId = widget.activeBranchId.trim();
@@ -157,6 +261,14 @@ class _TransactionsPageState extends State<TransactionsPage> {
       if (branchId.isNotEmpty &&
           !o.belongsToBranch(branchId, defaultBranchId: defaultBranchId)) {
         return false;
+      }
+      if (_period != _TxPeriodPreset.all &&
+          _startDate != null &&
+          _endDate != null) {
+        if (o.createdAt.isBefore(_startDate!) ||
+            o.createdAt.isAfter(_endDate!)) {
+          return false;
+        }
       }
       final matchStatus = _statusFilter == 'Semua' ||
           (_statusFilter == 'Lunas' && o.statusBayar == PaymentStatus.lunas) ||
@@ -241,71 +353,198 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final remaining = math.max(0, _matchedCount - _visibleOrdersCount);
     final hasMore = remaining > 0;
 
+    final isCustomRange =
+        _period == _TxPeriodPreset.custom &&
+        _startDate != null &&
+        _endDate != null;
+    final activeDateSubtitle = _period != _TxPeriodPreset.all &&
+            _startDate != null &&
+            _endDate != null
+        ? '${DateFormatter.dateOnly(_startDate!)} – ${DateFormatter.dateOnly(_endDate!)}'
+        : null;
+
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 6,
-            children: [
-              const Text(
-                'Riwayat Transaksi',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-              ),
-              Text(
-                hasMore
-                    ? 'Menampilkan $_visibleOrdersCount dari $_matchedCount transaksi'
-                    : '$_matchedCount transaksi',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: PosColors.mutedText,
+          StaggeredFadeSlideIn(
+            order: 0,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Riwayat Transaksi',
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                            color: PosColors.espresso,
+                          ),
+                        ),
+                        if (activeDateSubtitle != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            activeDateSubtitle,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: PosColors.mutedText,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    Text(
+                      hasMore
+                          ? 'Menampilkan $_visibleOrdersCount dari $_matchedCount transaksi'
+                          : '$_matchedCount transaksi',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: PosColors.mutedText,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 320),
-                child: TextField(
-                  onChanged: _onSearchChanged,
-                  decoration: const InputDecoration(
-                    hintText: 'Cari No. Order atau Nama...',
-                    prefixIcon: Icon(Icons.search),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: PosColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 320),
+                            child: TextField(
+                              onChanged: _onSearchChanged,
+                              decoration: const InputDecoration(
+                                hintText: 'Cari No. Order atau Nama...',
+                                prefixIcon: Icon(Icons.search),
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          ...['Semua', 'Lunas', 'Menunggu'].map((s) {
+                            return ChoiceChip(
+                              label: Text(s),
+                              selected: _statusFilter == s,
+                              showCheckmark: false,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (_) {
+                                _lazyLoadTimer?.cancel();
+                                setState(() {
+                                  _statusFilter = s;
+                                  _isLazyLoading = false;
+                                  _displayLimit = _pageStep;
+                                  _rebuildEntries();
+                                });
+                              },
+                            );
+                          }),
+                        ],
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 10),
+                        child: Divider(height: 1, color: PosColors.border),
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.calendar_today_outlined,
+                                size: 15,
+                                color: PosColors.mutedText,
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                'Periode',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: PosColors.mutedText,
+                                ),
+                              ),
+                            ],
+                          ),
+                          _periodChip('Semua waktu', _TxPeriodPreset.all),
+                          _periodChip('Hari Ini', _TxPeriodPreset.today),
+                          _periodChip('7 Hari', _TxPeriodPreset.last7Days),
+                          _periodChip('Bulan Ini', _TxPeriodPreset.thisMonth),
+                          ActionChip(
+                            key: const Key('tx_pick_date_range_btn'),
+                            avatar: Icon(
+                              Icons.date_range_rounded,
+                              size: 15,
+                              color: isCustomRange
+                                  ? Colors.white
+                                  : PosColors.espresso,
+                            ),
+                            label: Text(
+                              isCustomRange
+                                  ? '${_startDate!.day}/${_startDate!.month} – ${_endDate!.day}/${_endDate!.month}'
+                                  : 'Pilih tanggal',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: isCustomRange
+                                    ? Colors.white
+                                    : PosColors.espresso,
+                              ),
+                            ),
+                            backgroundColor: isCustomRange
+                                ? PosColors.espresso
+                                : PosColors.softCream,
+                            side: BorderSide(
+                              color: isCustomRange
+                                  ? PosColors.espresso
+                                  : PosColors.border,
+                            ),
+                            shape: const StadiumBorder(),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: _pickDateRange,
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              ...['Semua', 'Lunas', 'Menunggu'].map((s) {
-                return ChoiceChip(
-                  label: Text(s),
-                  selected: _statusFilter == s,
-                  onSelected: (_) {
-                    _lazyLoadTimer?.cancel();
-                    setState(() {
-                      _statusFilter = s;
-                      _isLazyLoading = false;
-                      _displayLimit = _pageStep;
-                      _rebuildEntries();
-                    });
-                  },
-                );
-              }),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 14),
           Expanded(
             child: _entries.isEmpty
                 ? const Center(child: Text('Tidak ada transaksi ditemukan.'))
-                : Container(
+                : StaggeredFadeSlideIn(
+                    order: 1,
+                    child: Container(
                     clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
                       color: Colors.white,
@@ -386,8 +625,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                 );
                               }
                               final entry = _entries[idx];
+                              Widget rowWidget;
                               if (entry is _TxDayHeader) {
-                                return Container(
+                                rowWidget = Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 20,
                                     vertical: 13,
@@ -408,24 +648,27 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                     ),
                                   ),
                                 );
+                              } else {
+                                final row = entry as _TxOrderRow;
+                                rowWidget = _TransactionLedgerRow(
+                                  key: ValueKey(
+                                    row.order.orderId.isNotEmpty
+                                        ? row.order.orderId
+                                        : '${row.order.orderNumber}_$idx',
+                                  ),
+                                  order: row.order,
+                                  showBottomBorder: idx < _entries.length - 1,
+                                  onTap: () =>
+                                      _openTransactionDetail(row.order),
+                                );
                               }
-
-                              final row = entry as _TxOrderRow;
-                              return _TransactionLedgerRow(
-                                key: ValueKey(
-                                  row.order.orderId.isNotEmpty
-                                      ? row.order.orderId
-                                      : '${row.order.orderNumber}_$idx',
-                                ),
-                                order: row.order,
-                                showBottomBorder: idx < _entries.length - 1,
-                                onTap: () => _openTransactionDetail(row.order),
-                              );
+                              return rowWidget;
                             },
                           ),
                         ),
                       ),
                     ),
+                  ),
                   ),
           ),
         ],

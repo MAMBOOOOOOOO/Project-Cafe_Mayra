@@ -1,5 +1,160 @@
 import 'package:flutter/material.dart';
+import 'enums.dart';
 import 'menu_item.dart';
+
+/// Canonical keys for configurable Employees POS modules/features per role.
+class PosFeatureKey {
+  const PosFeatureKey._();
+
+  static const String posCashier = 'pos_cashier';
+  static const String baristaQueue = 'barista_queue';
+  static const String menuCatalog = 'menu_catalog';
+  static const String addonTemplates = 'addon_templates';
+  static const String inventory = 'inventory';
+  static const String mediaGallery = 'media_gallery';
+  static const String transactions = 'transactions';
+  static const String reports = 'reports';
+  static const String staff = 'staff';
+  static const String customers = 'customers';
+  static const String customerAppConfig = 'customer_app_config';
+  static const String secondDisplayConfig = 'second_display_config';
+  static const String settings = 'settings';
+
+  static const List<String> all = [
+    posCashier,
+    baristaQueue,
+    menuCatalog,
+    addonTemplates,
+    inventory,
+    mediaGallery,
+    transactions,
+    reports,
+    staff,
+    customers,
+    customerAppConfig,
+    secondDisplayConfig,
+    settings,
+  ];
+
+  static const List<String> baristaDefaults = [
+    posCashier,
+    baristaQueue,
+    transactions,
+    customers,
+  ];
+
+  static const List<String> managerDefaults = all;
+}
+
+class PosFeatureDefinition {
+  const PosFeatureDefinition({
+    required this.key,
+    required this.group,
+    required this.label,
+    required this.description,
+    required this.icon,
+  });
+
+  final String key;
+  final String group;
+  final String label;
+  final String description;
+  final IconData icon;
+
+  static const List<PosFeatureDefinition> catalog = [
+    PosFeatureDefinition(
+      key: PosFeatureKey.posCashier,
+      group: 'Operasional',
+      label: 'Kasir POS',
+      description: 'Input pesanan walk-in, pembayaran, dan cetak struk kasir.',
+      icon: Icons.point_of_sale_outlined,
+    ),
+    PosFeatureDefinition(
+      key: PosFeatureKey.baristaQueue,
+      group: 'Operasional',
+      label: 'Antrean Customer',
+      description: 'Pantau antrean minuman FIFO, checklist item, dan status selesai.',
+      icon: Icons.format_list_numbered_rounded,
+    ),
+    PosFeatureDefinition(
+      key: PosFeatureKey.menuCatalog,
+      group: 'Menu & Stok',
+      label: 'Katalog Menu',
+      description: 'Kelola daftar produk, resep, varian, kemasan, dan diskon.',
+      icon: Icons.menu_book_outlined,
+    ),
+    PosFeatureDefinition(
+      key: PosFeatureKey.addonTemplates,
+      group: 'Menu & Stok',
+      label: 'Add-On',
+      description: 'Atur grup add-on dan topping berulang untuk produk.',
+      icon: Icons.tune_rounded,
+    ),
+    PosFeatureDefinition(
+      key: PosFeatureKey.inventory,
+      group: 'Menu & Stok',
+      label: 'Stok',
+      description: 'Kelola bahan baku, kemasan, restock, dan riwayat mutasi stok.',
+      icon: Icons.inventory_2_outlined,
+    ),
+    PosFeatureDefinition(
+      key: PosFeatureKey.mediaGallery,
+      group: 'Menu & Stok',
+      label: 'Lihat Foto',
+      description: 'Upload dan kelola galeri foto produk di database server.',
+      icon: Icons.photo_library_outlined,
+    ),
+    PosFeatureDefinition(
+      key: PosFeatureKey.transactions,
+      group: 'Keuangan',
+      label: 'Riwayat Transaksi',
+      description: 'Lihat riwayat pesanan harian, cetak ulang nota, dan PDF struk.',
+      icon: Icons.receipt_long_outlined,
+    ),
+    PosFeatureDefinition(
+      key: PosFeatureKey.reports,
+      group: 'Keuangan',
+      label: 'Laporan & HPP',
+      description: 'Lihat omzet, HPP, laba kotor, grafik tren, dan export PDF/Excel.',
+      icon: Icons.bar_chart_rounded,
+    ),
+    PosFeatureDefinition(
+      key: PosFeatureKey.staff,
+      group: 'Akun',
+      label: 'Staff & Hak Akses',
+      description: 'Lihat daftar akun staf serta kelola pendaftaran dan peran.',
+      icon: Icons.manage_accounts_outlined,
+    ),
+    PosFeatureDefinition(
+      key: PosFeatureKey.customers,
+      group: 'Akun',
+      label: 'Customer',
+      description: 'Lihat daftar pelanggan terdaftar, total belanja, dan riwayatnya.',
+      icon: Icons.people_outline_rounded,
+    ),
+    PosFeatureDefinition(
+      key: PosFeatureKey.customerAppConfig,
+      group: 'Pengaturan',
+      label: 'Aplikasi Customer',
+      description: 'Atur banner promo, rak Beranda, dan daftar cabang aplikasi.',
+      icon: Icons.phone_iphone_rounded,
+    ),
+    PosFeatureDefinition(
+      key: PosFeatureKey.secondDisplayConfig,
+      group: 'Pengaturan',
+      label: 'Layar ke-2 Kasir',
+      description: 'Konfigurasi tampilan monitor pelanggan dan slide showcase.',
+      icon: Icons.monitor_outlined,
+    ),
+    PosFeatureDefinition(
+      key: PosFeatureKey.settings,
+      group: 'Pengaturan',
+      label: 'Pengaturan Kafe',
+      description: 'Profil toko, pajak, metode pembayaran, custom struk, & printer.',
+      icon: Icons.tune_outlined,
+    ),
+  ];
+}
 
 class CatalogCategoryIconOption {
   const CatalogCategoryIconOption({
@@ -502,6 +657,7 @@ class CafeSettings {
     this.inventoryUnits = defaultInventoryUnits,
     this.mediaBaseUrl = defaultMediaBaseUrl,
     this.mediaUploadUrl = defaultMediaUploadUrl,
+    this.roleFeaturePermissions = const {},
   });
 
   static const String defaultMediaBaseUrl =
@@ -572,6 +728,58 @@ class CafeSettings {
   final List<String> inventoryUnits;
   final String mediaBaseUrl;
   final String mediaUploadUrl;
+
+  /// Optional per-role feature allowlist keyed by `UserRole.value`
+  /// (`'barista'`, `'manager'`). Admin always retains full access.
+  final Map<String, List<String>> roleFeaturePermissions;
+
+  static Set<String> defaultFeaturesForRole(UserRole role) {
+    switch (role) {
+      case UserRole.admin:
+        return Set<String>.from(PosFeatureKey.all);
+      case UserRole.manager:
+        return Set<String>.from(PosFeatureKey.managerDefaults);
+      case UserRole.barista:
+        return Set<String>.from(PosFeatureKey.baristaDefaults);
+      case UserRole.customer:
+        return const <String>{};
+    }
+  }
+
+  /// Resolves the active set of POS feature keys that [role] may access.
+  Set<String> allowedFeaturesForRole(UserRole role) {
+    if (role == UserRole.admin) return Set<String>.from(PosFeatureKey.all);
+    if (role == UserRole.customer) return const <String>{};
+    final override = roleFeaturePermissions[role.value];
+    if (override == null) return defaultFeaturesForRole(role);
+    return override.where(PosFeatureKey.all.contains).toSet();
+  }
+
+  bool roleCanAccessFeature(UserRole role, String featureKey) {
+    return allowedFeaturesForRole(role).contains(featureKey);
+  }
+
+  bool hasCustomRoleFeatures(UserRole role) {
+    if (role == UserRole.admin || role == UserRole.customer) return false;
+    return roleFeaturePermissions.containsKey(role.value);
+  }
+
+  CafeSettings withRoleFeatures(UserRole role, Iterable<String> featureKeys) {
+    if (role == UserRole.admin || role == UserRole.customer) return this;
+    final clean = PosFeatureKey.all
+        .where((k) => featureKeys.contains(k))
+        .toList(growable: false);
+    final next = Map<String, List<String>>.from(roleFeaturePermissions);
+    next[role.value] = clean;
+    return copyWith(roleFeaturePermissions: next);
+  }
+
+  CafeSettings resetRoleFeatures(UserRole role) {
+    if (!roleFeaturePermissions.containsKey(role.value)) return this;
+    final next = Map<String, List<String>>.from(roleFeaturePermissions)
+      ..remove(role.value);
+    return copyWith(roleFeaturePermissions: next);
+  }
 
   String resolveMediaImageUrl(String rawInput) {
     final trimmed = rawInput.trim();
@@ -1166,6 +1374,27 @@ class CafeSettings {
               true
           ? (map['media_upload_url'] as String).trim()
           : defaultMediaUploadUrl,
+      roleFeaturePermissions: () {
+        final raw = map['role_feature_permissions'];
+        if (raw is! Map) return const <String, List<String>>{};
+        final parsed = <String, List<String>>{};
+        raw.forEach((key, value) {
+          final roleKey = key.toString().trim().toLowerCase();
+          if (roleKey != UserRole.barista.value &&
+              roleKey != UserRole.manager.value) {
+            return;
+          }
+          if (value is List) {
+            parsed[roleKey] = value
+                .whereType<String>()
+                .map((e) => e.trim())
+                .where(PosFeatureKey.all.contains)
+                .toSet()
+                .toList();
+          }
+        });
+        return parsed;
+      }(),
     );
   }
 
@@ -1237,6 +1466,7 @@ class CafeSettings {
       'inventory_units': inventoryUnits,
       'media_base_url': mediaBaseUrl,
       'media_upload_url': mediaUploadUrl,
+      'role_feature_permissions': roleFeaturePermissions,
     };
   }
 
@@ -1304,6 +1534,7 @@ class CafeSettings {
     List<String>? inventoryUnits,
     String? mediaBaseUrl,
     String? mediaUploadUrl,
+    Map<String, List<String>>? roleFeaturePermissions,
   }) {
     return CafeSettings(
       namaKafe: namaKafe ?? this.namaKafe,
@@ -1376,6 +1607,8 @@ class CafeSettings {
       inventoryUnits: inventoryUnits ?? this.inventoryUnits,
       mediaBaseUrl: mediaBaseUrl ?? this.mediaBaseUrl,
       mediaUploadUrl: mediaUploadUrl ?? this.mediaUploadUrl,
+      roleFeaturePermissions:
+          roleFeaturePermissions ?? this.roleFeaturePermissions,
     );
   }
 }
