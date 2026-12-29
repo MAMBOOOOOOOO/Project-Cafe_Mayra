@@ -29,4 +29,3 @@ class MediaRepository {
     await _ref.doc(imageId).delete();
   }
 }
-

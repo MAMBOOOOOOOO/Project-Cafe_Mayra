@@ -495,9 +495,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Opens directly to Beranda with 3 requested navigation tabs, solid background, pinned compact outlet bar & horizontal shelves
+    // Opens directly to Beranda with 4 requested navigation tabs, solid background, pinned compact outlet bar & horizontal shelves
     expect(find.text('Beranda'), findsOneWidget);
     expect(find.text('Menu'), findsOneWidget);
+    expect(find.text('History'), findsOneWidget);
     expect(find.text('Profil'), findsOneWidget);
     expect(find.text('Melayani'), findsNothing);
     expect(find.text('Promo Pagi 15%'), findsNothing);
@@ -594,6 +595,12 @@ void main() {
     expect(find.text('Pilih Cabang'), findsOneWidget);
     Navigator.of(tester.element(find.text('Pilih Cabang'))).pop();
     await tester.pumpAndSettle();
+
+    // Switch to History tab (loaded lazily via LazyTabGate)
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    expect(find.text('History Pesanan'), findsOneWidget);
+    expect(find.text('Riwayat Pesanan Belum Tersedia'), findsOneWidget);
 
     // Switch to Profil tab (loaded lazily via LazyTabGate)
     await tester.tap(find.text('Profil'));

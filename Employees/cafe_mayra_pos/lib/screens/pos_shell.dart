@@ -597,9 +597,11 @@ class _PosShellState extends State<PosShell> {
         ),
       ),
     );
-    nameCtrl.dispose();
-    addressCtrl.dispose();
-    phoneCtrl.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      nameCtrl.dispose();
+      addressCtrl.dispose();
+      phoneCtrl.dispose();
+    });
     return saved;
   }
 
@@ -1097,6 +1099,7 @@ class _PosShellState extends State<PosShell> {
           settings: _settings,
           menus: _menus,
           inventory: _inventory,
+          users: _allUsers,
           activeBranchId: _activeBranchId,
         );
       case _NavId.staff:
@@ -1260,9 +1263,18 @@ class _PosShellState extends State<PosShell> {
           appBar: AppBar(
             backgroundColor: PosColors.caramel,
             foregroundColor: Colors.white,
-            title: Text(
-              _settings.namaKafe,
-              overflow: TextOverflow.ellipsis,
+            title: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CafeMayraLogo.employees(size: 28),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    _settings.namaKafe,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
             actions: [
               IconButton(
@@ -1416,10 +1428,7 @@ class _Sidebar extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const CircleAvatar(
-                        backgroundColor: PosColors.caramel,
-                        child: Icon(Icons.local_cafe, color: Colors.white),
-                      ),
+                      const CafeMayraLogo.employees(size: 38),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
@@ -1709,11 +1718,8 @@ class _CompactNavRail extends StatelessWidget {
                 message: '$cafeName • Buka Menu Lengkap',
                 child: IconButton(
                   onPressed: () => Scaffold.maybeOf(context)?.openDrawer(),
-                  icon: const CircleAvatar(
-                    radius: 18,
-                    backgroundColor: PosColors.caramel,
-                    child: Icon(Icons.menu_rounded, color: Colors.white, size: 18),
-                  ),
+                  padding: EdgeInsets.zero,
+                  icon: const CafeMayraLogo.employees(size: 38),
                 ),
               ),
               const SizedBox(height: 6),

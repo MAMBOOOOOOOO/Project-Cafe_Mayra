@@ -149,18 +149,7 @@ class _StaffAuthScreenState extends State<StaffAuthScreen> {
                     children: [
                       Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: PosColors.espresso,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: const Icon(
-                              Icons.point_of_sale_rounded,
-                              color: Colors.white,
-                              size: 28,
-                            ),
-                          ),
+                          const CafeMayraLogo.employees(size: 50),
                           const SizedBox(width: 14),
                           const Expanded(
                             child: Column(

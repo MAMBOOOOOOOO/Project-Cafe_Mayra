@@ -50,18 +50,7 @@ class RelationGuards {
       if (branchId.trim().isNotEmpty && !menu.isAvailableInBranch(branchId)) {
         return false;
       }
-      final inRecipe = menu.resep.any(
-        (ing) => matchIds.contains(ing.inventoryItemId.trim()),
-      );
-      final inVariant = (menu.variants ?? const []).any(
-        (v) => v.referencedInventoryIds.any(matchIds.contains),
-      );
-      final inTakeaway =
-          matchIds.contains(menu.takeawayPackagingInventoryItemId.trim());
-      final inCustomAddon = (menu.customAddons ?? const []).any(
-        (a) => matchIds.contains(a.inventoryItemId.trim()),
-      );
-      return inRecipe || inVariant || inTakeaway || inCustomAddon;
+      return menu.referencedInventoryIds.any(matchIds.contains);
     }).toList();
 
     final usedByTemplateAddons = <String>[];

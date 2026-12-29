@@ -236,12 +236,12 @@ class DebugResetService {
               isAvailable: true,
             ),
             MenuItemModel(
-              menuId: 'm_katsu',
-              nama: 'Rice Bowl Chicken Katsu',
-              kategori: 'Makanan Berat',
-              harga: 35000,
+              menuId: 'm_caramel',
+              nama: 'Caramel Macchiato Blend',
+              kategori: 'Kopi Klasik',
+              harga: 27000,
               deskripsi: '',
-              gambarUrl: '',
+              gambarUrl: 'asset:assets/debug_menus/caramel_macchiato.jpg',
               isAvailable: true,
             ),
           ];
@@ -314,11 +314,12 @@ class DebugResetService {
         final pickedVariant =
             variants.isNotEmpty ? variants[rng.nextInt(variants.length)] : null;
         final basePrice = pickedVariant != null
-            ? menu.discountedPriceFor(pickedVariant.harga)
+            ? menu.discountedPriceForVariant(pickedVariant)
             : menu.hargaSetelahDiskon;
 
         final selectedAddons = <String>[];
         double addonsExtra = 0;
+        String pickedCupSize = pickedVariant?.nama ?? '';
         final activeGroups = settings.resolveAddonGroupsForMenu(menu);
         for (final g in activeGroups) {
           if (g.options.isEmpty) continue;
@@ -327,6 +328,13 @@ class DebugResetService {
               final opt = g.options[rng.nextInt(g.options.length)];
               selectedAddons.add(g.selectionLabelFor(opt));
               addonsExtra += opt.harga;
+              final lowerGroup = g.judul.trim().toLowerCase();
+              if (pickedCupSize.isEmpty &&
+                  (g.groupId == 'req_ukuran' ||
+                      lowerGroup.contains('ukuran') ||
+                      lowerGroup.contains('size'))) {
+                pickedCupSize = opt.nama;
+              }
             }
           } else if (rng.nextInt(100) < 35) {
             final opt = g.options[rng.nextInt(g.options.length)];
@@ -350,7 +358,7 @@ class DebugResetService {
             hargaSatuan: unitPrice,
             qty: qty,
             doneQty: qty,
-            cupSize: pickedVariant?.nama ?? '',
+            cupSize: pickedCupSize,
             sugarLevel: '-',
             iceLevel: '-',
             selectedAddons: selectedAddons,
@@ -752,26 +760,21 @@ class DebugResetService {
       double brandQty,
       double brandPrice,
     )>[
-      ('Biji Kopi Espresso Arabica', 'Otten Coffee', InventoryCategory.bahanBaku, 3000, 'gram', 600, 1000, 270000),
-      ('Biji Kopi House Blend', 'Toffin Roastery', InventoryCategory.bahanBaku, 2500, 'gram', 500, 1000, 230000),
+      ('Beans Espresso Arabica', 'Otten Coffee', InventoryCategory.bahanBaku, 3000, 'gram', 600, 1000, 270000),
+      ('Beans House Blend', 'Toffin Roastery', InventoryCategory.bahanBaku, 2500, 'gram', 500, 1000, 230000),
       ('Susu Segar UHT Full Cream', 'Greenfields', InventoryCategory.bahanBaku, 15000, 'ml', 3000, 1000, 22000),
       ('Oat Milk Barista Edition', 'Oatside', InventoryCategory.bahanBaku, 8000, 'ml', 2000, 1000, 38000),
       ('Sirup Gula Aren Organik', 'JavaGula', InventoryCategory.bahanBaku, 3000, 'ml', 500, 1000, 55000),
+      ('Sirup Gula Cair (Simple Syrup)', 'Toffin', InventoryCategory.bahanBaku, 3000, 'ml', 500, 1000, 35000),
       ('Sirup Vanilla Premium', 'Monin', InventoryCategory.bahanBaku, 2000, 'ml', 400, 1000, 65000),
       ('Sirup Hazelnut', 'Dripp', InventoryCategory.bahanBaku, 2000, 'ml', 400, 760, 49400),
+      ('Sirup Pandan Organik', 'Dripp', InventoryCategory.bahanBaku, 2000, 'ml', 400, 760, 49400),
       ('Saus Caramel & Butterscotch', 'Davinci', InventoryCategory.bahanBaku, 2000, 'ml', 400, 2000, 150000),
       ('Bubuk Matcha Ceremonial', 'Uji Matcha', InventoryCategory.bahanBaku, 1200, 'gram', 250, 500, 190000),
       ('Cokelat Bubuk Belgian', 'Callebaut', InventoryCategory.bahanBaku, 1800, 'gram', 350, 1000, 190000),
       ('Teh Hitam Ceylon & Earl Grey', 'Dilmah', InventoryCategory.bahanBaku, 1000, 'gram', 200, 500, 90000),
       ('Konsentrat Yuzu & Lemon', 'Sunquick', InventoryCategory.bahanBaku, 1800, 'ml', 350, 840, 79800),
       ('Whipping Cream & Foam Cheese', "Rich's", InventoryCategory.bahanBaku, 2400, 'ml', 500, 1000, 85000),
-      ('Butter Croissant Beku', 'Elle & Vire', InventoryCategory.bahanBaku, 60, 'pcs', 12, 20, 184000),
-      ('Donat Glaze & Bomboloni', 'RichCreme Bakery', InventoryCategory.bahanBaku, 50, 'pcs', 10, 25, 170000),
-      ('Beras Putih Pulen', 'Sania', InventoryCategory.bahanBaku, 10000, 'gram', 2000, 5000, 85000),
-      ('Fillet Ayam Katsu Marinasi', 'So Good', InventoryCategory.bahanBaku, 55, 'pcs', 10, 10, 115000),
-      ('Daging Slice Beef Teriyaki', 'BeefShop', InventoryCategory.bahanBaku, 4500, 'gram', 900, 1000, 140000),
-      ('Kentang Shoestring Frozen', 'McCain', InventoryCategory.bahanBaku, 5000, 'gram', 1000, 2500, 120000),
-      ('Saus Mentai & Teriyaki', 'Kewpie & Kikkoman', InventoryCategory.bahanBaku, 2000, 'ml', 400, 1000, 60000),
       ('Es Batu Kristal Food Grade', 'Kristal Ice', InventoryCategory.bahanBaku, 20000, 'gram', 4000, 10000, 30000),
       ('Air Mineral Galon (Panas/Dingin)', 'Aqua', InventoryCategory.bahanBaku, 38000, 'ml', 5000, 19000, 19000),
       ('Cup Iced PET 16oz + Lid', 'Starindo Pack', InventoryCategory.kemasan, 350, 'pcs', 75, 50, 57500),
@@ -779,10 +782,6 @@ class DebugResetService {
       ('Cup Iced PET 22oz Large + Lid', 'Starindo Pack', InventoryCategory.kemasan, 250, 'pcs', 50, 50, 72500),
       ('Cup Hot Paper 12oz + Sleeve', 'Starindo Pack', InventoryCategory.kemasan, 250, 'pcs', 50, 50, 65000),
       ('Cup Hot Paper 16oz Large + Sleeve', 'Starindo Pack', InventoryCategory.kemasan, 220, 'pcs', 45, 50, 75000),
-      ('Paper Bowl 650ml + Lid', 'EcoPack', InventoryCategory.kemasan, 180, 'pcs', 40, 50, 85000),
-      ('Kotak Bento & Kantong Takeaway', 'EcoPack', InventoryCategory.kemasan, 200, 'pcs', 40, 50, 80000),
-      ('Telur Ayam (Telur Mata Sapi)', 'Farm Fresh', InventoryCategory.bahanBaku, 60, 'pcs', 12, 15, 33000),
-      ('Keju Cheddar & Saus Tambahan', 'Kraft & Heinz', InventoryCategory.bahanBaku, 1000, 'gram', 200, 1000, 95000),
     ];
 
     return [
@@ -838,9 +837,10 @@ class DebugResetService {
     final now = nowOverride ?? DateTime.now();
 
     InventoryItem? findInv(List<String> keywords) {
-      for (final item in inventory) {
-        final lower = item.namaBahan.toLowerCase();
-        if (keywords.any(lower.contains)) return item;
+      for (final kw in keywords) {
+        for (final item in inventory) {
+          if (item.namaBahan.toLowerCase().contains(kw)) return item;
+        }
       }
       return null;
     }
@@ -869,113 +869,147 @@ class DebugResetService {
     final cupIced22 = findInv(const ['22oz', 'iced pet 22']);
     final cupHot12 = findInv(const ['12oz', 'hot paper 12']);
     final cupHot16 = findInv(const ['hot paper 16', '16oz large']);
-    final paperBowl = findInv(const ['paper bowl', 'bowl']);
-    final kotakBento = findInv(const ['kotak bento', 'bento']);
     final esBatu = findInv(const ['es batu']);
+    final airMineral = findInv(const ['air mineral', 'air']);
 
-    List<RecipeIngredient> buildExtraRecipe(
-      List<RecipeIngredient> baseRecipe,
-      double ratio,
-    ) {
-      if (baseRecipe.isEmpty || ratio <= 0) return const [];
-      final extras = <RecipeIngredient>[];
-      for (final ing in baseRecipe) {
-        if (ing.inventoryItemId.trim().isEmpty || ing.jumlahPakai <= 0) {
-          continue;
-        }
-        final raw = ing.jumlahPakai * ratio;
-        final double rounded;
-        if (raw >= 20) {
-          rounded = (raw / 5).round() * 5.0;
-        } else if (raw >= 1) {
-          rounded = raw.roundToDouble();
-        } else {
-          rounded = ((raw * 10).round() / 10.0).clamp(0.1, 1.0);
-        }
-        if (rounded > 0) {
-          extras.add(
-            RecipeIngredient(
-              inventoryItemId: ing.inventoryItemId,
-              namaBahan: ing.namaBahan,
-              jumlahPakai: rounded,
-            ),
-          );
-        }
-      }
-      return extras;
-    }
-
-    List<MenuVariantOption>? buildCupVariants({
+    List<AddonGroupTemplate> buildUnifiedRequiredGroups({
       required String name,
       required bool hasSize,
-      required double price,
       required double upcharge,
       required List<RecipeIngredient> baseRecipe,
     }) {
-      if (!hasSize) return null;
-      final lower = name.toLowerCase();
-      if (lower.contains('hot')) {
-        final largeHotCup = cupHot16 ?? cupHot12;
+      if (!hasSize) return const <AddonGroupTemplate>[];
+      final isHotOnly = name.toLowerCase().contains('hot');
+      final primaryIng = baseRecipe.isNotEmpty ? baseRecipe.first : null;
+      double extraQty(double ratio) {
+        if (primaryIng == null || primaryIng.jumlahPakai <= 0) return 0;
+        final raw = primaryIng.jumlahPakai * ratio;
+        return raw >= 1
+            ? raw.roundToDouble()
+            : double.parse(raw.toStringAsFixed(1));
+      }
+
+      final mediumUpchargeRaw = ((upcharge * 0.5) / 500).round() * 500.0;
+      final mediumUpcharge =
+          mediumUpchargeRaw > 0 ? mediumUpchargeRaw : 2500.0;
+      final mediumExtra = extraQty(0.25);
+      final largeExtra = extraQty(0.5);
+
+      final sizeOptions = isHotOnly
+          ? <MenuAddonOption>[
+              const MenuAddonOption(nama: 'Regular', harga: 0),
+              MenuAddonOption(
+                nama: 'Large',
+                harga: upcharge,
+                inventoryItemId:
+                    largeExtra > 0 ? (primaryIng?.inventoryItemId ?? '') : '',
+                namaBahan: largeExtra > 0 ? (primaryIng?.namaBahan ?? '') : '',
+                jumlahPakai: largeExtra,
+              ),
+            ]
+          : <MenuAddonOption>[
+              const MenuAddonOption(nama: 'Regular', harga: 0),
+              MenuAddonOption(
+                nama: 'Medium',
+                harga: mediumUpcharge,
+                inventoryItemId:
+                    mediumExtra > 0 ? (primaryIng?.inventoryItemId ?? '') : '',
+                namaBahan:
+                    mediumExtra > 0 ? (primaryIng?.namaBahan ?? '') : '',
+                jumlahPakai: mediumExtra,
+              ),
+              MenuAddonOption(
+                nama: 'Large',
+                harga: upcharge,
+                inventoryItemId:
+                    largeExtra > 0 ? (primaryIng?.inventoryItemId ?? '') : '',
+                namaBahan: largeExtra > 0 ? (primaryIng?.namaBahan ?? '') : '',
+                jumlahPakai: largeExtra,
+              ),
+            ];
+
+      final hotOption = MenuAddonOption(
+        nama: 'Hot',
+        harga: 0,
+        inventoryItemId: airMineral?.itemId ?? '',
+        namaBahan: airMineral?.namaBahan ?? '',
+        jumlahPakai: airMineral != null ? 50 : 0,
+      );
+      final tempOptions = isHotOnly
+          ? <MenuAddonOption>[hotOption]
+          : <MenuAddonOption>[
+              MenuAddonOption(
+                nama: 'Ice',
+                harga: 0,
+                inventoryItemId: esBatu?.itemId ?? '',
+                namaBahan: esBatu?.namaBahan ?? '',
+                jumlahPakai: esBatu != null ? 100 : 0,
+              ),
+              hotOption,
+            ];
+
+      return [
+        AddonGroupTemplate(
+          groupId: 'req_ukuran',
+          judul: 'Ukuran',
+          allowMultiple: false,
+          isRequired: true,
+          showAtTop: true,
+          options: sizeOptions,
+        ),
+        AddonGroupTemplate(
+          groupId: 'req_temperatur',
+          judul: 'Temperatur',
+          allowMultiple: false,
+          isRequired: true,
+          showAtTop: true,
+          options: tempOptions,
+        ),
+      ];
+    }
+
+    List<RequiredCombinationPackagingRule> buildUnifiedCupRules({
+      required String name,
+      required bool hasSize,
+    }) {
+      if (!hasSize) return const <RequiredCombinationPackagingRule>[];
+      final isHotOnly = name.toLowerCase().contains('hot');
+      final mediumIced = cupIced18 ?? cupIced16;
+      final largeIced = cupIced22 ?? cupIced18 ?? cupIced16;
+      final largeHot = cupHot16 ?? cupHot12;
+
+      RequiredCombinationPackagingRule makeRule(
+        String size,
+        String temp,
+        InventoryItem? cup,
+      ) {
+        return RequiredCombinationPackagingRule(
+          selections: {
+            'req_ukuran': size,
+            'req_temperatur': temp,
+          },
+          dineInPackagingInventoryItemId: cup?.itemId ?? '',
+          dineInPackagingNamaBahan: cup?.namaBahan ?? '',
+          dineInPackagingQty: 1,
+          takeawayPackagingInventoryItemId: cup?.itemId ?? '',
+          takeawayPackagingNamaBahan: cup?.namaBahan ?? '',
+          takeawayPackagingQty: 1,
+        );
+      }
+
+      if (isHotOnly) {
         return [
-          MenuVariantOption(
-            nama: 'Regular',
-            harga: price,
-            dineInPackagingInventoryItemId: cupHot12?.itemId ?? '',
-            dineInPackagingNamaBahan: cupHot12?.namaBahan ?? '',
-            dineInPackagingQty: 1,
-            takeawayPackagingInventoryItemId: cupHot12?.itemId ?? '',
-            takeawayPackagingNamaBahan: cupHot12?.namaBahan ?? '',
-            takeawayPackagingQty: 1,
-          ),
-          MenuVariantOption(
-            nama: 'Large',
-            harga: price + upcharge,
-            dineInPackagingInventoryItemId: largeHotCup?.itemId ?? '',
-            dineInPackagingNamaBahan: largeHotCup?.namaBahan ?? '',
-            dineInPackagingQty: 1,
-            takeawayPackagingInventoryItemId: largeHotCup?.itemId ?? '',
-            takeawayPackagingNamaBahan: largeHotCup?.namaBahan ?? '',
-            takeawayPackagingQty: 1,
-            extraResep: buildExtraRecipe(baseRecipe, 0.4),
-          ),
+          if (cupHot12 != null) makeRule('Regular', 'Hot', cupHot12),
+          if (largeHot != null) makeRule('Large', 'Hot', largeHot),
         ];
       }
-      final mediumCup = cupIced18 ?? cupIced16;
-      final largeCup = cupIced22 ?? cupIced18 ?? cupIced16;
-      final mediumUpcharge = ((upcharge * 0.5) / 500).round() * 500.0;
       return [
-        MenuVariantOption(
-          nama: 'Regular',
-          harga: price,
-          dineInPackagingInventoryItemId: cupIced16?.itemId ?? '',
-          dineInPackagingNamaBahan: cupIced16?.namaBahan ?? '',
-          dineInPackagingQty: 1,
-          takeawayPackagingInventoryItemId: cupIced16?.itemId ?? '',
-          takeawayPackagingNamaBahan: cupIced16?.namaBahan ?? '',
-          takeawayPackagingQty: 1,
-        ),
-        MenuVariantOption(
-          nama: 'Medium',
-          harga: price + (mediumUpcharge > 0 ? mediumUpcharge : 2500),
-          dineInPackagingInventoryItemId: mediumCup?.itemId ?? '',
-          dineInPackagingNamaBahan: mediumCup?.namaBahan ?? '',
-          dineInPackagingQty: 1,
-          takeawayPackagingInventoryItemId: mediumCup?.itemId ?? '',
-          takeawayPackagingNamaBahan: mediumCup?.namaBahan ?? '',
-          takeawayPackagingQty: 1,
-          extraResep: buildExtraRecipe(baseRecipe, 0.25),
-        ),
-        MenuVariantOption(
-          nama: 'Large',
-          harga: price + upcharge,
-          dineInPackagingInventoryItemId: largeCup?.itemId ?? '',
-          dineInPackagingNamaBahan: largeCup?.namaBahan ?? '',
-          dineInPackagingQty: 1,
-          takeawayPackagingInventoryItemId: largeCup?.itemId ?? '',
-          takeawayPackagingNamaBahan: largeCup?.namaBahan ?? '',
-          takeawayPackagingQty: 1,
-          extraResep: buildExtraRecipe(baseRecipe, 0.5),
-        ),
+        if (cupIced16 != null) makeRule('Regular', 'Ice', cupIced16),
+        if (cupHot12 != null) makeRule('Regular', 'Hot', cupHot12),
+        if (mediumIced != null) makeRule('Medium', 'Ice', mediumIced),
+        if (cupHot12 != null) makeRule('Medium', 'Hot', cupHot12),
+        if (largeIced != null) makeRule('Large', 'Ice', largeIced),
+        if (largeHot != null) makeRule('Large', 'Hot', largeHot),
       ];
     }
 
@@ -1000,8 +1034,8 @@ class DebugResetService {
         5000,
         0,
         'Espresso arabica blend, susu creamy, dan gula aren organik.',
-        'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['kopi'], 18), (['susu'], 150), (['aren'], 25)],
+        'asset:assets/debug_menus/kopi_susu_aren.jpg',
+        [(['beans', 'espresso', 'kopi'], 18), (['susu'], 150), (['aren'], 25)],
       ),
       (
         'Butterscotch Cheese Cream Latte',
@@ -1012,8 +1046,8 @@ class DebugResetService {
         5000,
         0,
         'Kopi susu lembut dengan saus butterscotch dan foam keju gurih.',
-        'https://images.unsplash.com/photo-1517701550927-30cf4ba1dba5?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['kopi'], 18), (['susu'], 140), (['caramel', 'butterscotch'], 25), (['cheese', 'cream'], 25)],
+        'asset:assets/debug_menus/butterscotch_cheese.jpg',
+        [(['beans', 'espresso', 'kopi'], 18), (['susu'], 140), (['caramel', 'butterscotch'], 25), (['cheese', 'cream'], 25)],
       ),
       (
         'Oat Hazelnut Cold Brew',
@@ -1024,8 +1058,8 @@ class DebugResetService {
         5000,
         10,
         'Seduhan kopi dingin berpadu oat milk lembut dan sirup hazelnut.',
-        'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['kopi'], 20), (['oat'], 150), (['hazelnut'], 20)],
+        'asset:assets/debug_menus/oat_cold_brew.jpg',
+        [(['beans', 'espresso', 'kopi'], 20), (['oat'], 150), (['hazelnut'], 20)],
       ),
       (
         'Kopi Pandan Aren Latte',
@@ -1036,8 +1070,8 @@ class DebugResetService {
         5000,
         0,
         'Espresso seimbang dengan susu segar dan aroma pandan gula aren.',
-        'https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['kopi'], 18), (['susu'], 150), (['aren'], 20)],
+        'asset:assets/debug_menus/pandan_latte.jpg',
+        [(['beans', 'espresso', 'kopi'], 18), (['susu'], 150), (['pandan'], 15), (['aren'], 15)],
       ),
       (
         'Americano Espresso',
@@ -1048,8 +1082,8 @@ class DebugResetService {
         4000,
         0,
         'Double shot espresso arabica segar dengan air mineral panas atau dingin.',
-        'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['kopi'], 16), (['air mineral', 'air'], 150), (['es batu'], 100)],
+        'asset:assets/debug_menus/iced_americano.jpg',
+        [(['beans', 'espresso', 'kopi'], 16), (['air mineral', 'air'], 150)],
       ),
       (
         'Hot Caffe Latte',
@@ -1060,8 +1094,8 @@ class DebugResetService {
         4000,
         0,
         'Single espresso dengan microfoam susu hangat yang halus.',
-        'https://images.unsplash.com/photo-1534778101976-62847782c213?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['kopi'], 18), (['susu'], 180)],
+        'asset:assets/debug_menus/oat_cold_brew.jpg',
+        [(['beans', 'espresso', 'kopi'], 18), (['susu'], 180)],
       ),
       (
         'Vanilla Cappuccino Iced',
@@ -1072,8 +1106,8 @@ class DebugResetService {
         5000,
         0,
         'Espresso, busa susu tebal, dan sentuhan sirup vanilla.',
-        'https://images.unsplash.com/photo-1572442388796-11668a67e53d?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['kopi'], 18), (['susu'], 150), (['vanilla'], 20)],
+        'asset:assets/debug_menus/butterscotch_cheese.jpg',
+        [(['beans', 'espresso', 'kopi'], 18), (['susu'], 150), (['vanilla'], 20)],
       ),
       (
         'Caramel Macchiato Blend',
@@ -1084,8 +1118,20 @@ class DebugResetService {
         5000,
         0,
         'Lapisan espresso dan susu dingin dengan caramel drizzle.',
-        'https://images.unsplash.com/photo-1517701550927-30cf4ba1dba5?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['kopi'], 18), (['susu'], 160), (['caramel'], 25)],
+        'asset:assets/debug_menus/caramel_macchiato.jpg',
+        [(['beans', 'espresso', 'kopi'], 18), (['susu'], 160), (['caramel'], 25)],
+      ),
+      (
+        'Salted Caramel Kopi Susu',
+        ['Signature Mayra', 'Kopi Klasik'],
+        26000,
+        'Favorit',
+        true,
+        5000,
+        0,
+        'House blend kopi susu creamy dengan saus caramel gurih manis.',
+        'asset:assets/debug_menus/caramel_macchiato.jpg',
+        [(['house blend', 'beans', 'kopi'], 18), (['susu'], 150), (['caramel'], 20)],
       ),
       (
         'Ceremonial Matcha Latte',
@@ -1096,8 +1142,20 @@ class DebugResetService {
         5000,
         0,
         'Matcha murni dikocok lembut bersama susu UHT dingin.',
-        'https://images.unsplash.com/photo-1515823064-d6e0c04616a7?auto=format&fit=crop&w=900&h=750&q=80',
+        'asset:assets/debug_menus/matcha_latte.jpg',
         [(['matcha'], 12), (['susu'], 180)],
+      ),
+      (
+        'Matcha Espresso Fusion',
+        ['Non-Kopi & Matcha', 'Signature Mayra'],
+        29000,
+        'Baru',
+        true,
+        5000,
+        0,
+        'Perpaduan ceremonial matcha pekat, susu dingin, dan shot espresso.',
+        'asset:assets/debug_menus/pandan_latte.jpg',
+        [(['matcha'], 10), (['beans', 'espresso', 'kopi'], 14), (['susu'], 160)],
       ),
       (
         'Belgian Dark Chocolate Iced',
@@ -1108,8 +1166,20 @@ class DebugResetService {
         5000,
         10,
         'Cokelat Belgia pekat manis pas, creamy dan menyegarkan.',
-        'https://images.unsplash.com/photo-1542990253-0d0f5be5f0ed?auto=format&fit=crop&w=900&h=750&q=80',
+        'asset:assets/debug_menus/kopi_susu_aren.jpg',
         [(['cokelat'], 22), (['susu'], 170)],
+      ),
+      (
+        'Hazelnut Choco Latte',
+        ['Non-Kopi & Matcha'],
+        27000,
+        '',
+        true,
+        5000,
+        0,
+        'Cokelat Belgia creamy dengan aroma sirup hazelnut panggang.',
+        'asset:assets/debug_menus/oat_cold_brew.jpg',
+        [(['cokelat'], 20), (['susu'], 160), (['hazelnut'], 15)],
       ),
       (
         'Yuzu Sparkle Honey Tea',
@@ -1120,7 +1190,7 @@ class DebugResetService {
         4000,
         0,
         'Teh hitam Ceylon dipadukan konsentrat yuzu segar.',
-        'https://images.unsplash.com/photo-1556679343-c7306c1976bc?auto=format&fit=crop&w=900&h=750&q=80',
+        'asset:assets/debug_menus/iced_americano.jpg',
         [(['teh'], 8), (['yuzu'], 30), (['air mineral', 'air'], 150)],
       ),
       (
@@ -1132,169 +1202,28 @@ class DebugResetService {
         4000,
         0,
         'Aroma bergamot teh Earl Grey dengan susu segar.',
-        'https://images.unsplash.com/photo-1556679343-c7306c1976bc?auto=format&fit=crop&w=900&h=750&q=80',
+        'asset:assets/debug_menus/butterscotch_cheese.jpg',
         [(['teh'], 10), (['susu'], 150)],
-      ),
-      (
-        'Almond Butter Croissant',
-        ['Pastry & Snack'],
-        25000,
-        'Favorit',
-        false,
-        0,
-        0,
-        'Croissant mentega renyah dipanggang hangat dengan taburan almond.',
-        'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['croissant'], 1)],
-      ),
-      (
-        'Bomboloni Vanilla Cream',
-        ['Pastry & Snack'],
-        18000,
-        'Baru',
-        false,
-        0,
-        0,
-        'Donat empuk isi krim custard vanilla yang lembut.',
-        'https://images.unsplash.com/photo-1551024601-bec78aea704b?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['donat'], 1)],
-      ),
-      (
-        'Truffle French Fries',
-        ['Pastry & Snack'],
-        22000,
-        '',
-        false,
-        0,
-        0,
-        'Kentang goreng renyah porsi berbagi dengan bumbu gurih.',
-        'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['kentang'], 200)],
-      ),
-      (
-        'Cinnamon Sugar Puff',
-        ['Pastry & Snack'],
-        20000,
-        '',
-        false,
-        0,
-        0,
-        'Pastry lapis manis aroma kayu manis, cocok teman ngopi.',
-        'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['croissant'], 1)],
-      ),
-      (
-        'Chicken Katsu Mentai Rice',
-        ['Makanan Berat'],
-        36000,
-        'Best Seller',
-        false,
-        0,
-        0,
-        'Nasi hangat dengan ayam katsu krispi dan saus mentai panggang.',
-        'https://images.unsplash.com/photo-1569058242253-92a9c755a0ec?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['beras'], 180), (['katsu'], 1), (['mentai'], 30)],
-      ),
-      (
-        'Beef Teriyaki Donburi',
-        ['Makanan Berat'],
-        42000,
-        'Rekomendasi Barista',
-        false,
-        0,
-        0,
-        'Irisan daging sapi tumis saus teriyaki gurih di atas nasi pulen.',
-        'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['beras'], 180), (['beef'], 110), (['mentai', 'teriyaki'], 25)],
-      ),
-      (
-        'Honey Soy Chicken Bowl',
-        ['Makanan Berat'],
-        34000,
-        '',
-        false,
-        0,
-        0,
-        'Ayam krispi dengan saus kecap madu gurih dan nasi hangat.',
-        'https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['beras'], 180), (['katsu'], 1)],
-      ),
-      (
-        'Crispy Chicken Sambal Matah',
-        ['Makanan Berat'],
-        35000,
-        'Favorit',
-        false,
-        0,
-        0,
-        'Ayam renyah dengan sambal matah segar khas Bali dan nasi pulen.',
-        'https://images.unsplash.com/photo-1604908176997-125f25cc6f3d?auto=format&fit=crop&w=900&h=750&q=80',
-        [(['beras'], 180), (['katsu'], 1)],
       ),
     ];
 
     return [
       for (int i = 0; i < defs.length; i++)
         () {
-          final isFoodBowl =
-              defs[i].$2.any((c) => c.toLowerCase().contains('makanan'));
-          final isPastrySnack = defs[i].$2.any(
-            (c) =>
-                c.toLowerCase().contains('pastry') ||
-                c.toLowerCase().contains('snack'),
-          );
           final builtRecipe = buildRecipe(defs[i].$10);
-          final takeawayPack = isFoodBowl
-              ? paperBowl
-              : (isPastrySnack ? kotakBento : null);
-          final builtVariants = buildCupVariants(
+          final requiredGroups = buildUnifiedRequiredGroups(
             name: defs[i].$1,
             hasSize: defs[i].$5,
-            price: defs[i].$3,
             upcharge: defs[i].$6,
             baseRecipe: builtRecipe,
           );
-          final effectiveVariants = builtVariants ??
-              (takeawayPack != null
-                  ? [
-                      MenuVariantOption(
-                        nama: 'Regular',
-                        harga: defs[i].$3,
-                        takeawayPackagingInventoryItemId: takeawayPack.itemId,
-                        takeawayPackagingNamaBahan: takeawayPack.namaBahan,
-                        takeawayPackagingQty: 1,
-                      ),
-                    ]
-                  : null);
-          final isHotOnly = defs[i].$1.toLowerCase().contains('hot');
-          final requiredGroups = defs[i].$5
-              ? [
-                  AddonGroupTemplate(
-                    groupId: 'req_temperatur',
-                    judul: 'Temperatur',
-                    allowMultiple: false,
-                    isRequired: true,
-                    showAtTop: true,
-                    options: isHotOnly
-                        ? const [MenuAddonOption(nama: 'Hot', harga: 0)]
-                        : [
-                            MenuAddonOption(
-                              nama: 'Ice',
-                              harga: 0,
-                              inventoryItemId: esBatu?.itemId ?? '',
-                              namaBahan: esBatu?.namaBahan ?? '',
-                              jumlahPakai: esBatu != null ? 100 : 0,
-                            ),
-                            const MenuAddonOption(nama: 'Hot', harga: 0),
-                          ],
-                  ),
-                ]
-              : const <AddonGroupTemplate>[];
+          final cupComboRules = buildUnifiedCupRules(
+            name: defs[i].$1,
+            hasSize: defs[i].$5,
+          );
           final addonGroupIds = defs[i].$5
               ? const ['grp_gula', 'grp_topping_minuman']
-              : (isFoodBowl
-                  ? const ['grp_topping_makanan']
-                  : const <String>[]);
+              : const <String>[];
           return MenuItemModel(
             menuId: 'sample_menu_${seedOffset + i + 1}',
             nama: defs[i].$1,
@@ -1302,10 +1231,11 @@ class DebugResetService {
             kategoriList: defs[i].$2,
             harga: defs[i].$3,
             labelVisual: defs[i].$4,
-            hasSizeOption: defs[i].$5,
+            hasSizeOption: false,
             largeUpcharge: defs[i].$6,
-            variants: effectiveVariants,
+            variants: const [],
             requiredGroups: requiredGroups,
+            requiredCombinationRules: cupComboRules,
             diskonTipe: PromoType.persen,
             diskonNilai: defs[i].$7,
             addonGroupIds: addonGroupIds,
@@ -1323,125 +1253,26 @@ class DebugResetService {
     ];
   }
 
-  /// Links drink add-on templates (including Gula & Es Batu) to matching [inventory] items.
-  static List<MenuAddonOption> buildLinkedDrinkAddons(
-    List<InventoryItem> inventory,
-  ) {
-    InventoryItem? findInv(List<String> keys) {
-      for (final item in inventory) {
-        final lower = item.namaBahan.toLowerCase();
-        if (keys.any(lower.contains)) return item;
-      }
-      return null;
-    }
-
-    final gula = findInv(const ['gula', 'sirup gula']);
-    final esBatu = findInv(const ['es batu']);
-    final kopi = findInv(const ['espresso', 'kopi']);
-    final oat = findInv(const ['oat']);
-    final cream = findInv(const ['cheese', 'cream']);
-    final caramel = findInv(const ['caramel']);
-
-    return [
-      MenuAddonOption(
-        nama: 'Gula',
-        harga: 0,
-        inventoryItemId: gula?.itemId ?? '',
-        namaBahan: gula?.namaBahan ?? '',
-        jumlahPakai: gula != null ? 15 : 0,
-      ),
-      MenuAddonOption(
-        nama: 'Es Batu',
-        harga: 0,
-        inventoryItemId: esBatu?.itemId ?? '',
-        namaBahan: esBatu?.namaBahan ?? '',
-        jumlahPakai: esBatu != null ? 100 : 0,
-      ),
-      MenuAddonOption(
-        nama: 'Extra Espresso Shot',
-        harga: 5000,
-        inventoryItemId: kopi?.itemId ?? '',
-        namaBahan: kopi?.namaBahan ?? '',
-        jumlahPakai: kopi != null ? 18 : 0,
-      ),
-      MenuAddonOption(
-        nama: 'Oat Milk',
-        harga: 7000,
-        inventoryItemId: oat?.itemId ?? '',
-        namaBahan: oat?.namaBahan ?? '',
-        jumlahPakai: oat != null ? 60 : 0,
-      ),
-      MenuAddonOption(
-        nama: 'Cheese Foam',
-        harga: 4000,
-        inventoryItemId: cream?.itemId ?? '',
-        namaBahan: cream?.namaBahan ?? '',
-        jumlahPakai: cream != null ? 30 : 0,
-      ),
-      MenuAddonOption(
-        nama: 'Caramel Drizzle',
-        harga: 4000,
-        inventoryItemId: caramel?.itemId ?? '',
-        namaBahan: caramel?.namaBahan ?? '',
-        jumlahPakai: caramel != null ? 20 : 0,
-      ),
-    ];
-  }
-
-  /// Links food add-on templates to matching [inventory] items.
-  static List<MenuAddonOption> buildLinkedFoodAddons(
-    List<InventoryItem> inventory,
-  ) {
-    InventoryItem? findInv(List<String> keys) {
-      for (final item in inventory) {
-        final lower = item.namaBahan.toLowerCase();
-        if (keys.any(lower.contains)) return item;
-      }
-      return null;
-    }
-
-    final telur = findInv(const ['telur']);
-    final keju = findInv(const ['keju']);
-
-    return [
-      MenuAddonOption(
-        nama: 'Telur Mata Sapi',
-        harga: 5000,
-        inventoryItemId: telur?.itemId ?? '',
-        namaBahan: telur?.namaBahan ?? '',
-        jumlahPakai: telur != null ? 1 : 0,
-      ),
-      MenuAddonOption(
-        nama: 'Extra Keju / Saus',
-        harga: 4000,
-        inventoryItemId: keju?.itemId ?? '',
-        namaBahan: keju?.namaBahan ?? '',
-        jumlahPakai: keju != null ? 25 : 0,
-      ),
-    ];
-  }
-
-  /// Builds reusable Add-On Group Templates (`Level Gula`, `Level Es`,
-  /// `Topping Minuman`, `Topping Makanan`) linked to [inventory].
+  /// Builds reusable drink Add-On Group Templates (`Level Gula`, `Level Es`,
+  /// `Topping Minuman`) linked to [inventory].
   static List<AddonGroupTemplate> buildLinkedAddonGroups(
     List<InventoryItem> inventory,
   ) {
     InventoryItem? findInv(List<String> keys) {
-      for (final item in inventory) {
-        final lower = item.namaBahan.toLowerCase();
-        if (keys.any(lower.contains)) return item;
+      for (final kw in keys) {
+        for (final item in inventory) {
+          if (item.namaBahan.toLowerCase().contains(kw)) return item;
+        }
       }
       return null;
     }
 
-    final gula = findInv(const ['gula', 'sirup gula']);
+    final gula = findInv(const ['gula cair', 'simple syrup', 'gula', 'sirup gula']);
     final esBatu = findInv(const ['es batu']);
-    final kopi = findInv(const ['espresso', 'kopi']);
+    final kopi = findInv(const ['beans', 'espresso', 'kopi']);
     final oat = findInv(const ['oat']);
     final cream = findInv(const ['cheese', 'cream']);
     final caramel = findInv(const ['caramel']);
-    final telur = findInv(const ['telur']);
-    final keju = findInv(const ['keju']);
 
     return [
       AddonGroupTemplate(
@@ -1533,38 +1364,6 @@ class DebugResetService {
           ),
         ],
       ),
-      AddonGroupTemplate(
-        groupId: 'grp_topping_makanan',
-        judul: 'Topping Makanan',
-        allowMultiple: true,
-        isRequired: false,
-        options: [
-          MenuAddonOption(
-            nama: 'Telur Mata Sapi',
-            harga: 5000,
-            inventoryItemId: telur?.itemId ?? '',
-            namaBahan: telur?.namaBahan ?? '',
-            jumlahPakai: telur != null ? 1 : 0,
-          ),
-          MenuAddonOption(
-            nama: 'Extra Keju / Saus',
-            harga: 4000,
-            inventoryItemId: keju?.itemId ?? '',
-            namaBahan: keju?.namaBahan ?? '',
-            jumlahPakai: keju != null ? 25 : 0,
-          ),
-        ],
-      ),
-    ];
-  }
-
-  /// Builds the full reusable add-on template list linked to [inventory].
-  static List<MenuAddonOption> buildLinkedAddonTemplates(
-    List<InventoryItem> inventory,
-  ) {
-    return [
-      ...buildLinkedDrinkAddons(inventory),
-      ...buildLinkedFoodAddons(inventory),
     ];
   }
 
@@ -1631,7 +1430,16 @@ class DebugResetService {
       _countCollection('menus').then((n) => existingMenuCount = n),
     ]);
 
-    if (currentSettings.addonGroups.isEmpty) {
+    final validInvIds = inventory.map((i) => i.itemId).toSet();
+    final hasBrokenAddonLinks = currentSettings.addonGroups.any(
+      (g) => g.options.any(
+        (o) =>
+            o.inventoryItemId.trim().isNotEmpty &&
+            !validInvIds.contains(o.inventoryItemId.trim()),
+      ),
+    );
+    if (currentSettings.addonGroups.isEmpty ||
+        (inventory.isNotEmpty && hasBrokenAddonLinks)) {
       await seedAddonGroups(inventoryCatalog: inventory);
     }
 
@@ -1666,9 +1474,6 @@ class DebugResetService {
           double adjustedStock = item.stokSaatIni;
           if (lower.contains('oat milk') || lower.contains('matcha')) {
             adjustedStock = 0;
-          } else if (lower.contains('kentang')) {
-            // Recipe uses 200g; 80g is insufficient for 1 serving.
-            adjustedStock = 80;
           }
           return item.copyWith(
             stokSaatIni: adjustedStock,
@@ -1687,18 +1492,10 @@ class DebugResetService {
       for (final menu in baseMenus)
         () {
           final lower = menu.nama.toLowerCase();
-          if (lower.contains('bomboloni')) {
+          if (lower.contains('earl grey')) {
             return menu.copyWith(
               branchId: cleanBranch,
               isAvailable: false,
-            );
-          }
-          if (lower.contains('cinnamon sugar puff') ||
-              lower.contains('honey soy chicken bowl')) {
-            return menu.copyWith(
-              branchId: cleanBranch,
-              isAvailable: true,
-              resep: const [],
             );
           }
           return menu.copyWith(branchId: cleanBranch);
@@ -1712,8 +1509,7 @@ class DebugResetService {
         labelVisual: 'Baru',
         hasSizeOption: false,
         deskripsi: 'Kopi seduh manual seasonal (resep belum dihubungkan).',
-        gambarUrl:
-            'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=900&h=750&q=80',
+        gambarUrl: 'asset:assets/debug_menus/iced_americano.jpg',
         isAvailable: true,
         resep: const [],
         branchId: cleanBranch,
@@ -1835,6 +1631,38 @@ class DebugResetService {
             ),
           )
           .toList();
+      final remappedRequiredGroups = menu.requiredGroups
+          ?.map(
+            (g) => g.copyWith(
+              options: g.options
+                  .map(
+                    (o) => o.copyWith(
+                      inventoryItemId:
+                          idMap[o.inventoryItemId] ?? o.inventoryItemId,
+                      dineInPackagingInventoryItemId:
+                          idMap[o.dineInPackagingInventoryItemId] ??
+                              o.dineInPackagingInventoryItemId,
+                      takeawayPackagingInventoryItemId:
+                          idMap[o.takeawayPackagingInventoryItemId] ??
+                              o.takeawayPackagingInventoryItemId,
+                    ),
+                  )
+                  .toList(),
+            ),
+          )
+          .toList();
+      final remappedComboRules = menu.requiredCombinationRules
+          .map(
+            (r) => r.copyWith(
+              dineInPackagingInventoryItemId:
+                  idMap[r.dineInPackagingInventoryItemId] ??
+                      r.dineInPackagingInventoryItemId,
+              takeawayPackagingInventoryItemId:
+                  idMap[r.takeawayPackagingInventoryItemId] ??
+                      r.takeawayPackagingInventoryItemId,
+            ),
+          )
+          .toList();
       final remappedAddons = menu.customAddons
           ?.map(
             (a) => a.copyWith(
@@ -1850,6 +1678,8 @@ class DebugResetService {
         branchId: seedMenusAsGlobal ? '' : cleanBranch,
         resep: remappedRecipe,
         variants: remappedVariants,
+        requiredGroups: remappedRequiredGroups,
+        requiredCombinationRules: remappedComboRules,
         customAddons: remappedAddons,
         takeawayPackagingInventoryItemId: remappedTakeawayInv,
       );

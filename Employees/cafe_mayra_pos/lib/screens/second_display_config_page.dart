@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../services/window_launcher.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/media_gallery_dialog.dart';
+import '../widgets/searchable_keyword_dropdown.dart';
 import '../widgets/unsaved_settings_bar.dart';
 import 'customer_display_window_page.dart';
 
@@ -46,8 +47,11 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
   late List<DisplayCustomSlide> _customSlides;
   bool _saving = false;
   bool _previewSplitQris = false;
+  bool _syncing = false;
 
-  void _onTextChanged() => setState(() {});
+  void _onTextChanged() {
+    if (!_syncing && mounted) setState(() {});
+  }
 
   Widget _bezelTab({
     required String label,
@@ -86,31 +90,36 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
   @override
   void didUpdateWidget(covariant SecondDisplayConfigPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.settings != widget.settings && !_saving) {
+    if (oldWidget.settings != widget.settings && !_saving && !_hasChanges) {
       _syncFromWidget(widget.settings);
     }
   }
 
   void _syncFromWidget(CafeSettings s) {
-    _baseline = s;
-    _titleCtrl.text = s.displayTitle;
-    _welcomeCtrl.text = s.displayWelcomeMessage;
-    _showShowcase = s.displayShowShowcase;
-    _showMenus = s.displayShowMenus;
-    _showQrisConfirm = s.displayShowQrisConfirmButton;
-    _transition = const ['slide', 'fade', 'scale', 'flip']
-            .contains(s.carouselTransition)
-        ? s.carouselTransition
-        : 'slide';
-    _intervalSeconds = const [2, 3, 4, 5, 8]
-            .contains(s.carouselIntervalSeconds)
-        ? s.carouselIntervalSeconds
-        : 4;
-    _durationMs = const [250, 450, 700, 1000]
-            .contains(s.carouselTransitionDurationMs)
-        ? s.carouselTransitionDurationMs
-        : 450;
-    _customSlides = List<DisplayCustomSlide>.from(s.displayCustomSlides);
+    _syncing = true;
+    try {
+      _baseline = s;
+      _titleCtrl.text = s.displayTitle;
+      _welcomeCtrl.text = s.displayWelcomeMessage;
+      _showShowcase = s.displayShowShowcase;
+      _showMenus = s.displayShowMenus;
+      _showQrisConfirm = s.displayShowQrisConfirmButton;
+      _transition = const ['slide', 'fade', 'scale', 'flip']
+              .contains(s.carouselTransition)
+          ? s.carouselTransition
+          : 'slide';
+      _intervalSeconds = const [2, 3, 4, 5, 8]
+              .contains(s.carouselIntervalSeconds)
+          ? s.carouselIntervalSeconds
+          : 4;
+      _durationMs = const [250, 450, 700, 1000]
+              .contains(s.carouselTransitionDurationMs)
+          ? s.carouselTransitionDurationMs
+          : 450;
+      _customSlides = List<DisplayCustomSlide>.from(s.displayCustomSlides);
+    } finally {
+      _syncing = false;
+    }
   }
 
   @override
@@ -742,20 +751,19 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                   children: [
                     SizedBox(
                       width: 225,
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _transition,
-                        isExpanded: true,
+                      child: SearchableKeywordDropdown<String>(
+                        value: _transition,
                         decoration:
                             const InputDecoration(labelText: 'Efek Transisi'),
-                        items: const [
-                          DropdownMenuItem(
-                              value: 'slide', child: Text('Slide (Geser)')),
-                          DropdownMenuItem(
-                              value: 'fade', child: Text('Fade (Pudar)')),
-                          DropdownMenuItem(
-                              value: 'scale', child: Text('Zoom (Skala)')),
-                          DropdownMenuItem(
-                              value: 'flip', child: Text('Flip 3D (Putar)')),
+                        options: const [
+                          SearchableKeywordOption(
+                              value: 'slide', label: 'Slide (Geser)'),
+                          SearchableKeywordOption(
+                              value: 'fade', label: 'Fade (Pudar)'),
+                          SearchableKeywordOption(
+                              value: 'scale', label: 'Zoom (Skala)'),
+                          SearchableKeywordOption(
+                              value: 'flip', label: 'Flip 3D (Putar)'),
                         ],
                         onChanged: (v) {
                           if (v != null) setState(() => _transition = v);
@@ -764,20 +772,19 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                     ),
                     SizedBox(
                       width: 210,
-                      child: DropdownButtonFormField<int>(
-                        initialValue: _durationMs,
-                        isExpanded: true,
+                      child: SearchableKeywordDropdown<int>(
+                        value: _durationMs,
                         decoration: const InputDecoration(
                             labelText: 'Kecepatan Transisi'),
-                        items: const [
-                          DropdownMenuItem(
-                              value: 250, child: Text('Cepat (250 ms)')),
-                          DropdownMenuItem(
-                              value: 450, child: Text('Normal (450 ms)')),
-                          DropdownMenuItem(
-                              value: 700, child: Text('Halus (700 ms)')),
-                          DropdownMenuItem(
-                              value: 1000, child: Text('Lambat (1000 ms)')),
+                        options: const [
+                          SearchableKeywordOption(
+                              value: 250, label: 'Cepat (250 ms)'),
+                          SearchableKeywordOption(
+                              value: 450, label: 'Normal (450 ms)'),
+                          SearchableKeywordOption(
+                              value: 700, label: 'Halus (700 ms)'),
+                          SearchableKeywordOption(
+                              value: 1000, label: 'Lambat (1000 ms)'),
                         ],
                         onChanged: (v) {
                           if (v != null) setState(() => _durationMs = v);
@@ -786,17 +793,16 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                     ),
                     SizedBox(
                       width: 195,
-                      child: DropdownButtonFormField<int>(
-                        initialValue: _intervalSeconds,
-                        isExpanded: true,
+                      child: SearchableKeywordDropdown<int>(
+                        value: _intervalSeconds,
                         decoration: const InputDecoration(
                             labelText: 'Interval Ganti Slide'),
-                        items: const [
-                          DropdownMenuItem(value: 2, child: Text('2 detik')),
-                          DropdownMenuItem(value: 3, child: Text('3 detik')),
-                          DropdownMenuItem(value: 4, child: Text('4 detik')),
-                          DropdownMenuItem(value: 5, child: Text('5 detik')),
-                          DropdownMenuItem(value: 8, child: Text('8 detik')),
+                        options: const [
+                          SearchableKeywordOption(value: 2, label: '2 detik'),
+                          SearchableKeywordOption(value: 3, label: '3 detik'),
+                          SearchableKeywordOption(value: 4, label: '4 detik'),
+                          SearchableKeywordOption(value: 5, label: '5 detik'),
+                          SearchableKeywordOption(value: 8, label: '8 detik'),
                         ],
                         onChanged: (v) {
                           if (v != null) setState(() => _intervalSeconds = v);
@@ -809,10 +815,10 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
             ),
           ),
         ),
+                    SizedBox(height: dirty ? 96 : 24),
                   ],
                 ),
               ),
-            if (dirty) const SizedBox(height: 84),
           ],
         ),
         UnsavedSettingsBar(

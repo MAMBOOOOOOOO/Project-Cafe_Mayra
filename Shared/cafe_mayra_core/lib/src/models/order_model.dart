@@ -31,7 +31,6 @@ class OrderItem {
 
   int get clampedDoneQty => doneQty.clamp(0, qty);
   int get remainingQty => (qty - clampedDoneQty).clamp(0, qty);
-  bool get isDone => qty > 0 && clampedDoneQty >= qty;
 
   bool hasSameCustomization(OrderItem other) {
     if (menuId != other.menuId ||
@@ -222,6 +221,31 @@ class OrderModel {
 
   bool get isAllItemsPrepared =>
       totalItemsCount > 0 && completedUnitsCount >= totalItemsCount;
+
+  /// Returns `true` when this order was placed by a guest (POS walk-in /
+  /// guest checkout without registered UID, a guest `AppUser`, or tagged
+  /// with `(Guest)`).
+  bool isGuestOrder({Set<String> guestUserIds = const {}}) {
+    final id = customerId.trim();
+    final lowerName = customerName.trim().toLowerCase();
+    return id.isEmpty ||
+        id == 'walk_in' ||
+        id.startsWith('guest_') ||
+        guestUserIds.contains(id) ||
+        lowerName.endsWith('(guest)') ||
+        lowerName == 'guest' ||
+        lowerName == 'akun guest' ||
+        lowerName == 'pelanggan umum' ||
+        lowerName == 'tamu';
+  }
+
+  /// Standardized customer display label for financial & sales reports:
+  /// all guest orders regardless of custom name are unified as `'Guest'`.
+  String reportCustomerLabel({Set<String> guestUserIds = const {}}) {
+    if (isGuestOrder(guestUserIds: guestUserIds)) return 'Guest';
+    final clean = customerName.trim();
+    return clean.isEmpty ? 'Guest' : clean;
+  }
 
   OrderModel copyWith({
     List<OrderItem>? items,

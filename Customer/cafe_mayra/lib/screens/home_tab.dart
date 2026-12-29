@@ -119,7 +119,7 @@ class _HomeTabState extends State<HomeTab> {
         priorItems.addAll(items);
       }
     }
-    final hasDiscount = allMenus.any((m) => m.hasDiscount);
+    final hasDiscount = allMenus.any((m) => m.hasAnyDiscount);
     final latestOrder = _latestActiveOrder;
 
     return LayoutBuilder(
@@ -368,33 +368,6 @@ class _HomeTabState extends State<HomeTab> {
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: CustomerColors.activePill,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: CustomerColors.border),
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.local_cafe_rounded,
-                  size: 14,
-                  color: CustomerColors.caramel,
-                ),
-                SizedBox(width: 5),
-                Text(
-                  'Cafe Mayra',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: CustomerColors.espresso,
-                  ),
-                ),
-              ],
             ),
           ),
         ],

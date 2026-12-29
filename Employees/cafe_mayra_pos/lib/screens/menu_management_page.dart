@@ -2,7 +2,10 @@ import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/media_gallery_dialog.dart';
+import '../widgets/pos_action_button.dart';
 import '../widgets/relation_blocked_dialog.dart';
+import '../widgets/resizable_table.dart';
+import '../widgets/searchable_keyword_dropdown.dart';
 
 class MenuManagementPage extends StatefulWidget {
   const MenuManagementPage({
@@ -56,10 +59,13 @@ class MenuManagementPage extends StatefulWidget {
 class _MenuManagementPageState extends State<MenuManagementPage> {
   String _search = '';
   String _categoryFilter = 'Semua';
+  bool _onlyNeedsAttention = false;
+  final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _listScrollCtrl = SmoothScrollController();
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _listScrollCtrl.dispose();
     super.dispose();
   }
@@ -379,10 +385,41 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
   Widget build(BuildContext context) {
     final branchMenus = _branchMenus;
     final branchInventory = _branchInventory;
+    final invById = InventoryItem.buildLookupMap(branchInventory);
     final configuredCategories = widget.settings.resolveCatalogCategories(
       branchMenus.expand((m) => m.resolvedCategories),
     );
-    final discountCount = branchMenus.where((m) => m.hasDiscount).length;
+    final discountCount = branchMenus.where((m) => m.hasAnyDiscount).length;
+    final availableCount = branchMenus.where((m) => m.isAvailable).length;
+
+    int missingRecipeCount = 0;
+    int outOfStockCount = 0;
+    final servingsById = <String, int?>{};
+    final hppById = <String, double>{};
+    bool needsAttention(MenuItemModel m) {
+      final noRecipe = m.resep.isEmpty;
+      final s = servingsById[m.menuId];
+      final outOfStock = !noRecipe && s != null && s <= 0;
+      return noRecipe || outOfStock;
+    }
+
+    for (final m in branchMenus) {
+      final s = m.maxServingsFromInventory(
+        branchInventory,
+        inventoryById: invById,
+      );
+      servingsById[m.menuId] = s;
+      hppById[m.menuId] = m.calculateHpp(
+        branchInventory,
+        inventoryById: invById,
+      );
+      if (m.resep.isEmpty) {
+        missingRecipeCount++;
+      } else if (s != null && s <= 0) {
+        outOfStockCount++;
+      }
+    }
+    final attentionCount = missingRecipeCount + outOfStockCount;
 
     final categories = <String>[
       'Semua',
@@ -394,9 +431,10 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
         categories.contains(_categoryFilter) ? _categoryFilter : 'Semua';
 
     final filtered = branchMenus.where((m) {
+      if (_onlyNeedsAttention && !needsAttention(m)) return false;
       final matchCat = switch (activeFilter) {
         'Semua' => true,
-        'Diskon' => m.hasDiscount,
+        'Diskon' => m.hasAnyDiscount,
         _ => m.hasCategory(activeFilter),
       };
       final q = _search.trim().toLowerCase();
@@ -407,405 +445,1143 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
     }).toList();
 
     return Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Clean Editorial Header (aligned with Laporan & HPP and Manajemen Stok)
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
+            spacing: 16,
             runSpacing: 10,
             children: [
-              const Text(
-                'Kelola Menu, Resep & Ketersediaan',
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Katalog Menu',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                      color: PosColors.espresso,
+                    ),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'Kelola daftar menu, resep HPP, margin jual, promo, dan ketersediaan cabang.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: PosColors.mutedText,
+                    ),
+                  ),
+                ],
               ),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   if (branchMenus.isEmpty)
                     OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 38),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                      ),
                       onPressed: _seedSampleData,
-                      icon: const Icon(Icons.auto_awesome),
+                      icon: const Icon(Icons.auto_awesome, size: 16),
                       label: const Text('Muat Menu Contoh'),
                     ),
                   OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: PosColors.espresso,
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
                     onPressed: _openCategoryManager,
-                    icon: const Icon(Icons.category_outlined),
+                    icon: const Icon(Icons.category_outlined, size: 16),
                     label: const Text('Kelola Kategori'),
                   ),
                   OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: PosColors.espresso,
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
                     onPressed: _openMediaGallery,
-                    icon: const Icon(Icons.photo_library_outlined),
+                    icon: const Icon(Icons.photo_library_outlined, size: 16),
                     label: const Text('Lihat Foto'),
                   ),
                   FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: PosColors.espresso,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
                     onPressed: () => _openEditor(),
-                    icon: const Icon(Icons.add),
+                    icon: const Icon(Icons.add_rounded, size: 18),
                     label: const Text('Tambah Menu'),
                   ),
                 ],
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          TextField(
-            onChanged: (v) => setState(() => _search = v),
-            decoration: const InputDecoration(
-              hintText: 'Cari nama menu atau kategori...',
-              prefixIcon: Icon(Icons.search),
-            ),
+          const SizedBox(height: 14),
+
+          // 4 Balanced Quiet KPI Cards
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 880;
+              final cards = [
+                _buildMenuKpiCard(
+                  title: 'Total Menu',
+                  icon: Icons.restaurant_menu_outlined,
+                  accentColor: PosColors.caramel,
+                  value: '${branchMenus.length} menu',
+                  subtitle: '${configuredCategories.length} kategori terdaftar',
+                  highlight: true,
+                  onTap: () => setState(() {
+                    _categoryFilter = 'Semua';
+                    _onlyNeedsAttention = false;
+                  }),
+                ),
+                _buildMenuKpiCard(
+                  title: 'Menu Tersedia',
+                  icon: Icons.check_circle_outline_rounded,
+                  accentColor: PosColors.sage,
+                  value: '$availableCount tersedia',
+                  valueColor: PosColors.sage,
+                  subtitle:
+                      '${branchMenus.length - availableCount} nonaktif / habis',
+                ),
+                _buildMenuKpiCard(
+                  title: 'Sedang Diskon',
+                  icon: Icons.local_offer_outlined,
+                  accentColor:
+                      discountCount > 0 ? PosColors.danger : PosColors.mutedText,
+                  value: '$discountCount menu',
+                  valueColor:
+                      discountCount > 0 ? PosColors.danger : PosColors.espresso,
+                  subtitle: discountCount > 0
+                      ? 'Klik untuk filter menu promo'
+                      : 'Belum ada promo aktif',
+                  activeBorder: activeFilter == 'Diskon' && !_onlyNeedsAttention,
+                  onTap: () => setState(() {
+                    _onlyNeedsAttention = false;
+                    _categoryFilter =
+                        _categoryFilter == 'Diskon' ? 'Semua' : 'Diskon';
+                  }),
+                ),
+                _buildMenuKpiCard(
+                  title: 'Perlu Perhatian',
+                  icon: Icons.warning_amber_rounded,
+                  accentColor:
+                      attentionCount > 0 ? PosColors.amber : PosColors.sage,
+                  value: '$attentionCount menu',
+                  valueColor:
+                      attentionCount > 0 ? PosColors.danger : PosColors.sage,
+                  subtitle: attentionCount > 0
+                      ? '$missingRecipeCount belum resep • $outOfStockCount bahan habis'
+                      : 'Semua resep & stok siap',
+                  activeBorder: _onlyNeedsAttention,
+                  onTap: () => setState(() {
+                    _onlyNeedsAttention = !_onlyNeedsAttention;
+                    if (_onlyNeedsAttention) _categoryFilter = 'Semua';
+                  }),
+                ),
+              ];
+              if (isWide) {
+                return IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (int i = 0; i < cards.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 12),
+                        Expanded(child: cards[i]),
+                      ],
+                    ],
+                  ),
+                );
+              }
+              final cols = constraints.maxWidth >= 520 ? 2 : 1;
+              const gap = 10.0;
+              final cardW = (constraints.maxWidth - gap * (cols - 1)) / cols;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: cards
+                    .map((c) => SizedBox(width: cardW, child: c))
+                    .toList(),
+              );
+            },
           ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 38,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
+          const SizedBox(height: 14),
+
+          // Unified White Card: Category Chips + Compact Search + Structured Table
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: PosColors.border),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (int idx = 0; idx < categories.length; idx++) ...[
-                    if (idx > 0) const SizedBox(width: 8),
-                    if (categories[idx] == 'Diskon')
-                      CatalogCategoryChip(
-                        label: 'Diskon',
-                        icon: Icons.local_offer_rounded,
-                        accentColor: PosColors.danger,
-                        badgeCount: discountCount,
-                        selected: activeFilter == 'Diskon',
-                        onTap: () => setState(() => _categoryFilter = 'Diskon'),
-                      )
-                    else if (categories[idx] == 'Semua')
-                      CatalogCategoryChip(
-                        label: 'Semua',
-                        accentColor: PosColors.caramel,
-                        selected: activeFilter == 'Semua',
-                        onTap: () => setState(() => _categoryFilter = 'Semua'),
-                      )
-                    else
-                      CatalogCategoryChip(
-                        label: categories[idx],
-                        icon: widget.settings.iconForCategory(categories[idx]),
-                        accentColor:
-                            widget.settings.colorForCategory(categories[idx]),
-                        selected: activeFilter == categories[idx],
-                        onTap: () =>
-                            setState(() => _categoryFilter = categories[idx]),
-                      ),
-                  ],
+                  // Integrated Toolbar
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    child: LayoutBuilder(
+                      builder: (context, tb) {
+                        final wideBar = tb.maxWidth >= 760;
+                        final chipsRow = SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (int idx = 0; idx < categories.length; idx++) ...[
+                                if (idx > 0) const SizedBox(width: 8),
+                                if (categories[idx] == 'Diskon')
+                                  CatalogCategoryChip(
+                                    label: 'Diskon',
+                                    icon: Icons.local_offer_rounded,
+                                    accentColor: PosColors.danger,
+                                    badgeCount: discountCount,
+                                    selected: activeFilter == 'Diskon' &&
+                                        !_onlyNeedsAttention,
+                                    onTap: () => setState(() {
+                                      _onlyNeedsAttention = false;
+                                      _categoryFilter = 'Diskon';
+                                    }),
+                                  )
+                                else if (categories[idx] == 'Semua')
+                                  CatalogCategoryChip(
+                                    label: 'Semua',
+                                    accentColor: PosColors.caramel,
+                                    selected: activeFilter == 'Semua' &&
+                                        !_onlyNeedsAttention,
+                                    onTap: () => setState(() {
+                                      _onlyNeedsAttention = false;
+                                      _categoryFilter = 'Semua';
+                                    }),
+                                  )
+                                else
+                                  CatalogCategoryChip(
+                                    label: categories[idx],
+                                    icon: widget.settings
+                                        .iconForCategory(categories[idx]),
+                                    accentColor: widget.settings
+                                        .colorForCategory(categories[idx]),
+                                    selected: activeFilter == categories[idx] &&
+                                        !_onlyNeedsAttention,
+                                    onTap: () => setState(() {
+                                      _onlyNeedsAttention = false;
+                                      _categoryFilter = categories[idx];
+                                    }),
+                                  ),
+                              ],
+                              if (_onlyNeedsAttention) ...[
+                                const SizedBox(width: 8),
+                                InputChip(
+                                  selected: true,
+                                  showCheckmark: false,
+                                  selectedColor: PosColors.danger,
+                                  deleteIconColor: Colors.white,
+                                  visualDensity: VisualDensity.compact,
+                                  label: const Text(
+                                    'Filter: Perlu Perhatian',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  onDeleted: () => setState(
+                                    () => _onlyNeedsAttention = false,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        );
+
+                        final searchField = SizedBox(
+                          width: wideBar ? 260 : double.infinity,
+                          height: 36,
+                          child: TextField(
+                            controller: _searchCtrl,
+                            onChanged: (v) => setState(() => _search = v),
+                            style: const TextStyle(fontSize: 13),
+                            decoration: InputDecoration(
+                              hintText: 'Cari nama menu atau kategori...',
+                              hintStyle: const TextStyle(
+                                fontSize: 12.5,
+                                color: PosColors.mutedText,
+                              ),
+                              isDense: true,
+                              filled: true,
+                              fillColor: const Color(0xFFFAF7F2),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                size: 17,
+                                color: PosColors.mutedText,
+                              ),
+                              prefixIconConstraints: const BoxConstraints(
+                                minWidth: 34,
+                                minHeight: 34,
+                              ),
+                              suffixIcon: _search.isNotEmpty
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: Center(
+                                        widthFactor: 1,
+                                        child: PosIconActionButton.clear(
+                                          tooltip: 'Hapus pencarian',
+                                          onPressed: () {
+                                            _searchCtrl.clear();
+                                            setState(() => _search = '');
+                                          },
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(
+                                  color: PosColors.border,
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(
+                                  color: PosColors.border,
+                                ),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: const BorderSide(
+                                  color: PosColors.caramel,
+                                  width: 1.4,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+
+                        if (wideBar) {
+                          return Row(
+                            children: [
+                              Expanded(child: chipsRow),
+                              const SizedBox(width: 12),
+                              searchField,
+                            ],
+                          );
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            searchField,
+                            const SizedBox(height: 10),
+                            chipsRow,
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                  const Divider(height: 1, color: PosColors.border),
+
+                  // Structured Menu Table / Compact List
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? _buildMenuEmptyState(
+                            activeFilter == 'Diskon'
+                                ? 'Belum ada menu dengan diskon katalog aktif.'
+                                : _onlyNeedsAttention
+                                    ? 'Semua menu sudah memiliki resep dan stok bahan cukup.'
+                                    : 'Belum ada data menu.',
+                          )
+                        : _buildMenuTable(
+                            filtered,
+                            hppById: hppById,
+                            servingsById: servingsById,
+                          ),
+                  ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: filtered.isEmpty
-                ? Center(
-                    child: Text(
-                      activeFilter == 'Diskon'
-                          ? 'Belum ada menu dengan diskon katalog aktif.'
-                          : 'Belum ada data menu.',
-                      style: const TextStyle(color: PosColors.mutedText),
-                    ),
-                  )
-                : Builder(
-                    builder: (context) {
-                      final invById =
-                          InventoryItem.buildLookupMap(branchInventory);
-                      return ListView.separated(
-                        controller: _listScrollCtrl,
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (_, idx) {
-                          final m = filtered[idx];
-                          final hasRecipe = m.resep.isNotEmpty;
-                          final servings = m.maxServingsFromInventory(
-                            branchInventory,
-                            inventoryById: invById,
-                          );
-                          final hpp = m.calculateHpp(
-                            branchInventory,
-                            inventoryById: invById,
-                          );
-                          final isDrink =
-                              widget.settings.menuUsesDrinkOptions(m);
-                          final addons =
-                              widget.settings.resolveAddonsForMenu(m);
-                          final variants =
-                              m.effectiveVariants(isDrink: isDrink);
-                          final catColor = widget.settings
-                              .colorForCategory(m.kategori);
-                          final catIcon = widget.settings
-                              .iconForCategory(m.kategori);
-                      return LayoutBuilder(
-                        builder: (context, cardC) {
-                          final compact = cardC.maxWidth < 640;
-                          final actions = Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    m.isAvailable ? 'Tersedia' : 'Habis',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: m.isAvailable
-                                          ? PosColors.sage
-                                          : PosColors.danger,
-                                    ),
-                                  ),
-                                  Switch(
-                                    value: m.isAvailable,
-                                    onChanged: (v) {
-                                      if (widget.onToggleAvailability != null) {
-                                        widget.onToggleAvailability!(
-                                            m.menuId, v);
-                                      } else {
-                                        widget.menuRepo?.toggleAvailability(
-                                            m.menuId, v);
-                                      }
-                                    },
-                                  ),
-                                ],
-                              ),
-                              IconButton(
-                                tooltip: 'Edit Menu & Resep',
-                                onPressed: () => _openEditor(m),
-                                icon: const Icon(Icons.edit_outlined),
-                              ),
-                              IconButton(
-                                tooltip: 'Hapus',
-                                onPressed: () => _confirmDelete(m),
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  color: PosColors.danger,
-                                ),
-                              ),
-                            ],
-                          );
-                          return Card(
-                            child: Column(
-                              children: [
-                                ListTile(
-                          leading: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: Container(
-                              width: 48,
-                              height: 48,
-                              color: m.isAvailable
-                                  ? catColor.withValues(alpha: 0.14)
-                                  : Colors.grey.shade200,
-                              child: m.gambarUrl.isNotEmpty
-                                  ? CafeImageView(
-                                      source: m.gambarUrl,
-                                      fit: BoxFit.cover,
-                                      cacheWidth: 140,
-                                      fallback: Icon(
-                                        catIcon,
-                                        color: m.isAvailable
-                                            ? catColor
-                                            : Colors.grey,
-                                      ),
-                                    )
-                                  : Icon(
-                                      catIcon,
-                                      color: m.isAvailable
-                                          ? catColor
-                                          : Colors.grey,
-                                    ),
-                            ),
-                          ),
-                          title: Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: 8,
-                            runSpacing: 4,
-                            children: [
-                              Text(
-                                m.nama,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              if (m.labelVisual.isNotEmpty)
-                                _buildVisualLabelChip(m.labelVisual),
-                            ],
-                          ),
-                          subtitle: Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: 8,
-                            runSpacing: 4,
-                            children: [
-                              for (final cat in m.resolvedCategories)
-                                CatalogCategoryBadge(
-                                  label: cat,
-                                  icon: widget.settings.iconForCategory(cat),
-                                  color: widget.settings.colorForCategory(cat),
-                                ),
-                              if (m.hasDiscount) ...[
-                                Text(
-                                  CurrencyFormatter.formatIdr(m.harga),
-                                  style: const TextStyle(
-                                    decoration: TextDecoration.lineThrough,
-                                    color: PosColors.mutedText,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                Text(
-                                  CurrencyFormatter.formatIdr(
-                                      m.hargaSetelahDiskon),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: PosColors.danger,
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color:
-                                        PosColors.danger.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    m.discountBadgeLabel,
-                                    style: const TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: PosColors.danger,
-                                    ),
-                                  ),
-                                ),
-                              ] else
-                                Text(CurrencyFormatter.formatIdr(m.harga)),
-                              if (hpp > 0)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: PosColors.espresso
-                                        .withValues(alpha: 0.08),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    'HPP ${CurrencyFormatter.formatIdr(hpp)}',
-                                    style: const TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: PosColors.espresso,
-                                    ),
-                                  ),
-                                ),
-                              if (variants.length > 1 || addons.isNotEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: PosColors.caramel
-                                        .withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    [
-                                      if (variants.length > 1)
-                                        '${variants.length} varian',
-                                      if (addons.isNotEmpty)
-                                        '${addons.length} add-on',
-                                    ].join(' • '),
-                                    style: const TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: PosColors.caramel,
-                                    ),
-                                  ),
-                                ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: hasRecipe
-                                      ? PosColors.sage.withValues(alpha: 0.12)
-                                      : const Color(0xFFFEF08A),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  hasRecipe
-                                      ? '${m.resep.length} bahan resep'
-                                      : 'Belum ada resep',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: hasRecipe
-                                        ? PosColors.sage
-                                        : const Color(0xFFA16207),
-                                  ),
-                                ),
-                              ),
-                              if (servings != null)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: servings <= 0
-                                        ? PosColors.danger
-                                            .withValues(alpha: 0.14)
-                                        : servings <= 5
-                                            ? PosColors.amber
-                                                .withValues(alpha: 0.16)
-                                            : PosColors.softCream,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    servings <= 0
-                                        ? 'Bahan habis'
-                                        : servings <= 5
-                                            ? 'Sisa $servings porsi'
-                                            : 'Estimasi $servings porsi',
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: servings <= 0
-                                          ? PosColors.danger
-                                          : servings <= 5
-                                              ? PosColors.amber
-                                              : PosColors.mutedText,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                                  trailing: compact ? null : actions,
-                                ),
-                                if (compact)
-                                  Padding(
-                                    padding:
-                                        const EdgeInsets.fromLTRB(16, 0, 12, 8),
-                                    child: Align(
-                                      alignment: Alignment.centerRight,
-                                      child: actions,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  );
-                    },
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMenuKpiCard({
+    required String title,
+    required IconData icon,
+    required Color accentColor,
+    required String value,
+    required String subtitle,
+    Color? valueColor,
+    bool highlight = false,
+    bool activeBorder = false,
+    VoidCallback? onTap,
+  }) {
+    final content = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+      decoration: BoxDecoration(
+        color: highlight ? const Color(0xFFFFFBF7) : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: activeBorder
+              ? PosColors.espresso
+              : highlight
+                  ? PosColors.caramel.withValues(alpha: 0.42)
+                  : PosColors.border,
+          width: activeBorder ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Icon(icon, size: 14, color: accentColor),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: PosColors.mutedText,
                   ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.3,
+              color: valueColor ?? PosColors.espresso,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11.5,
+              color: PosColors.mutedText,
+              fontWeight: FontWeight.w500,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (onTap == null) return content;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onTap, child: content),
+    );
+  }
+
+  Widget _buildMenuEmptyState(String message) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: PosColors.softCream,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.restaurant_menu_outlined,
+              size: 22,
+              color: PosColors.mutedText,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: PosColors.mutedText,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _toggleMenuAvailability(MenuItemModel m, bool next) {
+    if (widget.onToggleAvailability != null) {
+      widget.onToggleAvailability!(m.menuId, next);
+    } else {
+      widget.menuRepo?.toggleAvailability(m.menuId, next);
+    }
+  }
+
+  Widget _buildMenuTable(
+    List<MenuItemModel> items, {
+    required Map<String, double> hppById,
+    required Map<String, int?> servingsById,
+  }) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final isTable = box.maxWidth >= 920;
+        if (!isTable) {
+          return ListView.separated(
+            controller: _listScrollCtrl,
+            padding: EdgeInsets.zero,
+            itemCount: items.length,
+            separatorBuilder: (_, _) =>
+                const Divider(height: 1, color: PosColors.border),
+            itemBuilder: (_, idx) => _buildCompactMenuRow(
+              items[idx],
+              hpp: hppById[items[idx].menuId] ?? 0,
+              servings: servingsById[items[idx].menuId],
+            ),
+          );
+        }
+
+        return ResizableDataTable(
+          columns: const [
+            ResizableTableColumn(
+              label: 'PRODUK & KATEGORI',
+              initialFraction: 0.34,
+              minWidth: 210,
+            ),
+            ResizableTableColumn(
+              label: 'HARGA JUAL',
+              initialFraction: 0.14,
+              minWidth: 110,
+              align: TextAlign.right,
+            ),
+            ResizableTableColumn(
+              label: 'HPP & MARGIN',
+              initialFraction: 0.14,
+              minWidth: 110,
+              align: TextAlign.right,
+            ),
+            ResizableTableColumn(
+              label: 'RESEP & STOK',
+              initialFraction: 0.16,
+              minWidth: 125,
+            ),
+            ResizableTableColumn(
+              label: 'STATUS',
+              initialFraction: 0.13,
+              minWidth: 140,
+              align: TextAlign.center,
+            ),
+            ResizableTableColumn(
+              label: 'AKSI',
+              initialFraction: 0.09,
+              minWidth: 88,
+              align: TextAlign.right,
+            ),
+          ],
+          itemCount: items.length,
+          scrollController: _listScrollCtrl,
+          rowBackgroundBuilder: (idx) {
+            final m = items[idx];
+            final s = servingsById[m.menuId];
+            final isAttention = m.resep.isEmpty || (s != null && s <= 0);
+            return isAttention
+                ? PosColors.amber.withValues(alpha: 0.03)
+                : null;
+          },
+          rowCellsBuilder: (_, idx) => _buildDesktopMenuCells(
+            items[idx],
+            hpp: hppById[items[idx].menuId] ?? 0,
+            servings: servingsById[items[idx].menuId],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMenuThumbnail(MenuItemModel m) {
+    final catColor = widget.settings.colorForCategory(m.kategori);
+    final catIcon = widget.settings.iconForCategory(m.kategori);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        width: 44,
+        height: 44,
+        color: m.isAvailable
+            ? catColor.withValues(alpha: 0.12)
+            : Colors.grey.shade200,
+        child: m.gambarUrl.isNotEmpty
+            ? CafeImageView(
+                source: m.gambarUrl,
+                fit: BoxFit.cover,
+                cacheWidth: 120,
+                fallback: Icon(
+                  catIcon,
+                  size: 20,
+                  color: m.isAvailable ? catColor : Colors.grey,
+                ),
+              )
+            : Icon(
+                catIcon,
+                size: 20,
+                color: m.isAvailable ? catColor : Colors.grey,
+              ),
+      ),
+    );
+  }
+
+  List<Widget> _buildDesktopMenuCells(
+    MenuItemModel m, {
+    required double hpp,
+    required int? servings,
+  }) {
+    final hasRecipe = m.resep.isNotEmpty;
+    final effectivePrice = m.hasDiscount ? m.hargaSetelahDiskon : m.harga;
+    final marginPct = (hpp > 0 && effectivePrice > 0)
+        ? ((effectivePrice - hpp) / effectivePrice * 100)
+        : null;
+
+    return [
+      // Col 1: Photo + Name + Label + Categories
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          _buildMenuThumbnail(m),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        m.nama,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: m.isAvailable
+                              ? PosColors.espresso
+                              : PosColors.mutedText,
+                        ),
+                      ),
+                    ),
+                    if (m.labelVisual.isNotEmpty) ...[
+                      const SizedBox(width: 7),
+                      _buildVisualLabelChip(m.labelVisual),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final cat in m.resolvedCategories)
+                      CatalogCategoryBadge(
+                        label: cat,
+                        icon: widget.settings.iconForCategory(cat),
+                        color: widget.settings.colorForCategory(cat),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+
+      // Col 2: Selling Price & Discount
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (m.hasDiscount) ...[
+            Text(
+              CurrencyFormatter.formatIdr(m.hargaSetelahDiskon),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: PosColors.danger,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+            const SizedBox(height: 2),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    CurrencyFormatter.formatIdr(m.harga),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      decoration: TextDecoration.lineThrough,
+                      fontSize: 11,
+                      color: PosColors.mutedText,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: PosColors.danger.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    m.discountBadgeLabel,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: PosColors.danger,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (m.hasSizeSpecificDiscount) ...[
+            Text(
+              CurrencyFormatter.formatIdr(m.harga),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: PosColors.espresso,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+            const SizedBox(height: 2),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: 1,
+              ),
+              decoration: BoxDecoration(
+                color: PosColors.danger.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                'Per Size ${m.effectiveDiscountBadgeLabel}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: PosColors.danger,
+                ),
+              ),
+            ),
+          ] else
+            Text(
+              CurrencyFormatter.formatIdr(m.harga),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: PosColors.espresso,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+        ],
+      ),
+
+      // Col 3: HPP & Margin
+      hpp > 0
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  CurrencyFormatter.formatIdr(hpp),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: PosColors.espresso,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+                if (marginPct != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    'Margin ${marginPct.toStringAsFixed(0)}%',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: marginPct >= 50
+                          ? PosColors.sage
+                          : marginPct >= 25
+                              ? PosColors.amber
+                              : PosColors.danger,
+                      fontFeatures: const [
+                        FontFeature.tabularFigures(),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            )
+          : const Text(
+              '—',
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: PosColors.mutedText,
+              ),
+            ),
+
+      // Col 4: Recipe & Estimated Servings
+      !hasRecipe
+          ? Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 3,
+              ),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF08A),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Text(
+                'Belum ada resep',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFFA16207),
+                ),
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${m.resep.length} bahan resep',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: PosColors.espresso,
+                  ),
+                ),
+                if (servings != null) ...[
+                  const SizedBox(height: 3),
+                  if (servings <= 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: PosColors.danger.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Text(
+                        'Bahan habis',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: PosColors.danger,
+                        ),
+                      ),
+                    )
+                  else if (servings <= 5)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: PosColors.amber.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Sisa $servings porsi',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: PosColors.amber,
+                        ),
+                      ),
+                    )
+                  else
+                    Text(
+                      'Estimasi $servings porsi',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: PosColors.mutedText,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                ],
+              ],
+            ),
+
+      // Col 5: Availability Toggle
+      Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(
+              m.isAvailable ? 'Tersedia' : 'Habis',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: m.isAvailable ? PosColors.sage : PosColors.danger,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Transform.scale(
+            scale: 0.86,
+            child: Switch(
+              value: m.isAvailable,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onChanged: (v) => _toggleMenuAvailability(m, v),
+            ),
+          ),
+        ],
+      ),
+
+      // Col 6: Actions
+      Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PosIconActionButton.neutral(
+            tooltip: 'Edit Menu & Resep',
+            icon: Icons.edit_outlined,
+            size: 34,
+            iconSize: 17,
+            onPressed: () => _openEditor(m),
+          ),
+          const SizedBox(width: 6),
+          PosIconActionButton.remove(
+            tooltip: 'Hapus',
+            icon: Icons.delete_outline,
+            size: 34,
+            onPressed: () => _confirmDelete(m),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  Widget _buildCompactMenuRow(
+    MenuItemModel m, {
+    required double hpp,
+    required int? servings,
+  }) {
+    final hasRecipe = m.resep.isNotEmpty;
+    final effectivePrice = m.hasDiscount ? m.hargaSetelahDiskon : m.harga;
+    final marginPct = (hpp > 0 && effectivePrice > 0)
+        ? ((effectivePrice - hpp) / effectivePrice * 100)
+        : null;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildMenuThumbnail(m),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          m.nama,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: PosColors.espresso,
+                          ),
+                        ),
+                        if (m.labelVisual.isNotEmpty)
+                          _buildVisualLabelChip(m.labelVisual),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (final cat in m.resolvedCategories)
+                          CatalogCategoryBadge(
+                            label: cat,
+                            icon: widget.settings.iconForCategory(cat),
+                            color: widget.settings.colorForCategory(cat),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    CurrencyFormatter.formatIdr(effectivePrice),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color:
+                          m.hasDiscount ? PosColors.danger : PosColors.espresso,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  if (m.hasDiscount)
+                    Text(
+                      m.discountBadgeLabel,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: PosColors.danger,
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (hpp > 0)
+                Text(
+                  'HPP ${CurrencyFormatter.formatIdr(hpp)}${marginPct != null ? ' • Margin ${marginPct.toStringAsFixed(0)}%' : ''}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: PosColors.mutedText,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              Text(
+                !hasRecipe
+                    ? 'Belum ada resep'
+                    : (servings != null && servings <= 0)
+                        ? 'Bahan habis'
+                        : '${m.resep.length} bahan resep${servings != null ? ' • Est. $servings porsi' : ''}',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: !hasRecipe
+                      ? const Color(0xFFA16207)
+                      : (servings != null && servings <= 0)
+                          ? PosColors.danger
+                          : PosColors.mutedText,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text(
+                m.isAvailable ? 'Tersedia' : 'Habis',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: m.isAvailable ? PosColors.sage : PosColors.danger,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Transform.scale(
+                scale: 0.86,
+                child: Switch(
+                  value: m.isAvailable,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onChanged: (v) => _toggleMenuAvailability(m, v),
+                ),
+              ),
+              const Spacer(),
+              PosIconActionButton.neutral(
+                tooltip: 'Edit Menu & Resep',
+                icon: Icons.edit_outlined,
+                size: 34,
+                iconSize: 17,
+                onPressed: () => _openEditor(m),
+              ),
+              const SizedBox(width: 6),
+              PosIconActionButton.remove(
+                tooltip: 'Hapus',
+                icon: Icons.delete_outline,
+                size: 34,
+                onPressed: () => _confirmDelete(m),
+              ),
+            ],
           ),
         ],
       ),
@@ -992,11 +1768,12 @@ class _CategoryManagerDialogState extends State<_CategoryManagerDialog> {
       setState(() => _errorMsg = 'Minimal harus ada 1 kategori katalog.');
       return;
     }
+    late final _EditableCategoryEntry removed;
     setState(() {
-      final removed = _entries.removeAt(idx);
-      removed.dispose();
+      removed = _entries.removeAt(idx);
       _errorMsg = null;
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => removed.dispose());
   }
 
   void _saveAll() {
@@ -1085,23 +1862,8 @@ class _CategoryManagerDialogState extends State<_CategoryManagerDialog> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Material(
-                    color: Colors.white,
-                    shape: const CircleBorder(),
-                    elevation: 1,
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () => Navigator.pop(context),
-                      child: const SizedBox(
-                        width: 36,
-                        height: 36,
-                        child: Icon(
-                          Icons.close_rounded,
-                          size: 18,
-                          color: PosColors.mutedText,
-                        ),
-                      ),
-                    ),
+                  PosIconActionButton.close(
+                    onPressed: () => Navigator.pop(context),
                   ),
                 ],
               ),
@@ -1462,13 +2224,18 @@ class _EditableRequiredOptionRow {
     this.dineInPackagingNamaBahan = '',
     this.takeawayPackagingInventoryItemId = '',
     this.takeawayPackagingNamaBahan = '',
+    this.discountMode = _MenuDiscountMode.none,
+    String discountText = '',
   })  : nameCtrl = TextEditingController(text: nama),
         priceCtrl = TextEditingController(text: hargaText),
-        qtyCtrl = TextEditingController(text: qtyText);
+        qtyCtrl = TextEditingController(text: qtyText),
+        discountCtrl = TextEditingController(text: discountText);
 
   final TextEditingController nameCtrl;
   final TextEditingController priceCtrl;
   final TextEditingController qtyCtrl;
+  final TextEditingController discountCtrl;
+  _MenuDiscountMode discountMode;
   String inventoryItemId;
   String namaBahan;
   String dineInPackagingInventoryItemId;
@@ -1480,6 +2247,23 @@ class _EditableRequiredOptionRow {
     nameCtrl.dispose();
     priceCtrl.dispose();
     qtyCtrl.dispose();
+    discountCtrl.dispose();
+  }
+}
+
+class _EditableVariantDiscountRow {
+  _EditableVariantDiscountRow({
+    required this.variant,
+    required this.discountMode,
+    String discountText = '',
+  }) : discountCtrl = TextEditingController(text: discountText);
+
+  final MenuVariantOption variant;
+  _MenuDiscountMode discountMode;
+  final TextEditingController discountCtrl;
+
+  void dispose() {
+    discountCtrl.dispose();
   }
 }
 
@@ -1555,6 +2339,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   late bool _isAvailable;
   late String _branchId;
   late _MenuDiscountMode _discountMode;
+  bool _perSizeDiscount = false;
+  final List<_EditableVariantDiscountRow> _variantDiscountRows = [];
   late List<RecipeIngredient> _recipes;
   String? _selectedInvId;
   String _addonInvId = '';
@@ -1644,6 +2430,26 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
           : legacyTakeawayName;
     }
 
+    if (e != null && (e.variants?.length ?? 0) > 1) {
+      for (final v in e.variants!) {
+        final mode = v.hasVariantDiscount
+            ? (v.diskonTipe == PromoType.nominal
+                ? _MenuDiscountMode.nominal
+                : _MenuDiscountMode.persen)
+            : _MenuDiscountMode.none;
+        _variantDiscountRows.add(
+          _EditableVariantDiscountRow(
+            variant: v,
+            discountMode: mode,
+            discountText: v.hasVariantDiscount
+                ? CurrencyFormatter.formatNumber(v.diskonNilai)
+                : '',
+          ),
+        );
+      }
+    }
+    _perSizeDiscount = e?.hasSizeSpecificDiscount ?? false;
+
     for (final group in e?.requiredGroups ?? const <AddonGroupTemplate>[]) {
       _requiredGroupRows.add(
         _EditableRequiredGroupRow(
@@ -1667,6 +2473,14 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                   takeawayPackagingInventoryItemId:
                       opt.takeawayPackagingInventoryItemId,
                   takeawayPackagingNamaBahan: opt.takeawayPackagingNamaBahan,
+                  discountMode: opt.hasOptionDiscount
+                      ? (opt.diskonTipe == PromoType.nominal
+                          ? _MenuDiscountMode.nominal
+                          : _MenuDiscountMode.persen)
+                      : _MenuDiscountMode.none,
+                  discountText: opt.hasOptionDiscount
+                      ? CurrencyFormatter.formatNumber(opt.diskonNilai)
+                      : '',
                 ),
               )
               .toList(),
@@ -1684,9 +2498,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     );
     _isAvailable = e?.isAvailable ?? true;
     final existingBranch = e?.branchId.trim() ?? '';
-    _branchId = existingBranch.isNotEmpty
-        ? existingBranch
-        : (widget.existing == null ? widget.activeBranchId.trim() : '');
+    // Default otomatis Global ('') untuk produk baru; produk lama tetap menjaga cabangnya.
+    _branchId = existingBranch;
     _recipes = List<RecipeIngredient>.from(e?.resep ?? const []);
     if (_scopedInventory.isNotEmpty) {
       final bahanBakuItems = _inventoryForCategory(InventoryCategory.bahanBaku);
@@ -1729,17 +2542,16 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     return filtered;
   }
 
-  DropdownMenuItem<String> _buildInventoryDropdownItem(
+  SearchableKeywordOption<String> _buildInventoryKeywordOption(
     InventoryItem inv,
     InventoryCategory preferred,
   ) {
     final suffix = inv.kategori == preferred ? '' : ' • ${inv.kategori.label}';
-    return DropdownMenuItem(
+    return SearchableKeywordOption<String>(
       value: inv.itemId,
-      child: Text(
-        '${inv.namaBahan} (${inv.satuan})$suffix',
-        overflow: TextOverflow.ellipsis,
-      ),
+      label: '${inv.namaBahan} (${inv.satuan})$suffix',
+      subtitle: inv.namaBrand.isNotEmpty ? inv.namaBrand : null,
+      keywords: [inv.namaBahan, inv.namaBrand, inv.satuan],
     );
   }
 
@@ -1750,6 +2562,9 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     _discountCtrl.dispose();
     for (final group in _requiredGroupRows) {
       group.dispose();
+    }
+    for (final row in _variantDiscountRows) {
+      row.dispose();
     }
     _addonNameCtrl.dispose();
     _addonPriceCtrl.dispose();
@@ -1809,6 +2624,15 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
             takeName = resolved.takeName;
           }
         }
+        final optDiscVal = _perSizeDiscount &&
+                opt.discountMode != _MenuDiscountMode.none
+            ? (opt.discountMode == _MenuDiscountMode.nominal
+                ? (InputValidators.parseRupiah(opt.discountCtrl.text) ?? 0)
+                : (InputValidators.parseDecimal(opt.discountCtrl.text) ?? 0))
+            : 0.0;
+        final optDiscTipe = opt.discountMode == _MenuDiscountMode.nominal
+            ? PromoType.nominal
+            : PromoType.persen;
         options.add(
           MenuAddonOption(
             nama: nama,
@@ -1825,6 +2649,8 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                 takeId.isNotEmpty ? _canonicalizeIdForMenu(takeId) : '',
             takeawayPackagingNamaBahan: takeId.isNotEmpty ? takeName : '',
             takeawayPackagingQty: 1,
+            diskonTipe: optDiscTipe,
+            diskonNilai: optDiscVal > 0 ? optDiscVal : 0,
           ),
         );
       }
@@ -1939,11 +2765,17 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
 
   Widget _buildRequiredCustomerGroupsSectionCard() {
     final allStock = _scopedInventory;
+    final hasTempPreset = _requiredGroupRows.any(
+      (g) => g.displayCtrl.text.trim().toLowerCase() == 'temperatur',
+    );
+    final hasSizePreset = _requiredGroupRows.any(
+      (g) => g.displayCtrl.text.trim().toLowerCase() == 'ukuran',
+    );
     return _buildSectionCard(
-      icon: Icons.fact_check_outlined,
-      title: 'Pilihan Wajib Customer',
+      icon: Icons.tune_rounded,
+      title: 'Varian',
       subtitle:
-          'Buat grup pilihan wajib per produk (mis. Display: Ukuran -> Normal/Medium/Large, Display: Temperatur -> Ice/Hot, Beans, Level Gula).',
+          'Pilihan wajib customer per produk (mis. Ukuran, Temperatur, Beans, Level Gula).',
       trailing: _requiredGroupRows.isNotEmpty
           ? Container(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
@@ -1971,45 +2803,86 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
               OutlinedButton.icon(
                 onPressed: _addCustomRequiredGroup,
                 style: OutlinedButton.styleFrom(
+                  backgroundColor: PosColors.sidebarActive,
                   foregroundColor: PosColors.caramel,
-                  side: const BorderSide(color: PosColors.border),
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  side: BorderSide(
+                    color: PosColors.caramel.withValues(alpha: 0.35),
+                  ),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                icon: const Icon(Icons.add_rounded, size: 17),
+                icon: const Icon(Icons.add_rounded, size: 16),
                 label: const Text('Tambah Grup Pilihan'),
               ),
               OutlinedButton.icon(
-                onPressed: _addTemperaturePresetGroup,
+                onPressed: hasTempPreset ? null : _addTemperaturePresetGroup,
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: PosColors.espresso,
+                  backgroundColor:
+                      hasTempPreset ? PosColors.softCream : Colors.white,
+                  foregroundColor:
+                      hasTempPreset ? PosColors.mutedText : PosColors.espresso,
+                  disabledBackgroundColor: PosColors.softCream,
+                  disabledForegroundColor: PosColors.mutedText,
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   side: const BorderSide(color: PosColors.border),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                icon: const Icon(Icons.thermostat_rounded, size: 16),
-                label: const Text('Tambah Temperatur'),
+                icon: Icon(
+                  hasTempPreset
+                      ? Icons.check_rounded
+                      : Icons.thermostat_rounded,
+                  size: 15,
+                ),
+                label: Text(hasTempPreset ? 'Temperatur' : 'Tambah Temperatur'),
               ),
               OutlinedButton.icon(
-                onPressed: _addSizePresetGroup,
+                onPressed: hasSizePreset ? null : _addSizePresetGroup,
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: PosColors.espresso,
+                  backgroundColor:
+                      hasSizePreset ? PosColors.softCream : Colors.white,
+                  foregroundColor:
+                      hasSizePreset ? PosColors.mutedText : PosColors.espresso,
+                  disabledBackgroundColor: PosColors.softCream,
+                  disabledForegroundColor: PosColors.mutedText,
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   side: const BorderSide(color: PosColors.border),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                icon: const Icon(Icons.straighten_rounded, size: 16),
-                label: const Text('Tambah Ukuran'),
+                icon: Icon(
+                  hasSizePreset
+                      ? Icons.check_rounded
+                      : Icons.straighten_rounded,
+                  size: 15,
+                ),
+                label: Text(hasSizePreset ? 'Ukuran' : 'Tambah Ukuran'),
               ),
             ],
           ),
           if (_requiredGroupRows.isEmpty) ...[
             const SizedBox(height: 10),
             const Text(
-              'Belum ada pilihan wajib customer. Klik "Tambah Grup Pilihan" untuk membuat grup kustom seperti Temperatur, Ukuran, atau Beans.',
+              'Belum ada varian wajib. Klik "Tambah Grup Pilihan" atau pilih preset Temperatur / Ukuran.',
               style: TextStyle(fontSize: 12, color: PosColors.mutedText),
             ),
           ] else ...[
@@ -2019,9 +2892,9 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
               final group = groupEntry.value;
               return Container(
                 margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: PosColors.softCream,
+                  color: const Color(0xFFFAF7F2),
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: PosColors.border),
                 ),
@@ -2049,20 +2922,17 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                           ),
                         ),
                         const Spacer(),
-                        IconButton(
+                        PosIconActionButton.remove(
                           tooltip: 'Hapus grup pilihan',
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                          onPressed: () => setState(() {
-                            final removed = _requiredGroupRows.removeAt(gIdx);
-                            removed.dispose();
-                          }),
-                          icon: const Icon(
-                            Icons.delete_outline_rounded,
-                            size: 19,
-                            color: PosColors.danger,
-                          ),
+                          onPressed: () {
+                            late final _EditableRequiredGroupRow removed;
+                            setState(() {
+                              removed = _requiredGroupRows.removeAt(gIdx);
+                            });
+                            WidgetsBinding.instance.addPostFrameCallback(
+                              (_) => removed.dispose(),
+                            );
+                          },
                         ),
                       ],
                     ),
@@ -2074,154 +2944,153 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                       decoration: _cleanInputDecoration(
                         labelText: 'Nama Display',
                         hintText: 'mis. Ukuran, Temperatur, Beans, Sugar Level',
-                        fillColor: Colors.white,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     ...group.options.asMap().entries.map((optEntry) {
                       final oIdx = optEntry.key;
                       final opt = optEntry.value;
                       final validInv = _resolveDropdownInvId(opt.inventoryItemId);
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: PosColors.border),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  flex: 5,
-                                  child: TextField(
-                                    controller: opt.nameCtrl,
-                                    inputFormatters:
-                                        InputValidators.maxLength(40),
-                                    onChanged: (_) =>
-                                        setState(() => _formError = null),
-                                    decoration: _cleanInputDecoration(
-                                      labelText: 'Opsi ${oIdx + 1}',
-                                      hintText: 'mis. Regular / Ice / Hot',
-                                      fillColor: PosColors.softCream,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  flex: 4,
-                                  child: TextField(
-                                    controller: opt.priceCtrl,
-                                    inputFormatters:
-                                        InputValidators.integerOnly(),
-                                    keyboardType: TextInputType.number,
-                                    decoration: _cleanInputDecoration(
-                                      labelText: 'Harga + (0 = Gratis)',
-                                      prefixText: 'Rp ',
-                                      fillColor: PosColors.softCream,
-                                    ),
-                                  ),
-                                ),
-                                if (group.options.length > 1) ...[
-                                  const SizedBox(width: 4),
-                                  IconButton(
-                                    tooltip: 'Hapus opsi',
-                                    visualDensity: VisualDensity.compact,
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(),
-                                    onPressed: () => setState(() {
-                                      final removed =
-                                          group.options.removeAt(oIdx);
-                                      removed.dispose();
-                                    }),
-                                    icon: const Icon(
-                                      Icons.close_rounded,
-                                      size: 18,
-                                      color: PosColors.danger,
-                                    ),
-                                  ),
-                                ],
-                              ],
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (oIdx > 0)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 10),
+                              child: Divider(
+                                height: 1,
+                                color: PosColors.border,
+                              ),
                             ),
-                            if (allStock.isNotEmpty || validInv.isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              Builder(
-                                builder: (context) {
-                                  final bahanItems = _inventoryForCategory(
-                                    InventoryCategory.bahanBaku,
-                                    includeItemId: validInv,
-                                  );
-                                  return Row(
-                                    children: [
-                                      Expanded(
-                                        flex: 5,
-                                        child: DropdownButtonFormField<String>(
-                                          initialValue: validInv,
-                                          isExpanded: true,
-                                          decoration: _cleanInputDecoration(
-                                            labelText: 'Potong Bahan (Opsional)',
-                                            fillColor: PosColors.softCream,
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 5,
+                                child: TextField(
+                                  controller: opt.nameCtrl,
+                                  inputFormatters:
+                                      InputValidators.maxLength(40),
+                                  onChanged: (_) =>
+                                      setState(() => _formError = null),
+                                  decoration: _cleanInputDecoration(
+                                    labelText: 'Opsi ${oIdx + 1}',
+                                    hintText: 'mis. Regular / Ice / Hot',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 4,
+                                child: TextField(
+                                  controller: opt.priceCtrl,
+                                  inputFormatters:
+                                      InputValidators.integerOnly(),
+                                  keyboardType: TextInputType.number,
+                                  decoration: _cleanInputDecoration(
+                                    labelText: 'Harga + (0 = Gratis)',
+                                    prefixText: 'Rp ',
+                                  ),
+                                ),
+                              ),
+                              if (group.options.length > 1) ...[
+                                const SizedBox(width: 8),
+                                PosIconActionButton.remove(
+                                  tooltip: 'Hapus opsi',
+                                  icon: Icons.close_rounded,
+                                  onPressed: () {
+                                    late final _EditableRequiredOptionRow removed;
+                                    setState(() {
+                                      removed = group.options.removeAt(oIdx);
+                                    });
+                                    WidgetsBinding.instance
+                                        .addPostFrameCallback(
+                                      (_) => removed.dispose(),
+                                    );
+                                  },
+                                ),
+                              ],
+                            ],
+                          ),
+                          if (allStock.isNotEmpty || validInv.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Builder(
+                              builder: (context) {
+                                final bahanItems = _inventoryForCategory(
+                                  InventoryCategory.bahanBaku,
+                                  includeItemId: validInv,
+                                );
+                                return Row(
+                                  children: [
+                                    Expanded(
+                                      flex: 5,
+                                      child: SearchableKeywordDropdown<String>(
+                                        value: validInv,
+                                        decoration: _cleanInputDecoration(
+                                          labelText: 'Potong Bahan (Opsional)',
+                                          hintText:
+                                              'Ketik mis. Be untuk Beans...',
+                                        ),
+                                        options: [
+                                          const SearchableKeywordOption<String>(
+                                            value: '',
+                                            label: 'Tanpa potong bahan',
+                                            isPlaceholder: true,
                                           ),
-                                          items: [
-                                            const DropdownMenuItem<String>(
-                                              value: '',
-                                              child: Text(
-                                                'Tanpa potong bahan',
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
+                                          ...bahanItems.map(
+                                            (inv) =>
+                                                _buildInventoryKeywordOption(
+                                              inv,
+                                              InventoryCategory.bahanBaku,
                                             ),
-                                            ...bahanItems.map(
-                                              (inv) =>
-                                                  _buildInventoryDropdownItem(
-                                                inv,
-                                                InventoryCategory.bahanBaku,
-                                              ),
-                                            ),
-                                          ],
-                                          onChanged: (v) {
-                                            if (v == null) return;
-                                            setState(() {
-                                              opt.inventoryItemId = v;
-                                              opt.namaBahan =
-                                                  _inventoryNameById(v);
-                                            });
-                                          },
+                                          ),
+                                        ],
+                                        onChanged: (v) {
+                                          if (v == null) return;
+                                          setState(() {
+                                            opt.inventoryItemId = v;
+                                            opt.namaBahan =
+                                                _inventoryNameById(v);
+                                          });
+                                        },
+                                      ),
+                                    ),
+                                    if (validInv.isNotEmpty) ...[
+                                      const SizedBox(width: 8),
+                                      SizedBox(
+                                        width: 88,
+                                        child: TextField(
+                                          controller: opt.qtyCtrl,
+                                          inputFormatters:
+                                              InputValidators.unsignedDecimal(),
+                                          keyboardType: const TextInputType
+                                              .numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                          decoration: _cleanInputDecoration(
+                                            labelText: 'Takaran',
+                                          ),
                                         ),
                                       ),
-                                      if (validInv.isNotEmpty) ...[
-                                        const SizedBox(width: 8),
-                                        SizedBox(
-                                          width: 88,
-                                          child: TextField(
-                                            controller: opt.qtyCtrl,
-                                            inputFormatters: InputValidators
-                                                .unsignedDecimal(),
-                                            keyboardType: const TextInputType
-                                                .numberWithOptions(
-                                              decimal: true,
-                                            ),
-                                            decoration: _cleanInputDecoration(
-                                              labelText: 'Takaran',
-                                              fillColor: PosColors.softCream,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
                                     ],
-                                  );
-                                },
-                              ),
-                            ],
+                                  ],
+                                );
+                              },
+                            ),
                           ],
-                        ),
+                        ],
                       );
                     }),
+                    const SizedBox(height: 6),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: PosColors.caramel,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                        ),
                         onPressed: () => setState(() {
                           group.options.add(_EditableRequiredOptionRow());
                         }),
@@ -2476,24 +3345,22 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       InventoryCategory.kemasan,
       includeItemId: validId,
     );
-    return DropdownButtonFormField<String>(
-      initialValue: validId,
-      isExpanded: true,
+    return SearchableKeywordDropdown<String>(
+      value: validId,
       decoration: _cleanInputDecoration(
         labelText: label,
+        hintText: 'Ketik mis. Cup...',
         fillColor: Colors.white,
       ),
-      items: [
-        DropdownMenuItem<String>(
+      options: [
+        SearchableKeywordOption<String>(
           value: '',
-          child: Text(
-            placeholder,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: PosColors.mutedText),
-          ),
+          label: placeholder,
+          isPlaceholder: true,
         ),
         ...items.map(
-          (inv) => _buildInventoryDropdownItem(inv, InventoryCategory.kemasan),
+          (inv) =>
+              _buildInventoryKeywordOption(inv, InventoryCategory.kemasan),
         ),
       ],
       onChanged: (v) {
@@ -2682,15 +3549,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
             ],
             const SizedBox(height: 12),
             if (activeGroups.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: PosColors.softCream,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: PosColors.border),
-                ),
-                child: _buildPackagingSlotInputs(_defaultPackagingSlot),
-              )
+              _buildPackagingSlotInputs(_defaultPackagingSlot)
             else
               ...combos.map((combo) {
                 final key = _packagingComboKey(activeGroups, combo);
@@ -2707,11 +3566,11 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                 return Container(
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
+                    horizontal: 12,
+                    vertical: 10,
                   ),
                   decoration: BoxDecoration(
-                    color: PosColors.softCream,
+                    color: const Color(0xFFFAF7F2),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: PosColors.border),
                   ),
@@ -2785,6 +3644,43 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
   double get _effectiveDiscountInput =>
       _discountMode == _MenuDiscountMode.none ? 0 : _parsedDiscountValue;
 
+  _EditableRequiredGroupRow? get _customSizeGroupRow {
+    for (final g in _requiredGroupRows) {
+      final lower = g.displayCtrl.text.trim().toLowerCase();
+      if (lower.contains('ukuran') || lower.contains('size')) {
+        return g;
+      }
+    }
+    return null;
+  }
+
+  List<MenuVariantOption> _buildPreservedVariants(double basePrice) {
+    if (_variantDiscountRows.isEmpty || _customSizeGroupRow != null) {
+      return const [];
+    }
+    final oldBase = _variantDiscountRows.first.variant.harga;
+    final priceDelta = basePrice - oldBase;
+    return _variantDiscountRows.map((row) {
+      final v = row.variant;
+      final adjustedPrice =
+          (v.harga + priceDelta).clamp(0.0, double.infinity).toDouble();
+      final discVal = _perSizeDiscount &&
+              row.discountMode != _MenuDiscountMode.none
+          ? (row.discountMode == _MenuDiscountMode.nominal
+              ? (InputValidators.parseRupiah(row.discountCtrl.text) ?? 0)
+              : (InputValidators.parseDecimal(row.discountCtrl.text) ?? 0))
+          : 0.0;
+      final discTipe = row.discountMode == _MenuDiscountMode.nominal
+          ? PromoType.nominal
+          : PromoType.persen;
+      return v.copyWith(
+        harga: adjustedPrice,
+        diskonTipe: discTipe,
+        diskonNilai: discVal > 0 ? discVal : 0,
+      );
+    }).toList();
+  }
+
   MenuItemModel _buildMenuModel({double? overrideDiscount}) {
     final price = _parsedPrice;
     final useDefaultPackaging = _packagingMode != _MenuPackagingMode.none &&
@@ -2795,10 +3691,30 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     final dinePackId = _canonicalizeIdForMenu(resolvedDefault.dineId);
     final takePackId = _canonicalizeIdForMenu(resolvedDefault.takeId);
     final hasDefaultDinePack = dinePackId.isNotEmpty;
+    final preservedVariants = _buildPreservedVariants(price);
+    final effectiveVariants = preservedVariants.isNotEmpty
+        ? preservedVariants
+        : (hasDefaultDinePack
+            ? [
+                MenuVariantOption(
+                  nama: 'Regular',
+                  harga: price,
+                  dineInPackagingInventoryItemId: dinePackId,
+                  dineInPackagingNamaBahan: resolvedDefault.dineName,
+                  dineInPackagingQty: 1,
+                  takeawayPackagingInventoryItemId: takePackId,
+                  takeawayPackagingNamaBahan: resolvedDefault.takeName,
+                  takeawayPackagingQty: 1,
+                ),
+              ]
+            : const <MenuVariantOption>[]);
     final cats = MenuItemModel.normalizeCategoryList(
       _selectedCategories,
       fallback: _categories.first.nama,
     );
+    final effectiveGlobalDiscount = _perSizeDiscount
+        ? 0.0
+        : (overrideDiscount ?? _effectiveDiscountInput);
     return MenuItemModel(
       menuId: widget.existing?.menuId ?? '',
       nama: _nameCtrl.text.trim(),
@@ -2806,24 +3722,11 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       kategoriList: cats,
       harga: price,
       diskonTipe: _effectiveDiscountType,
-      diskonNilai: overrideDiscount ?? _effectiveDiscountInput,
+      diskonNilai: effectiveGlobalDiscount,
       labelVisual: _labelVisual,
-      hasSizeOption: false,
+      hasSizeOption: preservedVariants.length > 1,
       useDrinkOptions: false,
-      variants: hasDefaultDinePack
-          ? [
-              MenuVariantOption(
-                nama: 'Regular',
-                harga: price,
-                dineInPackagingInventoryItemId: dinePackId,
-                dineInPackagingNamaBahan: resolvedDefault.dineName,
-                dineInPackagingQty: 1,
-                takeawayPackagingInventoryItemId: takePackId,
-                takeawayPackagingNamaBahan: resolvedDefault.takeName,
-                takeawayPackagingQty: 1,
-              ),
-            ]
-          : const [],
+      variants: effectiveVariants,
       requiredGroups: _parsedRequiredGroups,
       requiredCombinationRules: _parsedCombinationRules,
       addonGroupIds: widget.settings.addonGroups
@@ -3246,26 +4149,76 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     _addonNameCtrl.clear();
   }
 
-  String? get _discountValidationError {
-    if (_discountMode == _MenuDiscountMode.none) return null;
-    final raw = _discountCtrl.text.trim();
+  String? _validateSingleDiscount({
+    required _MenuDiscountMode mode,
+    required String rawText,
+    required double basePrice,
+    String? sizeLabel,
+  }) {
+    if (mode == _MenuDiscountMode.none) return null;
+    final raw = rawText.trim();
     if (raw.isEmpty) return null;
-    final parsed = _discountMode == _MenuDiscountMode.nominal
+    final parsed = mode == _MenuDiscountMode.nominal
         ? InputValidators.parseRupiah(raw)
         : InputValidators.parseDecimal(raw);
+    final labelPrefix = sizeLabel != null ? 'Diskon $sizeLabel: ' : '';
     if (parsed == null || parsed < 0) {
-      return 'Masukkan nilai diskon yang valid.';
+      return '${labelPrefix}Masukkan nilai diskon yang valid.';
     }
     if (parsed <= 0) return null;
-    if (_discountMode == _MenuDiscountMode.persen && parsed >= 100) {
-      return 'Diskon persen harus kurang dari 100%.';
+    if (mode == _MenuDiscountMode.persen && parsed >= 100) {
+      return '${labelPrefix}Diskon persen harus kurang dari 100%.';
     }
-    if (_discountMode == _MenuDiscountMode.nominal &&
-        _parsedPrice > 0 &&
-        parsed >= _parsedPrice) {
-      return 'Diskon nominal harus lebih kecil dari harga normal.';
+    if (mode == _MenuDiscountMode.nominal &&
+        basePrice > 0 &&
+        parsed >= basePrice) {
+      return '${labelPrefix}Diskon nominal harus lebih kecil dari harga normal.';
     }
     return null;
+  }
+
+  String? get _discountValidationError {
+    if (_perSizeDiscount) {
+      final customSizeGroup = _customSizeGroupRow;
+      if (_variantDiscountRows.isNotEmpty && customSizeGroup == null) {
+        final baseDelta =
+            _parsedPrice - _variantDiscountRows.first.variant.harga;
+        for (final row in _variantDiscountRows) {
+          final sizePrice = (row.variant.harga + baseDelta)
+              .clamp(0.0, double.infinity)
+              .toDouble();
+          final err = _validateSingleDiscount(
+            mode: row.discountMode,
+            rawText: row.discountCtrl.text,
+            basePrice: sizePrice,
+            sizeLabel: row.variant.nama,
+          );
+          if (err != null) return err;
+        }
+        return null;
+      }
+      if (customSizeGroup != null) {
+        for (final opt in customSizeGroup.options) {
+          final nama = opt.nameCtrl.text.trim();
+          if (nama.isEmpty) continue;
+          final optPrice =
+              _parsedPrice + (InputValidators.parseRupiah(opt.priceCtrl.text) ?? 0);
+          final err = _validateSingleDiscount(
+            mode: opt.discountMode,
+            rawText: opt.discountCtrl.text,
+            basePrice: optPrice,
+            sizeLabel: nama,
+          );
+          if (err != null) return err;
+        }
+      }
+      return null;
+    }
+    return _validateSingleDiscount(
+      mode: _discountMode,
+      rawText: _discountCtrl.text,
+      basePrice: _parsedPrice,
+    );
   }
 
   Future<void> _openQuickAddCategory() async {
@@ -3350,7 +4303,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
         ),
       ),
     );
-    ctrl.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.dispose());
     if (updated != null && mounted && idx < _recipes.length) {
       setState(() {
         _recipes[idx] = RecipeIngredient(
@@ -3428,60 +4381,48 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     required String title,
     String? subtitle,
     Widget? trailing,
+    bool showDivider = true,
     required Widget child,
   }) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: PosColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: PosColors.softCream,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: PosColors.border),
-                ),
-                child: Icon(icon, size: 17, color: PosColors.caramel),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: PosColors.espresso,
-                  ),
-                ),
-              ),
-              ?trailing,
-            ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (showDivider)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 18),
+            child: Divider(height: 1, color: PosColors.border),
           ),
-          if (subtitle != null && subtitle.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              subtitle,
-              style: const TextStyle(
-                fontSize: 12,
-                color: PosColors.mutedText,
-                height: 1.35,
+        Row(
+          children: [
+            Icon(icon, size: 18, color: PosColors.caramel),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: PosColors.espresso,
+                ),
               ),
             ),
+            ?trailing,
           ],
-          const SizedBox(height: 12),
-          child,
+        ),
+        if (subtitle != null && subtitle.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: const TextStyle(
+              fontSize: 12,
+              color: PosColors.mutedText,
+              height: 1.35,
+            ),
+          ),
         ],
-      ),
+        const SizedBox(height: 12),
+        child,
+      ],
     );
   }
 
@@ -3490,7 +4431,7 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
     String? hintText,
     String? prefixText,
     String? suffixText,
-    Color fillColor = const Color(0xFFFAF6F0),
+    Color fillColor = Colors.white,
   }) {
     return InputDecoration(
       labelText: labelText,
@@ -3498,9 +4439,14 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       prefixText: prefixText,
       suffixText: suffixText,
       labelStyle: const TextStyle(
-        color: PosColors.espresso,
+        color: PosColors.mutedText,
         fontSize: 13,
         fontWeight: FontWeight.w600,
+      ),
+      floatingLabelStyle: const TextStyle(
+        color: PosColors.espresso,
+        fontSize: 12.5,
+        fontWeight: FontWeight.w700,
       ),
       hintStyle: const TextStyle(
         color: PosColors.mutedText,
@@ -3511,16 +4457,16 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
       isDense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(11),
         borderSide: const BorderSide(color: PosColors.border),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(11),
         borderSide: const BorderSide(color: PosColors.border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: PosColors.caramel, width: 1.6),
+        borderRadius: BorderRadius.circular(11),
+        borderSide: const BorderSide(color: PosColors.caramel, width: 1.5),
       ),
     );
   }
@@ -3549,11 +4495,11 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
         configuredBranches.any((b) => b.branchId == _branchId) ? _branchId : '';
 
     return Dialog(
-      backgroundColor: const Color(0xFFF6F0E8),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 780),
+        constraints: const BoxConstraints(maxWidth: 640, maxHeight: 800),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3568,8 +4514,9 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: PosColors.caramel.withValues(alpha: 0.14),
+                      color: PosColors.softCream,
                       borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: PosColors.border),
                     ),
                     child: const Icon(
                       Icons.local_cafe_rounded,
@@ -3587,14 +4534,14 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               ? 'Tambah Menu Baru'
                               : 'Edit Produk',
                           style: const TextStyle(
-                            fontSize: 20,
+                            fontSize: 19,
                             fontWeight: FontWeight.w700,
                             color: PosColors.espresso,
                           ),
                         ),
                         const SizedBox(height: 2),
                         const Text(
-                          'Atur nama menu, ketersediaan cabang, varian ukuran & kemasan, serta resep HPP.',
+                          'Atur informasi produk, resep HPP, varian, kemasan, kategori, dan add-on.',
                           style: TextStyle(
                             fontSize: 12.5,
                             color: PosColors.mutedText,
@@ -3604,44 +4551,147 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Material(
-                    color: Colors.white,
-                    shape: const CircleBorder(
-                      side: BorderSide(color: PosColors.border),
-                    ),
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () => Navigator.pop(context),
-                      child: const SizedBox(
-                        width: 34,
-                        height: 34,
-                        child: Icon(
-                          Icons.close_rounded,
-                          size: 18,
-                          color: PosColors.espresso,
-                        ),
-                      ),
-                    ),
+                  PosIconActionButton.close(
+                    onPressed: () => Navigator.pop(context),
                   ),
                 ],
               ),
             ),
             const Divider(height: 1, color: PosColors.border),
 
-            // Body
+            // Body (Flat White Surface — No Box-in-a-Box)
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // 1. Informasi Dasar & Cabang
+                    // 1. Informasi Produk (Foto, Nama, Deskripsi, Label Visual, Resep & HPP, Harga Normal, Cabang)
                     _buildSectionCard(
                       icon: Icons.storefront_outlined,
-                      title: 'Informasi Dasar & Cabang',
+                      title: 'Informasi Produk',
+                      showDivider: false,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          // Foto Produk
+                          _sectionLabel('Foto Produk'),
+                          Row(
+                            children: [
+                              Container(
+                                width: 96,
+                                height: 76,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFAF7F2),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: PosColors.border),
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(11),
+                                  child: _imgCtrl.text.trim().isNotEmpty
+                                      ? CafeImageView(
+                                          source: _imgCtrl.text.trim(),
+                                          fit: BoxFit.cover,
+                                          cacheWidth: 240,
+                                          fallback: const Icon(
+                                            Icons.image_not_supported_outlined,
+                                            color: PosColors.mutedText,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.local_cafe_outlined,
+                                          color: PosColors.caramel,
+                                          size: 28,
+                                        ),
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Pilih foto PNG/JPG dari Galeri Database atau upload langsung.',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: PosColors.mutedText,
+                                        height: 1.35,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      children: [
+                                        OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                            minimumSize: const Size(0, 34),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                          ),
+                                          onPressed: () async {
+                                            final picked =
+                                                await showMediaGalleryDialog(
+                                              context,
+                                              settings: widget.settings,
+                                              menus: widget.menus,
+                                              mediaRepo: widget.mediaRepo,
+                                              initialMedia: widget.initialMedia,
+                                              activeBranchId:
+                                                  widget.activeBranchId,
+                                              pickerMode: true,
+                                              suggestedName:
+                                                  _nameCtrl.text.trim(),
+                                              onPickImage: widget.onPickImage,
+                                            );
+                                            if (picked != null && mounted) {
+                                              setState(
+                                                  () => _imgCtrl.text = picked);
+                                            }
+                                          },
+                                          icon: const Icon(
+                                            Icons.photo_library_outlined,
+                                            size: 15,
+                                          ),
+                                          label: const Text('Ubah'),
+                                        ),
+                                        if (_imgCtrl.text.trim().isNotEmpty)
+                                          OutlinedButton(
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: PosColors.danger,
+                                              minimumSize: const Size(0, 34),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                              ),
+                                              side: BorderSide(
+                                                color: PosColors.danger
+                                                    .withValues(alpha: 0.3),
+                                              ),
+                                              shape: RoundedRectangleBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                            ),
+                                            onPressed: () =>
+                                                setState(() => _imgCtrl.clear()),
+                                            child: const Text('Hapus'),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+
+                          // Nama Produk
                           TextField(
                             controller: _nameCtrl,
                             inputFormatters: InputValidators.maxLength(80),
@@ -3656,6 +4706,198 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                             ),
                           ),
                           const SizedBox(height: 12),
+
+                          // Deskripsi Produk
+                          TextField(
+                            controller: _descCtrl,
+                            inputFormatters: InputValidators.maxLength(300),
+                            maxLines: 2,
+                            decoration: _cleanInputDecoration(
+                              labelText: 'Deskripsi Menu',
+                              hintText: 'Tulis deskripsi singkat menu...',
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+
+                          // Label Visual
+                          _sectionLabel('Label Visual'),
+                          SearchableKeywordDropdown<String>(
+                            value: _labelVisual,
+                            decoration: _cleanInputDecoration(
+                              labelText: 'Badge Promo / Sorotan',
+                            ),
+                            options: labelOptions
+                                .map(
+                                  (lbl) => SearchableKeywordOption<String>(
+                                    value: lbl,
+                                    label: lbl.isEmpty ? 'Tanpa Label' : lbl,
+                                    isPlaceholder: lbl.isEmpty,
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (v) {
+                              if (v != null) {
+                                setState(() => _labelVisual = v);
+                              }
+                            },
+                          ),
+                          const SizedBox(height: 16),
+
+                          // Resep Produk & HPP
+                          Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'RESEP PRODUK & HPP',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.6,
+                                    color: PosColors.espresso,
+                                  ),
+                                ),
+                              ),
+                              if (previewHpp > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        PosColors.sage.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    'HPP: ${CurrencyFormatter.formatIdr(previewHpp)}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: PosColors.sage,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          if (_inventoryForCategory(InventoryCategory.bahanBaku)
+                              .isEmpty)
+                            const Text(
+                              'Belum ada bahan baku di inventori.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: PosColors.amber,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            )
+                          else
+                            Row(
+                              children: [
+                                Expanded(
+                                  flex: 3,
+                                  child: SearchableKeywordDropdown<String>(
+                                    value: _inventoryForCategory(
+                                            InventoryCategory.bahanBaku)
+                                        .any((i) => i.itemId == _selectedInvId)
+                                        ? _selectedInvId
+                                        : _inventoryForCategory(
+                                                InventoryCategory.bahanBaku)
+                                            .first
+                                            .itemId,
+                                    decoration: _cleanInputDecoration(
+                                      labelText: 'Pilih Bahan',
+                                      hintText: 'Ketik mis. Be untuk Beans...',
+                                    ),
+                                    options: _inventoryForCategory(
+                                            InventoryCategory.bahanBaku)
+                                        .map(
+                                          (inv) => _buildInventoryKeywordOption(
+                                            inv,
+                                            InventoryCategory.bahanBaku,
+                                          ),
+                                        )
+                                        .toList(),
+                                    onChanged: (v) =>
+                                        setState(() => _selectedInvId = v),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                SizedBox(
+                                  width: 100,
+                                  child: TextField(
+                                    controller: _qtyCtrl,
+                                    inputFormatters:
+                                        InputValidators.unsignedDecimal(),
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                    decoration: _cleanInputDecoration(
+                                      labelText: 'Takaran',
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                PosIconActionButton.neutral(
+                                  tooltip: 'Tambah Bahan ke Resep',
+                                  icon: Icons.add_rounded,
+                                  size: 40,
+                                  iconSize: 20,
+                                  iconColor: PosColors.caramel,
+                                  onPressed: _addIngredient,
+                                ),
+                              ],
+                            ),
+                          if (_recipes.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            ..._recipes.asMap().entries.map((entry) {
+                              final idx = entry.key;
+                              final ing = entry.value;
+                              final unit = _unitFor(ing.inventoryItemId);
+                              final amtText = _formatRecipeQty(ing.jumlahPakai);
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFAF7F2),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: PosColors.border),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${ing.namaBahan}: $amtText${unit.isNotEmpty ? ' $unit' : ''}',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    PosIconActionButton.neutral(
+                                      tooltip: 'Ubah Takaran',
+                                      icon: Icons.edit_outlined,
+                                      iconColor: PosColors.caramel,
+                                      onPressed: () => _editIngredientQty(idx),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    PosIconActionButton.remove(
+                                      tooltip: 'Hapus Bahan',
+                                      icon: Icons.close_rounded,
+                                      onPressed: () =>
+                                          setState(() => _recipes.removeAt(idx)),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }),
+                          ],
+                          const SizedBox(height: 14),
+
+                          // Harga Normal
                           TextField(
                             controller: _priceCtrl,
                             inputFormatters: InputValidators.integerOnly(),
@@ -3666,26 +4908,26 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               prefixText: 'Rp ',
                             ),
                           ),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 14),
+
+                          // Cabang (Otomatis Global)
                           _sectionLabel('Ketersediaan Cabang'),
-                          DropdownButtonFormField<String>(
-                            initialValue: effectiveBranchValue,
-                            isExpanded: true,
+                          SearchableKeywordDropdown<String>(
+                            value: effectiveBranchValue,
                             decoration: _cleanInputDecoration(
                               labelText: 'Target Cabang',
                             ),
-                            items: [
-                              const DropdownMenuItem<String>(
+                            options: [
+                              const SearchableKeywordOption<String>(
                                 value: '',
-                                child: Text('Semua Cabang (Global)'),
+                                label: 'Semua Cabang (Global)',
+                                keywords: ['global', 'semua', 'cabang'],
                               ),
                               ...configuredBranches.map(
-                                (b) => DropdownMenuItem<String>(
+                                (b) => SearchableKeywordOption<String>(
                                   value: b.branchId,
-                                  child: Text(
-                                    'Khusus: ${b.nama}',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                                  label: 'Khusus: ${b.nama}',
+                                  keywords: [b.nama, b.branchId],
                                 ),
                               ),
                             ],
@@ -3710,414 +4952,469 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                       ),
                     ),
 
-                    // 2. Foto Produk
-                    _buildSectionCard(
-                      icon: Icons.photo_camera_outlined,
-                      title: 'Foto Produk',
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 112,
-                            height: 84,
-                            decoration: BoxDecoration(
-                              color: PosColors.softCream,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: PosColors.border),
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(11),
-                              child: _imgCtrl.text.trim().isNotEmpty
-                                  ? CafeImageView(
-                                      source: _imgCtrl.text.trim(),
-                                      fit: BoxFit.cover,
-                                      cacheWidth: 240,
-                                      fallback: const Icon(
-                                        Icons.image_not_supported_outlined,
-                                        color: PosColors.mutedText,
-                                      ),
-                                    )
-                                  : const Icon(
-                                      Icons.local_cafe_outlined,
-                                      color: PosColors.caramel,
-                                      size: 32,
-                                    ),
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Gunakan PNG atau JPG yang jelas. Pilih foto dari Galeri Database atau upload langsung tanpa memasukkan URL.',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: PosColors.mutedText,
-                                    height: 1.35,
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: [
-                                    FilledButton.tonal(
-                                      onPressed: () async {
-                                        final picked =
-                                            await showMediaGalleryDialog(
-                                          context,
-                                          settings: widget.settings,
-                                          menus: widget.menus,
-                                          mediaRepo: widget.mediaRepo,
-                                          initialMedia: widget.initialMedia,
-                                          activeBranchId: widget.activeBranchId,
-                                          pickerMode: true,
-                                          suggestedName: _nameCtrl.text.trim(),
-                                          onPickImage: widget.onPickImage,
-                                        );
-                                        if (picked != null && mounted) {
-                                          setState(() => _imgCtrl.text = picked);
-                                        }
-                                      },
-                                      child: const Text('Ubah'),
-                                    ),
-                                    if (_imgCtrl.text.trim().isNotEmpty)
-                                      OutlinedButton(
-                                        style: OutlinedButton.styleFrom(
-                                          foregroundColor: PosColors.danger,
-                                        ),
-                                        onPressed: () =>
-                                            setState(() => _imgCtrl.clear()),
-                                        child: const Text('Hapus'),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // 3. Resep Normal & HPP
-                    _buildSectionCard(
-                      icon: Icons.restaurant_menu_outlined,
-                      title: 'Resep Normal & HPP',
-                      trailing: previewHpp > 0
-                          ? Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: PosColors.sage.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                'HPP: ${CurrencyFormatter.formatIdr(previewHpp)}',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: PosColors.sage,
-                                ),
-                              ),
-                            )
-                          : null,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (_inventoryForCategory(InventoryCategory.bahanBaku)
-                              .isEmpty)
-                            const Text(
-                              'Belum ada bahan baku di inventori.',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: PosColors.amber,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            )
-                          else
-                            Row(
-                              children: [
-                                Expanded(
-                                  flex: 3,
-                                  child: DropdownButtonFormField<String>(
-                                    initialValue: _inventoryForCategory(
-                                            InventoryCategory.bahanBaku)
-                                        .any((i) => i.itemId == _selectedInvId)
-                                        ? _selectedInvId
-                                        : _inventoryForCategory(
-                                                InventoryCategory.bahanBaku)
-                                            .first
-                                            .itemId,
-                                    isExpanded: true,
-                                    decoration: _cleanInputDecoration(
-                                      labelText: 'Pilih Bahan',
-                                    ),
-                                    items: _inventoryForCategory(
-                                            InventoryCategory.bahanBaku)
-                                        .map(
-                                          (inv) => _buildInventoryDropdownItem(
-                                            inv,
-                                            InventoryCategory.bahanBaku,
-                                          ),
-                                        )
-                                        .toList(),
-                                    onChanged: (v) =>
-                                        setState(() => _selectedInvId = v),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                SizedBox(
-                                  width: 104,
-                                  child: TextField(
-                                    controller: _qtyCtrl,
-                                    inputFormatters:
-                                        InputValidators.unsignedDecimal(),
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                      decimal: true,
-                                    ),
-                                    decoration: _cleanInputDecoration(
-                                      labelText: 'Takaran',
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                IconButton.filledTonal(
-                                  tooltip: 'Tambah Bahan ke Resep',
-                                  onPressed: _addIngredient,
-                                  icon: const Icon(Icons.add_rounded),
-                                ),
-                              ],
-                            ),
-                          if (_recipes.isNotEmpty) ...[
-                            const SizedBox(height: 10),
-                            ..._recipes.asMap().entries.map((entry) {
-                              final idx = entry.key;
-                              final ing = entry.value;
-                              final unit = _unitFor(ing.inventoryItemId);
-                              final amtText = _formatRecipeQty(ing.jumlahPakai);
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 6),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: PosColors.softCream,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: PosColors.border),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        '${ing.namaBahan}: $amtText${unit.isNotEmpty ? ' $unit' : ''}',
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Ubah Takaran',
-                                      visualDensity: VisualDensity.compact,
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
-                                      onPressed: () => _editIngredientQty(idx),
-                                      icon: const Icon(
-                                        Icons.edit_outlined,
-                                        size: 17,
-                                        color: PosColors.caramel,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    IconButton(
-                                      tooltip: 'Hapus Bahan',
-                                      visualDensity: VisualDensity.compact,
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
-                                      onPressed: () =>
-                                          setState(() => _recipes.removeAt(idx)),
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        size: 18,
-                                        color: PosColors.danger,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }),
-                          ],
-                        ],
-                      ),
-                    ),
-
-                    // 4. Pilihan Wajib Customer (Custom per produk, Pilih 1)
+                    // 2. Varian (Custom per produk, Pilih 1)
                     _buildRequiredCustomerGroupsSectionCard(),
 
-                    // 5. Kemasan (Terpusat: Tanpa / Takeaway / Semua / Terpisah)
+                    // 3. Kemasan (Terpusat: Tanpa / Takeaway / Semua / Terpisah)
                     _buildPackagingSectionCard(),
 
-                    // 6. Diskon Katalog
+                    // 4. Diskon Katalog (Semua Ukuran atau Per Ukuran)
                     _buildSectionCard(
                       icon: Icons.local_offer_outlined,
                       title: 'Diskon Katalog (Opsional)',
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
                             children: [
-                              Expanded(
-                                flex: 6,
-                                child: DropdownButtonFormField<_MenuDiscountMode>(
-                                  initialValue: _discountMode,
-                                  isExpanded: true,
-                                  decoration: _cleanInputDecoration(
-                                    labelText: 'Jenis Diskon',
-                                  ),
-                                  items: const [
-                                    DropdownMenuItem(
-                                      value: _MenuDiscountMode.none,
-                                      child: Text(
-                                        'Tanpa Diskon',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: _MenuDiscountMode.persen,
-                                      child: Text(
-                                        'Diskon Persen (%)',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: _MenuDiscountMode.nominal,
-                                      child: Text(
-                                        'Potongan Nominal (Rp)',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                  onChanged: (v) {
-                                    if (v == null) return;
-                                    setState(() {
-                                      _discountMode = v;
-                                      if (v == _MenuDiscountMode.none) {
-                                        _discountCtrl.clear();
-                                      }
-                                    });
-                                  },
-                                ),
+                              ChoiceChip(
+                                label: const Text('Semua Ukuran'),
+                                selected: !_perSizeDiscount,
+                                onSelected: (_) => setState(() {
+                                  _perSizeDiscount = false;
+                                  _formError = null;
+                                }),
                               ),
-                              if (_discountMode != _MenuDiscountMode.none) ...[
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  flex: 5,
-                                  child: TextField(
-                                    controller: _discountCtrl,
-                                    inputFormatters: _discountMode ==
-                                            _MenuDiscountMode.persen
-                                        ? InputValidators.unsignedDecimal(
-                                            maxLength: 6,
-                                          )
-                                        : InputValidators.integerOnly(),
-                                    onChanged: (_) =>
-                                        setState(() => _formError = null),
-                                    keyboardType: _discountMode ==
-                                            _MenuDiscountMode.persen
-                                        ? const TextInputType.numberWithOptions(
-                                            decimal: true,
-                                          )
-                                        : TextInputType.number,
-                                    decoration: _cleanInputDecoration(
-                                      labelText:
-                                          _discountMode ==
-                                                  _MenuDiscountMode.persen
-                                              ? 'Diskon (%)'
-                                              : 'Potongan (Rp)',
-                                      prefixText:
-                                          _discountMode ==
-                                                  _MenuDiscountMode.nominal
-                                              ? 'Rp '
-                                              : null,
-                                      suffixText:
-                                          _discountMode ==
-                                                  _MenuDiscountMode.persen
-                                              ? '%'
-                                              : null,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                              ChoiceChip(
+                                label: const Text('Diskon Per Ukuran'),
+                                selected: _perSizeDiscount,
+                                onSelected: (_) => setState(() {
+                                  _perSizeDiscount = true;
+                                  _formError = null;
+                                }),
+                              ),
                             ],
                           ),
-                          if (discountError != null) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              discountError,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: PosColors.danger,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ] else if (previewMenu.hasDiscount) ...[
-                            const SizedBox(height: 10),
+                          const SizedBox(height: 12),
+                          if (!_perSizeDiscount) ...[
                             Row(
                               children: [
-                                Text(
-                                  CurrencyFormatter.formatIdr(
-                                      previewMenu.harga),
-                                  style: const TextStyle(
-                                    decoration: TextDecoration.lineThrough,
-                                    color: PosColors.mutedText,
-                                    fontSize: 12.5,
+                                Expanded(
+                                  flex: 6,
+                                  child: SearchableKeywordDropdown<
+                                      _MenuDiscountMode>(
+                                    value: _discountMode,
+                                    decoration: _cleanInputDecoration(
+                                      labelText: 'Jenis Diskon',
+                                    ),
+                                    options: const [
+                                      SearchableKeywordOption(
+                                        value: _MenuDiscountMode.none,
+                                        label: 'Tanpa Diskon',
+                                      ),
+                                      SearchableKeywordOption(
+                                        value: _MenuDiscountMode.persen,
+                                        label: 'Diskon Persen (%)',
+                                      ),
+                                      SearchableKeywordOption(
+                                        value: _MenuDiscountMode.nominal,
+                                        label: 'Potongan Nominal (Rp)',
+                                      ),
+                                    ],
+                                    onChanged: (v) {
+                                      if (v == null) return;
+                                      setState(() {
+                                        _discountMode = v;
+                                        if (v == _MenuDiscountMode.none) {
+                                          _discountCtrl.clear();
+                                        }
+                                      });
+                                    },
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  CurrencyFormatter.formatIdr(
-                                      previewMenu.hargaSetelahDiskon),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: PosColors.danger,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: PosColors.danger
-                                        .withValues(alpha: 0.14),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    previewMenu.discountBadgeLabel,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: PosColors.danger,
+                                if (_discountMode !=
+                                    _MenuDiscountMode.none) ...[
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    flex: 5,
+                                    child: TextField(
+                                      controller: _discountCtrl,
+                                      inputFormatters: _discountMode ==
+                                              _MenuDiscountMode.persen
+                                          ? InputValidators.unsignedDecimal(
+                                              maxLength: 6,
+                                            )
+                                          : InputValidators.integerOnly(),
+                                      onChanged: (_) =>
+                                          setState(() => _formError = null),
+                                      keyboardType: _discountMode ==
+                                              _MenuDiscountMode.persen
+                                          ? const TextInputType
+                                              .numberWithOptions(
+                                              decimal: true,
+                                            )
+                                          : TextInputType.number,
+                                      decoration: _cleanInputDecoration(
+                                        labelText: _discountMode ==
+                                                _MenuDiscountMode.persen
+                                            ? 'Diskon (%)'
+                                            : 'Potongan (Rp)',
+                                        prefixText: _discountMode ==
+                                                _MenuDiscountMode.nominal
+                                            ? 'Rp '
+                                            : null,
+                                        suffixText: _discountMode ==
+                                                _MenuDiscountMode.persen
+                                            ? '%'
+                                            : null,
+                                      ),
                                     ),
                                   ),
-                                ),
+                                ],
                               ],
+                            ),
+                            if (discountError != null) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                discountError,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: PosColors.danger,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ] else if (previewMenu.hasDiscount) ...[
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Text(
+                                    CurrencyFormatter.formatIdr(
+                                        previewMenu.harga),
+                                    style: const TextStyle(
+                                      decoration: TextDecoration.lineThrough,
+                                      color: PosColors.mutedText,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    CurrencyFormatter.formatIdr(
+                                        previewMenu.hargaSetelahDiskon),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: PosColors.danger,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: PosColors.danger
+                                          .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      previewMenu.discountBadgeLabel,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: PosColors.danger,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ] else ...[
+                            Builder(
+                              builder: (context) {
+                                final customSizeGroup = _customSizeGroupRow;
+                                final usePreserved =
+                                    _variantDiscountRows.isNotEmpty &&
+                                        customSizeGroup == null;
+                                if (!usePreserved && customSizeGroup == null) {
+                                  return Container(
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      color: PosColors.softCream,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border:
+                                          Border.all(color: PosColors.border),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text(
+                                          'Belum ada pilihan Ukuran pada produk ini.',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: PosColors.espresso,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        OutlinedButton.icon(
+                                          onPressed: _addSizePresetGroup,
+                                          icon: const Icon(
+                                            Icons.straighten_rounded,
+                                            size: 16,
+                                          ),
+                                          label: const Text(
+                                            'Tambah Ukuran (Regular / Medium / Large)',
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }
+
+                                Widget buildPerSizeRow({
+                                  required String sizeLabel,
+                                  required double baseSizePrice,
+                                  required _MenuDiscountMode mode,
+                                  required TextEditingController ctrl,
+                                  required ValueChanged<_MenuDiscountMode>
+                                      onModeChanged,
+                                }) {
+                                  final rawVal = mode ==
+                                          _MenuDiscountMode.nominal
+                                      ? (InputValidators.parseRupiah(
+                                              ctrl.text) ??
+                                          0)
+                                      : (InputValidators.parseDecimal(
+                                              ctrl.text) ??
+                                          0);
+                                  final previewOpt = MenuAddonOption(
+                                    nama: sizeLabel,
+                                    harga: 0,
+                                    diskonTipe: mode ==
+                                            _MenuDiscountMode.nominal
+                                        ? PromoType.nominal
+                                        : PromoType.persen,
+                                    diskonNilai:
+                                        mode == _MenuDiscountMode.none
+                                            ? 0
+                                            : rawVal,
+                                  );
+                                  final discPrice =
+                                      previewOpt.discountedPriceFor(
+                                          baseSizePrice);
+                                  final hasDisc =
+                                      mode != _MenuDiscountMode.none &&
+                                          discPrice < baseSizePrice;
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 8),
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: PosColors.softCream,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border:
+                                          Border.all(color: PosColors.border),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                '$sizeLabel • ${CurrencyFormatter.formatIdr(baseSizePrice)}',
+                                                style: const TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: PosColors.espresso,
+                                                ),
+                                              ),
+                                            ),
+                                            if (hasDisc) ...[
+                                              Text(
+                                                CurrencyFormatter.formatIdr(
+                                                    discPrice),
+                                                style: const TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: PosColors.danger,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 6,
+                                                  vertical: 2,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: PosColors.danger
+                                                      .withValues(alpha: 0.14),
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                ),
+                                                child: Text(
+                                                  previewOpt
+                                                      .discountBadgeLabelFor(
+                                                          baseSizePrice),
+                                                  style: const TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: PosColors.danger,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              flex: 6,
+                                              child: SearchableKeywordDropdown<
+                                                  _MenuDiscountMode>(
+                                                value: mode,
+                                                decoration:
+                                                    _cleanInputDecoration(
+                                                  labelText: 'Diskon $sizeLabel',
+                                                  fillColor: Colors.white,
+                                                ),
+                                                options: const [
+                                                  SearchableKeywordOption(
+                                                    value:
+                                                        _MenuDiscountMode.none,
+                                                    label: 'Tanpa Diskon',
+                                                  ),
+                                                  SearchableKeywordOption(
+                                                    value: _MenuDiscountMode
+                                                        .persen,
+                                                    label: 'Persen (%)',
+                                                  ),
+                                                  SearchableKeywordOption(
+                                                    value: _MenuDiscountMode
+                                                        .nominal,
+                                                    label: 'Nominal (Rp)',
+                                                  ),
+                                                ],
+                                                onChanged: (v) {
+                                                  if (v == null) return;
+                                                  onModeChanged(v);
+                                                },
+                                              ),
+                                            ),
+                                            if (mode !=
+                                                _MenuDiscountMode.none) ...[
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                flex: 5,
+                                                child: TextField(
+                                                  controller: ctrl,
+                                                  inputFormatters: mode ==
+                                                          _MenuDiscountMode
+                                                              .persen
+                                                      ? InputValidators
+                                                          .unsignedDecimal(
+                                                          maxLength: 6,
+                                                        )
+                                                      : InputValidators
+                                                          .integerOnly(),
+                                                  onChanged: (_) =>
+                                                      setState(() {
+                                                    _formError = null;
+                                                  }),
+                                                  keyboardType: mode ==
+                                                          _MenuDiscountMode
+                                                              .persen
+                                                      ? const TextInputType
+                                                          .numberWithOptions(
+                                                          decimal: true,
+                                                        )
+                                                      : TextInputType.number,
+                                                  decoration:
+                                                      _cleanInputDecoration(
+                                                    labelText: mode ==
+                                                            _MenuDiscountMode
+                                                                .persen
+                                                        ? 'Nilai (%)'
+                                                        : 'Potongan (Rp)',
+                                                    prefixText: mode ==
+                                                            _MenuDiscountMode
+                                                                .nominal
+                                                        ? 'Rp '
+                                                        : null,
+                                                    suffixText: mode ==
+                                                            _MenuDiscountMode
+                                                                .persen
+                                                        ? '%'
+                                                        : null,
+                                                    fillColor: Colors.white,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }
+
+                                if (usePreserved) {
+                                  final baseDelta = _parsedPrice -
+                                      _variantDiscountRows.first.variant.harga;
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      for (final row in _variantDiscountRows)
+                                        buildPerSizeRow(
+                                          sizeLabel: row.variant.nama,
+                                          baseSizePrice: (row.variant.harga +
+                                                  baseDelta)
+                                              .clamp(0.0, double.infinity)
+                                              .toDouble(),
+                                          mode: row.discountMode,
+                                          ctrl: row.discountCtrl,
+                                          onModeChanged: (v) => setState(() {
+                                            row.discountMode = v;
+                                            if (v == _MenuDiscountMode.none) {
+                                              row.discountCtrl.clear();
+                                            }
+                                          }),
+                                        ),
+                                    ],
+                                  );
+                                }
+
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (final opt in customSizeGroup!.options)
+                                      if (opt.nameCtrl.text.trim().isNotEmpty)
+                                        buildPerSizeRow(
+                                          sizeLabel: opt.nameCtrl.text.trim(),
+                                          baseSizePrice: _parsedPrice +
+                                              (InputValidators.parseRupiah(
+                                                      opt.priceCtrl.text) ??
+                                                  0),
+                                          mode: opt.discountMode,
+                                          ctrl: opt.discountCtrl,
+                                          onModeChanged: (v) => setState(() {
+                                            opt.discountMode = v;
+                                            if (v == _MenuDiscountMode.none) {
+                                              opt.discountCtrl.clear();
+                                            }
+                                          }),
+                                        ),
+                                  ],
+                                );
+                              },
                             ),
                           ],
                         ],
                       ),
                     ),
 
-                    // 7. Kategori & Tampilan
+                    // 5. Kategori
                     _buildSectionCard(
                       icon: Icons.category_outlined,
-                      title: 'Kategori & Tampilan',
+                      title: 'Kategori',
                       trailing: TextButton.icon(
                         style: TextButton.styleFrom(
                           visualDensity: VisualDensity.compact,
@@ -4213,49 +5510,14 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               ),
                             ),
                           ],
-                          const SizedBox(height: 14),
-                          _sectionLabel('Label Visual'),
-                          DropdownButtonFormField<String>(
-                            initialValue: _labelVisual,
-                            isExpanded: true,
-                            decoration: _cleanInputDecoration(
-                              labelText: 'Badge Promo / Sorotan',
-                            ),
-                            items: labelOptions
-                                .map(
-                                  (lbl) => DropdownMenuItem(
-                                    value: lbl,
-                                    child: Text(
-                                      lbl.isEmpty ? 'Tanpa Label' : lbl,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) {
-                                setState(() => _labelVisual = v);
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _descCtrl,
-                            inputFormatters: InputValidators.maxLength(300),
-                            maxLines: 2,
-                            decoration: _cleanInputDecoration(
-                              labelText: 'Deskripsi Menu',
-                              hintText: 'Tulis deskripsi singkat menu...',
-                            ),
-                          ),
                         ],
                       ),
                     ),
 
-                    // 8. Add-On Produk (Template Grup Toggle + Custom)
+                    // 6. Add-On (Template Grup Toggle + Custom)
                     _buildSectionCard(
-                      icon: Icons.tune_rounded,
-                      title: 'Add-On Produk',
+                      icon: Icons.extension_outlined,
+                      title: 'Add-On',
                       subtitle:
                           'Nyalakan template grup add-on (mis. Level Gula, Es / Suhu, Topping) yang berlaku untuk produk ini, atau tambah add-on kustom.',
                       trailing: (_enabledAddonGroupIds.length + _addons.length) >
@@ -4331,28 +5593,26 @@ class _MenuEditorDialogState extends State<_MenuEditorDialog> {
                               children: [
                                 Expanded(
                                   flex: 5,
-                                  child: DropdownButtonFormField<String>(
-                                    initialValue: scopedInventory.any(
+                                  child: SearchableKeywordDropdown<String>(
+                                    value: scopedInventory.any(
                                             (i) => i.itemId == _addonInvId)
                                         ? _addonInvId
                                         : '',
-                                    isExpanded: true,
                                     decoration: _cleanInputDecoration(
                                       labelText: 'Bahan Baku Add-On',
+                                      hintText: 'Ketik mis. Be untuk Beans...',
                                     ),
-                                    items: [
-                                      const DropdownMenuItem(
+                                    options: [
+                                      const SearchableKeywordOption<String>(
                                         value: '',
-                                        child: Text(
-                                          'Tanpa Potong Stok',
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
+                                        label: 'Tanpa Potong Stok',
+                                        isPlaceholder: true,
                                       ),
                                       ..._inventoryForCategory(
                                         InventoryCategory.bahanBaku,
                                         includeItemId: _addonInvId,
                                       ).map(
-                                        (inv) => _buildInventoryDropdownItem(
+                                        (inv) => _buildInventoryKeywordOption(
                                           inv,
                                           InventoryCategory.bahanBaku,
                                         ),

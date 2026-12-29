@@ -295,44 +295,6 @@ class _ProfileTabState extends State<ProfileTab> {
                   ),
                 ),
               ],
-              if (widget.onOpenOrders != null) ...[
-                const SizedBox(height: 14),
-                Card(
-                  child: ListTile(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    leading: CircleAvatar(
-                      backgroundColor: CustomerColors.softLatte,
-                      child: Badge(
-                        isLabelVisible: widget.activeOrderCount > 0,
-                        label: Text('${widget.activeOrderCount}'),
-                        child: const Icon(
-                          Icons.receipt_long_rounded,
-                          color: CustomerColors.espresso,
-                        ),
-                      ),
-                    ),
-                    title: const Text(
-                      'Pesanan & Status Real-Time',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      widget.activeOrderCount > 0
-                          ? '${widget.activeOrderCount} pesanan sedang diproses'
-                          : widget.totalOrderCount > 0
-                              ? '${widget.totalOrderCount} riwayat transaksi tersimpan'
-                              : 'Pantau status pesanan dan lihat struk digital',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: CustomerColors.mutedText,
-                      ),
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: widget.onOpenOrders,
-                  ),
-                ),
-              ],
             ],
             if (currentUser != null) ...[
               const SizedBox(height: 24),

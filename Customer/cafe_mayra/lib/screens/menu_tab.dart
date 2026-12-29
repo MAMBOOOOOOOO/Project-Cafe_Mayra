@@ -345,7 +345,7 @@ class _MenuTabState extends State<MenuTab> {
     final discounted = <MenuItemModel>[];
     final byCategoryLower = <String, List<MenuItemModel>>{};
     for (final m in allMenus) {
-      if (m.hasDiscount) discounted.add(m);
+      if (m.hasAnyDiscount) discounted.add(m);
       final seenForItem = <String>{};
       for (final cat in m.resolvedCategories) {
         final key = cat.trim().toLowerCase();
@@ -557,10 +557,10 @@ class _MenuTabState extends State<MenuTab> {
                                                   categories[idx],
                                                 ),
                                                 child: _CategoryUnderlineTab(
-                                                  label:
-                                                      categories[idx] == 'Diskon'
-                                                          ? 'Promo Diskon'
-                                                          : categories[idx],
+                                                  label: sections[idx].title,
+                                                  icon: sections[idx].icon,
+                                                  iconColor:
+                                                      sections[idx].color,
                                                   selected: categories[idx] ==
                                                       currentActive,
                                                   onTap: () =>
@@ -611,24 +611,6 @@ class _MenuTabState extends State<MenuTab> {
                               padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
                               child: Row(
                                 children: [
-                                  Container(
-                                    width: 28,
-                                    height: 28,
-                                    decoration: BoxDecoration(
-                                      color: visibleSections[sIdx]
-                                          .section
-                                          .color
-                                          .withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Icon(
-                                      visibleSections[sIdx].section.icon,
-                                      size: 16,
-                                      color:
-                                          visibleSections[sIdx].section.color,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
                                       visibleSections[sIdx].section.title,
@@ -761,16 +743,21 @@ class _MenuTabState extends State<MenuTab> {
 class _CategoryUnderlineTab extends StatelessWidget {
   const _CategoryUnderlineTab({
     required this.label,
+    required this.icon,
+    required this.iconColor,
     required this.selected,
     required this.onTap,
   });
 
   final String label;
+  final IconData icon;
+  final Color iconColor;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final activeColor = selected ? CustomerColors.caramel : iconColor;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
@@ -781,16 +768,37 @@ class _CategoryUnderlineTab extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 3),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w700,
-                  color: selected
-                      ? CustomerColors.caramel
-                      : CustomerColors.espresso,
-                ),
+              const SizedBox(height: 2),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: activeColor.withValues(
+                        alpha: selected ? 0.16 : 0.10,
+                      ),
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Icon(
+                      icon,
+                      size: 14,
+                      color: activeColor,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: selected
+                          ? CustomerColors.caramel
+                          : CustomerColors.espresso,
+                    ),
+                  ),
+                ],
               ),
               AnimatedContainer(
                 duration: const Duration(milliseconds: 180),

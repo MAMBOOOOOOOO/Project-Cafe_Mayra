@@ -14,6 +14,7 @@ class ReportExporter {
     required DateTime startDate,
     required DateTime endDate,
     String branchLabel = '',
+    Set<String> guestUserIds = const {},
   }) async {
     final doc = pw.Document();
     final paidOrders =
@@ -91,7 +92,7 @@ class ReportExporter {
                       settings.resolveBranchById(o.branchId).nama,
                       DateFormatter.dateTime(o.createdAt),
                       o.tipeOrder.label,
-                      o.customerName,
+                      o.reportCustomerLabel(guestUserIds: guestUserIds),
                       o.metodeBayar.label,
                       o.statusBayar.label,
                       CurrencyFormatter.formatIdr(o.totalHarga),
@@ -116,6 +117,7 @@ class ReportExporter {
     required DateTime startDate,
     required DateTime endDate,
     String branchLabel = '',
+    Set<String> guestUserIds = const {},
   }) async {
     final excel = Excel.createExcel();
     final txSheet = excel['Transaksi'];
@@ -153,7 +155,7 @@ class ReportExporter {
         TextCellValue(DateFormatter.dateTime(o.createdAt)),
         TextCellValue(o.tipeOrder.label),
         TextCellValue(o.tipeLayanan.label),
-        TextCellValue(o.customerName),
+        TextCellValue(o.reportCustomerLabel(guestUserIds: guestUserIds)),
         TextCellValue(o.metodeBayar.label),
         TextCellValue(o.statusBayar.label),
         DoubleCellValue(o.subtotal),

@@ -68,17 +68,19 @@ class _PosShowcaseCarouselState extends State<PosShowcaseCarousel> {
         items.add(
           _ShowcaseSlide(
             keyId: 'menu_${m.menuId}',
-            badge: m.hasDiscount
-                ? 'DISKON ${m.discountBadgeLabel}${labelPart.isNotEmpty ? ' • $labelPart' : ''} • ${m.kategori.toUpperCase()}'
+            badge: m.hasAnyDiscount
+                ? 'DISKON ${m.effectiveDiscountBadgeLabel}${labelPart.isNotEmpty ? ' • $labelPart' : ''} • ${m.kategori.toUpperCase()}'
                 : labelPart.isNotEmpty
                     ? '$labelPart • ${m.kategori.toUpperCase()}'
                     : 'MENU • ${m.kategori.toUpperCase()}',
             title: m.nama,
             subtitle: m.hasDiscount
                 ? 'Promo ${CurrencyFormatter.formatIdr(m.hargaSetelahDiskon)} (Normal ${CurrencyFormatter.formatIdr(m.harga)})${m.deskripsi.isNotEmpty ? ' — ${m.deskripsi}' : ''}'
-                : '${CurrencyFormatter.formatIdr(m.harga)}${m.deskripsi.isNotEmpty ? ' — ${m.deskripsi}' : ''}',
+                : m.hasSizeSpecificDiscount
+                    ? 'Promo ukuran pilihan • Mulai ${CurrencyFormatter.formatIdr(m.harga)}${m.deskripsi.isNotEmpty ? ' — ${m.deskripsi}' : ''}'
+                    : '${CurrencyFormatter.formatIdr(m.harga)}${m.deskripsi.isNotEmpty ? ' — ${m.deskripsi}' : ''}',
             imageUrl: m.gambarUrl.trim(),
-            isPromo: m.hasDiscount,
+            isPromo: m.hasAnyDiscount,
           ),
         );
       }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/media_gallery_dialog.dart';
 import '../widgets/operational_hours_field.dart';
+import '../widgets/pos_action_button.dart';
 import '../widgets/relation_blocked_dialog.dart';
 import '../widgets/unsaved_settings_bar.dart';
 
@@ -102,15 +103,25 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
     }
   }
 
-  void _disposeShelfControllers() {
-    for (final entry in _shelves) {
-      entry.titleCtrl.dispose();
-    }
+  void _disposeShelfControllers({bool defer = false}) {
+    final toDispose = List<_ShelfEntry>.from(_shelves);
     _shelves.clear();
+    if (toDispose.isEmpty) return;
+    if (defer) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final entry in toDispose) {
+          entry.titleCtrl.dispose();
+        }
+      });
+    } else {
+      for (final entry in toDispose) {
+        entry.titleCtrl.dispose();
+      }
+    }
   }
 
   void _syncFromWidget(CafeSettings s) {
-    _disposeShelfControllers();
+    _disposeShelfControllers(defer: _shelves.isNotEmpty);
     _baseline = s;
     _customerShowBanner = s.customerShowBanner;
     _customerBanners = List<DisplayCustomSlide>.from(s.customerBanners);
@@ -284,11 +295,14 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
   }
 
   void _deleteShelf(int index) {
+    late final _ShelfEntry removed;
     setState(() {
       _customizedShelves = true;
-      final removed = _shelves.removeAt(index);
-      removed.titleCtrl.dispose();
+      removed = _shelves.removeAt(index);
     });
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => removed.titleCtrl.dispose(),
+    );
   }
 
   void _moveShelf(int from, int to) {
@@ -417,7 +431,7 @@ class _CustomerAppConfigPageState extends State<CustomerAppConfigPage> {
     return Stack(
       children: [
         SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(20, 20, 20, _hasChanges ? 108 : 24),
+          padding: EdgeInsets.fromLTRB(24, 20, 24, _hasChanges ? 136 : 28),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1383,14 +1397,11 @@ class _ShelfEditorCard extends StatelessWidget {
                           icon:
                               const Icon(Icons.arrow_downward_rounded, size: 17),
                         ),
-                        IconButton(
+                        const SizedBox(width: 4),
+                        PosIconActionButton.remove(
                           tooltip: 'Hapus dari rak',
+                          icon: Icons.close_rounded,
                           onPressed: () => onRemoveId(id),
-                          icon: const Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color: PosColors.danger,
-                          ),
                         ),
                       ],
                     ),

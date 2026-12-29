@@ -69,12 +69,6 @@ class InputValidators {
     return parsed;
   }
 
-  static bool isValidEmail(String raw) {
-    final clean = raw.trim();
-    if (clean.isEmpty || clean.length > 120) return false;
-    return _emailRegex.hasMatch(clean);
-  }
-
   static String? validateEmail(
     String? raw, {
     bool required = true,

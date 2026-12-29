@@ -227,10 +227,7 @@ class _CustomerDisplayContentState extends State<CustomerDisplayContent> {
               ),
               const SizedBox(width: 8),
             ],
-            const CircleAvatar(
-              backgroundColor: PosColors.espresso,
-              child: Icon(Icons.local_cafe, color: Colors.white),
-            ),
+            const CafeMayraLogo.customer(size: 40),
             const SizedBox(width: 10),
             Expanded(
               child: Column(

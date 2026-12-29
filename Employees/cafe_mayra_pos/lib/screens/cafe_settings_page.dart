@@ -8,6 +8,8 @@ import '../services/settings_backup_service.dart';
 import '../services/thermal_connection_service.dart';
 import '../services/thermal_printer_service.dart';
 import '../theme/pos_theme.dart';
+import '../widgets/pos_action_button.dart';
+import '../widgets/searchable_keyword_dropdown.dart';
 import '../widgets/unsaved_settings_bar.dart';
 
 class CafeSettingsPage extends StatefulWidget {
@@ -94,7 +96,6 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
   late bool _tunai;
   late bool _qris;
   late bool _debit;
-  late bool _kredit;
   late String _qrisImageBase64;
 
   Uint8List? _cachedLogoBytes;
@@ -139,18 +140,29 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     }
   }
 
-  void _clearBankControllers() {
-    for (final c in _bankCtrls) {
-      c.dispose();
-    }
+  void _clearBankControllers({bool deferDispose = false}) {
+    final toDispose = List<_BankAccountControllers>.from(_bankCtrls);
     _bankCtrls.clear();
+    if (toDispose.isEmpty) return;
+    if (deferDispose) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final c in toDispose) {
+          c.dispose();
+        }
+      });
+    } else {
+      for (final c in toDispose) {
+        c.dispose();
+      }
+    }
   }
 
   void _setBankControllers(
     List<TransferBankAccount> accounts, {
     bool fallbackIfEmpty = false,
+    bool deferDispose = false,
   }) {
-    _clearBankControllers();
+    _clearBankControllers(deferDispose: deferDispose);
     final source = (accounts.isEmpty && fallbackIfEmpty)
         ? const [
             TransferBankAccount(
@@ -208,11 +220,11 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
       _tunai = s.tunaiEnabled;
       _qris = s.qrisEnabled;
       _debit = s.debitEnabled;
-      _kredit = s.kreditEnabled;
       _qrisImageBase64 = s.qrisImageBase64;
       _setBankControllers(
         s.transferAccounts,
         fallbackIfEmpty: fallbackBankIfEmpty && s.transferAccounts.isEmpty,
+        deferDispose: _bankCtrls.isNotEmpty,
       );
     } finally {
       _syncing = false;
@@ -280,7 +292,6 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         tunaiEnabled: _tunai,
         qrisEnabled: _qris,
         debitEnabled: _debit,
-        kreditEnabled: _kredit,
         qrisMerchantId: _qrisIdCtrl.text.trim(),
         qrisImageBase64: _qrisImageBase64,
         transferAccounts: _currentAccounts,
@@ -330,7 +341,6 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         d.tunaiEnabled != b.tunaiEnabled ||
         d.qrisEnabled != b.qrisEnabled ||
         d.debitEnabled != b.debitEnabled ||
-        d.kreditEnabled != b.kreditEnabled ||
         d.qrisMerchantId != b.qrisMerchantId.trim() ||
         d.qrisImageBase64 != b.qrisImageBase64 ||
         d.mediaBaseUrl != b.mediaBaseUrl ||
@@ -594,10 +604,11 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
       setState(() {});
       return;
     }
+    late final _BankAccountControllers removed;
     setState(() {
-      final removed = _bankCtrls.removeAt(index);
-      removed.dispose();
+      removed = _bankCtrls.removeAt(index);
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => removed.dispose());
   }
 
   @override
@@ -606,39 +617,121 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
 
     return Stack(
       children: [
-        Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1040),
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(20, 20, 20, dirty ? 96 : 28),
+        ListView(
+          padding: EdgeInsets.fromLTRB(24, 20, 24, dirty ? 136 : 28),
+          children: [
+            // Clean Editorial Header aligned with Laporan & HPP and Manajemen Stok
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 16,
+              runSpacing: 12,
               children: [
-                const Text(
-                  'PENGATURAN',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.5,
-                    color: PosColors.espresso,
-                  ),
+                const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Pengaturan Kafe',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
+                        color: PosColors.espresso,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Kelola profil toko, tampilan struk, printer thermal, metode pembayaran, dan cadangan data.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: PosColors.mutedText,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 14),
-                _buildReportsCard(),
-                const SizedBox(height: 14),
-                _buildStoreProfileCard(),
-                const SizedBox(height: 14),
-                _buildCustomReceiptCard(),
-                const SizedBox(height: 14),
-                _buildPrinterCard(),
-                const SizedBox(height: 14),
-                _buildFeaturesVisibilityCard(),
-                const SizedBox(height: 14),
-                _buildDemoDataCard(),
-                const SizedBox(height: 14),
-                _buildPaymentMethodsCard(),
+                if (widget.onOpenReports != null)
+                  OutlinedButton.icon(
+                    onPressed: widget.onOpenReports,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: Colors.white,
+                      foregroundColor: PosColors.espresso,
+                      minimumSize: const Size(0, 38),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
+                    icon: const Icon(Icons.bar_chart_rounded, size: 17),
+                    label: const Text('Buka Laporan Keuangan'),
+                  ),
               ],
             ),
-          ),
+            const SizedBox(height: 16),
+
+            // Row 1: Profil Toko + Printer Nota (2 columns on desktop)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 1040;
+                final profileCard = _buildStoreProfileCard();
+                final printerCard = _buildPrinterCard();
+                if (wide) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 6, child: profileCard),
+                      const SizedBox(width: 14),
+                      Expanded(flex: 5, child: printerCard),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    profileCard,
+                    const SizedBox(height: 14),
+                    printerCard,
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 14),
+
+            // Row 2: Custom Struk (Full-width 2-pane Editor + Preview)
+            _buildCustomReceiptCard(),
+            const SizedBox(height: 14),
+
+            // Row 3: Metode Pembayaran + (Tampilan Fitur POS & Data Demo)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 1040;
+                final paymentCard = _buildPaymentMethodsCard();
+                final rightCol = Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildFeaturesVisibilityCard(),
+                    const SizedBox(height: 14),
+                    _buildDemoDataCard(),
+                  ],
+                );
+                if (wide) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 6, child: paymentCard),
+                      const SizedBox(width: 14),
+                      Expanded(flex: 5, child: rightCol),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    paymentCard,
+                    const SizedBox(height: 14),
+                    rightCol,
+                  ],
+                );
+              },
+            ),
+          ],
         ),
         UnsavedSettingsBar(
           visible: dirty,
@@ -654,8 +747,13 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     required Widget child,
     EdgeInsetsGeometry padding = const EdgeInsets.all(20),
   }) {
-    return Card(
-      margin: EdgeInsets.zero,
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: PosColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: Padding(padding: padding, child: child),
     );
   }
@@ -668,81 +766,8 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
         style: const TextStyle(
           fontSize: 10.5,
           fontWeight: FontWeight.w700,
-          letterSpacing: 0.9,
+          letterSpacing: 0.7,
           color: PosColors.mutedText,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildReportsCard() {
-    return CustomPaint(
-      painter: _DashedRoundedBorderPainter(
-        color: PosColors.sage.withValues(alpha: 0.45),
-        radius: 14,
-      ),
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                const Text(
-                  'Laporan Keuangan & HPP',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: PosColors.espresso,
-                  ),
-                ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: PosColors.sage.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Text(
-                    'TERINTEGRASI',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.6,
-                      color: PosColors.sage,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Pemasukan, HPP bahan baku, laba-rugi harian/bulanan, dan performa produk. Setiap transaksi kasir otomatis masuk ke laporan.',
-              style: TextStyle(fontSize: 12.5, color: PosColors.mutedText),
-            ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: widget.onOpenReports,
-              style: FilledButton.styleFrom(
-                backgroundColor: PosColors.sage,
-                foregroundColor: Colors.white,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              icon: const Icon(Icons.bar_chart_rounded, size: 18),
-              label: const Text('Buka Laporan Keuangan'),
-            ),
-          ],
         ),
       ),
     );
@@ -1030,14 +1055,10 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                     label: Text(logoBytes != null ? 'Ganti Logo' : 'Upload Logo'),
                   ),
                   if (_receiptLogoBase64.isNotEmpty)
-                    IconButton(
+                    PosIconActionButton.remove(
                       tooltip: 'Hapus gambar logo',
+                      size: 36,
                       onPressed: () => setState(() => _receiptLogoBase64 = ''),
-                      icon: const Icon(
-                        Icons.delete_outline_rounded,
-                        color: PosColors.danger,
-                        size: 20,
-                      ),
                     ),
                 ],
               ),
@@ -1491,30 +1512,24 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
           ),
           const SizedBox(height: 12),
           _fieldLabel('CARA CETAK'),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Expanded(
-                child: _printModeOption(
-                  label: 'Bluetooth',
-                  selected: isBluetooth,
-                  onTap: () => setState(() => _printMode = 'bluetooth'),
-                ),
+              _printModeOption(
+                label: 'Bluetooth',
+                selected: isBluetooth,
+                onTap: () => setState(() => _printMode = 'bluetooth'),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _printModeOption(
-                  label: 'Kabel USB',
-                  selected: isCable,
-                  onTap: () => setState(() => _printMode = 'cable'),
-                ),
+              _printModeOption(
+                label: 'Kabel USB',
+                selected: isCable,
+                onTap: () => setState(() => _printMode = 'cable'),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _printModeOption(
-                  label: 'Jendela print',
-                  selected: isWindow,
-                  onTap: () => setState(() => _printMode = 'window'),
-                ),
+              _printModeOption(
+                label: 'Jendela print',
+                selected: isWindow,
+                onTap: () => setState(() => _printMode = 'window'),
               ),
             ],
           ),
@@ -1652,36 +1667,35 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                       const SizedBox(width: 10),
                       SizedBox(
                         width: 168,
-                        child: DropdownButtonFormField<int>(
-                          initialValue: _serialBaudRate,
-                          isExpanded: true,
-                          isDense: true,
+                        child: SearchableKeywordDropdown<int>(
+                          value: _serialBaudRate,
                           decoration: const InputDecoration(
+                            isDense: true,
                             contentPadding: EdgeInsets.symmetric(
                               horizontal: 12,
                               vertical: 10,
                             ),
                           ),
-                          items: const [
-                            DropdownMenuItem(
+                          options: const [
+                            SearchableKeywordOption(
                               value: 9600,
-                              child: Text('9600 bps (Default)'),
+                              label: '9600 bps (Default)',
                             ),
-                            DropdownMenuItem(
+                            SearchableKeywordOption(
                               value: 19200,
-                              child: Text('19200 bps'),
+                              label: '19200 bps',
                             ),
-                            DropdownMenuItem(
+                            SearchableKeywordOption(
                               value: 38400,
-                              child: Text('38400 bps'),
+                              label: '38400 bps',
                             ),
-                            DropdownMenuItem(
+                            SearchableKeywordOption(
                               value: 57600,
-                              child: Text('57600 bps'),
+                              label: '57600 bps',
                             ),
-                            DropdownMenuItem(
+                            SearchableKeywordOption(
                               value: 115200,
-                              child: Text('115200 bps'),
+                              label: '115200 bps',
                             ),
                           ],
                           onChanged: (v) =>
@@ -1714,17 +1728,16 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                   const SizedBox(width: 10),
                   SizedBox(
                     width: 148,
-                    child: DropdownButtonFormField<int>(
-                      initialValue: _paperMm,
-                      isExpanded: true,
-                      isDense: true,
+                    child: SearchableKeywordDropdown<int>(
+                      value: _paperMm,
                       decoration: const InputDecoration(
+                        isDense: true,
                         contentPadding: EdgeInsets.symmetric(
                             horizontal: 12, vertical: 10),
                       ),
-                      items: const [
-                        DropdownMenuItem(value: 58, child: Text('58 mm')),
-                        DropdownMenuItem(value: 80, child: Text('80 mm')),
+                      options: const [
+                        SearchableKeywordOption(value: 58, label: '58 mm'),
+                        SearchableKeywordOption(value: 80, label: '80 mm'),
                       ],
                       onChanged: (v) => setState(() => _paperMm = v ?? 58),
                     ),
@@ -1883,33 +1896,25 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     required bool selected,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
-        decoration: BoxDecoration(
-          color: selected
-              ? PosColors.sage.withValues(alpha: 0.08)
-              : Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: selected ? PosColors.sage : PosColors.border,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: const TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w700,
-              color: PosColors.espresso,
-            ),
-          ),
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+          color: selected ? Colors.white : PosColors.espresso,
         ),
       ),
+      selected: selected,
+      showCheckmark: false,
+      selectedColor: PosColors.espresso,
+      backgroundColor: Colors.white,
+      shape: const StadiumBorder(),
+      side: BorderSide(
+        color: selected ? PosColors.espresso : PosColors.border,
+      ),
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) => onTap(),
     );
   }
 
@@ -1939,24 +1944,23 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
               OutlinedButton.icon(
                 onPressed: widget.onOpenDebugReset,
                 style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 16, vertical: 12),
+                  backgroundColor: Colors.white,
+                  foregroundColor: PosColors.espresso,
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
                 ),
-                icon: const Icon(Icons.refresh_rounded, size: 18),
+                icon: const Icon(Icons.refresh_rounded, size: 17),
                 label: const Text('Kembalikan data demo'),
               ),
               FilledButton.icon(
                 onPressed: _downloadBackup,
                 style: FilledButton.styleFrom(
-                  backgroundColor: PosColors.sage,
+                  backgroundColor: PosColors.espresso,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 16, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
                 ),
-                icon: const Icon(Icons.description_outlined, size: 18),
+                icon: const Icon(Icons.description_outlined, size: 17),
                 label: const Text('Download backup (.json)'),
               ),
             ],
@@ -2015,14 +2019,10 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
               padding: const EdgeInsets.only(bottom: 8),
               child: LayoutBuilder(
                 builder: (context, bankC) {
-                  final deleteBtn = IconButton(
+                  final deleteBtn = PosIconActionButton.remove(
                     tooltip: 'Hapus rekening',
+                    icon: Icons.close_rounded,
                     onPressed: () => _removeBankAccount(i),
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      size: 18,
-                      color: PosColors.danger,
-                    ),
                   );
                   if (bankC.maxWidth >= 560) {
                     return Row(
@@ -2276,92 +2276,25 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
     required bool selected,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? PosColors.softCream : Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: selected ? PosColors.caramel : PosColors.border,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              selected ? Icons.check_rounded : Icons.add_rounded,
-              size: 14,
-              color: selected ? PosColors.caramel : PosColors.mutedText,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? PosColors.espresso : PosColors.mutedText,
-              ),
-            ),
-          ],
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+          color: selected ? Colors.white : PosColors.espresso,
         ),
       ),
+      selected: selected,
+      showCheckmark: false,
+      selectedColor: PosColors.espresso,
+      backgroundColor: Colors.white,
+      shape: const StadiumBorder(),
+      side: BorderSide(
+        color: selected ? PosColors.espresso : PosColors.border,
+      ),
+      visualDensity: VisualDensity.compact,
+      onSelected: (_) => onTap(),
     );
   }
-}
-
-class _DashedRoundedBorderPainter extends CustomPainter {
-  _DashedRoundedBorderPainter({
-    required this.color,
-    required this.radius,
-  });
-
-  final Color color;
-  final double radius;
-
-  Size? _cachedSize;
-  double? _cachedRadius;
-  Path? _cachedDashPath;
-
-  Path _dashPathFor(Size size) {
-    if (_cachedSize == size &&
-        _cachedRadius == radius &&
-        _cachedDashPath != null) {
-      return _cachedDashPath!;
-    }
-    final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
-    final source = Path()..addRRect(rrect);
-    final dashed = Path();
-    const dashWidth = 6.0;
-    const dashSpace = 4.0;
-    for (final metric in source.computeMetrics()) {
-      double distance = 0.0;
-      while (distance < metric.length) {
-        final next = (distance + dashWidth).clamp(0.0, metric.length);
-        dashed.addPath(metric.extractPath(distance, next), Offset.zero);
-        distance = next + dashSpace;
-      }
-    }
-    _cachedSize = size;
-    _cachedRadius = radius;
-    _cachedDashPath = dashed;
-    return dashed;
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
-    canvas.drawPath(_dashPathFor(size), paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedRoundedBorderPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.radius != radius;
 }

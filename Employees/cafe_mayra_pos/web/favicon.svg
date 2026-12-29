@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="cm_emp_bg" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C06638"/>
+      <stop offset="100%" stop-color="#8E411C"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Minimalist Terracotta Roast Squircle -->
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#cm_emp_bg)"/>
+  <rect x="34" y="34" width="444" height="444" rx="100" stroke="#FAF8F5" stroke-opacity="0.24" stroke-width="4"/>
+
+  <!-- Signature "M" Aroma Steam -->
+  <path d="M168 172 C168 132 192 110 208 110 C224 110 232 138 240 152 C248 138 256 110 272 110 C288 110 312 132 312 172"
+        stroke="#F5DEC9" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Artisanal Coffee Cup Body -->
+  <path d="M126 208 H326 V282 C326 338 281 382 226 382 C171 382 126 338 126 282 V208 Z"
+        fill="#FAF8F5"/>
+
+  <!-- Subtle Inner Espresso Line -->
+  <path d="M162 238 H290" stroke="#A8552A" stroke-opacity="0.3" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Minimalist Cup Handle -->
+  <path d="M326 230 H352 C378 230 398 250 398 276 C398 302 378 322 352 322 H318"
+        stroke="#FAF8F5" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Warm Saucer Arc -->
+  <path d="M114 414 C156 428 274 428 318 416"
+        stroke="#F5DEC9" stroke-width="18" stroke-linecap="round"/>
+
+  <!-- Employees / POS Distinction Badge (Bottom-Right Espresso Mark) -->
+  <circle cx="384" cy="384" r="70" fill="#1E1A17" stroke="#FAF8F5" stroke-width="12"/>
+  <path d="M354 386 L374 406 L416 362"
+        stroke="#FAF8F5" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

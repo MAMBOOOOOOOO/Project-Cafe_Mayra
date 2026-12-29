@@ -135,19 +135,3 @@ enum OrderStatus {
     );
   }
 }
-
-enum ShiftStatus {
-  open('open', 'Aktif / Buka'),
-  closed('closed', 'Tutup Shift');
-
-  const ShiftStatus(this.value, this.label);
-  final String value;
-  final String label;
-
-  static ShiftStatus fromValue(String? raw) {
-    return ShiftStatus.values.firstWhere(
-      (e) => e.value == raw,
-      orElse: () => ShiftStatus.open,
-    );
-  }
-}

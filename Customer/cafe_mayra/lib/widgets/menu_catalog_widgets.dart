@@ -29,12 +29,12 @@ class MenuShowcaseTile extends StatelessWidget {
     final available = blockedLabel == null || blockedLabel.trim().isEmpty;
     final tagLabel = !available
         ? blockedLabel
-        : menu.hasDiscount
-            ? 'Promo ${menu.discountBadgeLabel}'
+        : menu.hasAnyDiscount
+            ? 'Promo ${menu.effectiveDiscountBadgeLabel}'
             : menu.labelVisual;
     final tagColor = !available
         ? CustomerColors.danger
-        : menu.hasDiscount
+        : menu.hasAnyDiscount
             ? CustomerColors.sage
             : CustomerColors.caramel;
 
@@ -141,7 +141,7 @@ class MenuShowcaseTile extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: !available
                       ? Colors.grey.shade200
-                      : menu.hasDiscount
+                      : menu.hasAnyDiscount
                           ? CustomerColors.danger.withValues(alpha: 0.1)
                           : CustomerColors.activePill,
                   borderRadius: BorderRadius.circular(8),
@@ -149,7 +149,7 @@ class MenuShowcaseTile extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (menu.hasDiscount) ...[
+                    if (menu.hasAnyDiscount) ...[
                       Icon(
                         Icons.local_offer_rounded,
                         size: 12,
@@ -173,7 +173,7 @@ class MenuShowcaseTile extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                           color: !available
                               ? Colors.grey.shade600
-                              : menu.hasDiscount
+                              : menu.hasAnyDiscount
                                   ? CustomerColors.danger
                                   : CustomerColors.caramel,
                         ),
@@ -711,14 +711,32 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
         break;
       }
     }
-    final basePrice = selectedVariant != null
-        ? widget.menu.discountedPriceFor(selectedVariant.harga)
-        : widget.menu.hargaSetelahDiskon;
+    final selectedReqOpts = <MenuAddonOption>[];
+    for (final group in widget.menu.requiredGroups ?? const <AddonGroupTemplate>[]) {
+      final chosen = _selectedGroupOptions[group.groupId] ?? const <String>{};
+      for (final opt in group.options) {
+        if (chosen.contains(opt.nama)) {
+          selectedReqOpts.add(opt);
+        }
+      }
+    }
+    final basePricing = widget.menu.computeSelectionBasePricing(
+      selectedVariant: selectedVariant,
+      selectedRequiredOptions: selectedReqOpts,
+    );
+    final basePrice = basePricing.discountedBase;
+    final discountedReqOption = selectedVariant == null
+        ? selectedReqOpts.where((o) => o.hasOptionDiscount).firstOrNull
+        : null;
     double groupAddonsExtra = 0;
     for (final group in availableAddonGroups) {
       final chosen = _selectedGroupOptions[group.groupId] ?? const <String>{};
       for (final opt in group.options) {
         if (chosen.contains(opt.nama)) {
+          if (discountedReqOption != null &&
+              identical(opt, discountedReqOption)) {
+            continue;
+          }
           groupAddonsExtra += opt.harga;
         }
       }
@@ -938,23 +956,81 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    optAvailable
-                        ? opt.formattedPriceLabel
-                        : (check.unavailableLabel ?? 'Habis'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: isSelected || !optAvailable
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                      color: !optAvailable
-                          ? CustomerColors.danger
-                          : (isSelected
-                              ? CustomerColors.caramel
-                              : CustomerColors.mutedText),
+                  if (!optAvailable)
+                    Text(
+                      check.unavailableLabel ?? 'Habis',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: CustomerColors.danger,
+                      ),
+                    )
+                  else if (isRequiredGroup && opt.hasOptionDiscount) ...[
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          CurrencyFormatter.formatIdr(
+                            opt.discountedPriceFor(
+                              widget.menu.harga + opt.harga,
+                            ),
+                          ),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: CustomerColors.danger,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color:
+                                CustomerColors.danger.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            opt.discountBadgeLabelFor(
+                              widget.menu.harga + opt.harga,
+                            ),
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: CustomerColors.danger,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
+                    Text(
+                      CurrencyFormatter.formatIdr(
+                        widget.menu.harga + opt.harga,
+                      ),
+                      style: const TextStyle(
+                        fontSize: 10,
+                        decoration: TextDecoration.lineThrough,
+                        color: CustomerColors.mutedText,
+                      ),
+                    ),
+                  ] else
+                    Text(
+                      opt.formattedPriceLabel,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: isSelected
+                            ? CustomerColors.caramel
+                            : CustomerColors.mutedText,
+                      ),
+                    ),
                 ],
               ),
             );
@@ -1064,13 +1140,14 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                   ),
                                 ),
                                 const SizedBox(width: 14),
-                                if (widget.menu.hasDiscount)
+                                if (basePricing.discountedBase <
+                                    basePricing.originalBase)
                                   Column(
                                     crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
                                       Text(
                                         CurrencyFormatter.formatIdr(
-                                          widget.menu.hargaSetelahDiskon,
+                                          basePricing.discountedBase,
                                         ),
                                         style: const TextStyle(
                                           fontSize: 18,
@@ -1084,7 +1161,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                         children: [
                                           Text(
                                             CurrencyFormatter.formatIdr(
-                                              widget.menu.harga,
+                                              basePricing.originalBase,
                                             ),
                                             style: const TextStyle(
                                               fontSize: 12,
@@ -1093,27 +1170,31 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                               color: CustomerColors.mutedText,
                                             ),
                                           ),
-                                          const SizedBox(width: 6),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 2,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: CustomerColors.danger
-                                                  .withValues(alpha: 0.12),
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                            ),
-                                            child: Text(
-                                              widget.menu.discountBadgeLabel,
-                                              style: const TextStyle(
-                                                fontSize: 10.5,
-                                                fontWeight: FontWeight.w700,
-                                                color: CustomerColors.danger,
+                                          if (basePricing
+                                              .discountBadge.isNotEmpty) ...[
+                                            const SizedBox(width: 6),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 6,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: CustomerColors.danger
+                                                    .withValues(alpha: 0.12),
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                basePricing.discountBadge,
+                                                style: const TextStyle(
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: CustomerColors.danger,
+                                                ),
                                               ),
                                             ),
-                                          ),
+                                          ],
                                         ],
                                       ),
                                     ],
@@ -1121,7 +1202,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                 else
                                   Text(
                                     CurrencyFormatter.formatIdr(
-                                      widget.menu.harga,
+                                      basePricing.originalBase,
                                     ),
                                     style: const TextStyle(
                                       fontSize: 18,
@@ -1147,7 +1228,11 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                 itemBuilder: (idx) {
                                   final variant = availableVariants[idx];
                                   final discountedVariantPrice = widget.menu
-                                      .discountedPriceFor(variant.harga);
+                                      .discountedPriceForVariant(variant);
+                                  final variantHasDiscount =
+                                      discountedVariantPrice < variant.harga;
+                                  final variantBadge = widget.menu
+                                      .discountBadgeForVariant(variant);
                                   final variantAvailable =
                                       variant.isAvailableWithInventory(
                                     widget.inventory,
@@ -1181,41 +1266,119 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
                                       mainAxisAlignment:
                                           MainAxisAlignment.center,
                                       children: [
-                                        Text(
-                                          variant.nama,
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: isSelected
-                                                ? FontWeight.w700
-                                                : FontWeight.w600,
-                                            color: !variantAvailable
-                                                ? Colors.grey.shade500
-                                                : (isSelected
-                                                    ? CustomerColors.espresso
-                                                    : CustomerColors.mutedText),
-                                          ),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                variant.nama,
+                                                textAlign: TextAlign.center,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 13.5,
+                                                  fontWeight: isSelected
+                                                      ? FontWeight.w700
+                                                      : FontWeight.w600,
+                                                  color: !variantAvailable
+                                                      ? Colors.grey.shade500
+                                                      : (isSelected
+                                                          ? CustomerColors
+                                                              .espresso
+                                                          : CustomerColors
+                                                              .mutedText),
+                                                ),
+                                              ),
+                                            ),
+                                            if (variantAvailable &&
+                                                variantHasDiscount &&
+                                                variantBadge.isNotEmpty) ...[
+                                              const SizedBox(width: 4),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 4,
+                                                  vertical: 1,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: CustomerColors.danger
+                                                      .withValues(alpha: 0.12),
+                                                  borderRadius:
+                                                      BorderRadius.circular(5),
+                                                ),
+                                                child: Text(
+                                                  variantBadge,
+                                                  style: const TextStyle(
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color:
+                                                        CustomerColors.danger,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
                                         ),
                                         const SizedBox(height: 2),
-                                        Text(
-                                          variantAvailable
-                                              ? CurrencyFormatter.formatIdr(
+                                        if (!variantAvailable)
+                                          const Text(
+                                            'Habis',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: CustomerColors.danger,
+                                            ),
+                                          )
+                                        else if (variantHasDiscount)
+                                          Wrap(
+                                            alignment: WrapAlignment.center,
+                                            crossAxisAlignment:
+                                                WrapCrossAlignment.center,
+                                            spacing: 4,
+                                            children: [
+                                              Text(
+                                                CurrencyFormatter.formatIdr(
+                                                  variant.harga,
+                                                ),
+                                                style: const TextStyle(
+                                                  fontSize: 10,
+                                                  decoration: TextDecoration
+                                                      .lineThrough,
+                                                  color:
+                                                      CustomerColors.mutedText,
+                                                ),
+                                              ),
+                                              Text(
+                                                CurrencyFormatter.formatIdr(
                                                   discountedVariantPrice,
-                                                )
-                                              : 'Habis',
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: isSelected || !variantAvailable
-                                                ? FontWeight.w700
-                                                : FontWeight.w500,
-                                            color: !variantAvailable
-                                                ? CustomerColors.danger
-                                                : (isSelected
-                                                    ? CustomerColors.caramel
-                                                    : CustomerColors.mutedText),
+                                                ),
+                                                style: const TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: CustomerColors.danger,
+                                                ),
+                                              ),
+                                            ],
+                                          )
+                                        else
+                                          Text(
+                                            CurrencyFormatter.formatIdr(
+                                              discountedVariantPrice,
+                                            ),
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: isSelected
+                                                  ? FontWeight.w700
+                                                  : FontWeight.w500,
+                                              color: isSelected
+                                                  ? CustomerColors.caramel
+                                                  : CustomerColors.mutedText,
+                                            ),
                                           ),
-                                        ),
                                       ],
                                     ),
                                   );

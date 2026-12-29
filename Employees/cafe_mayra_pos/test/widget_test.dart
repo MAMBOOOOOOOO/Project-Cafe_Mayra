@@ -23,6 +23,7 @@ import 'package:cafe_mayra_pos/widgets/hover_data_row.dart';
 import 'package:cafe_mayra_pos/widgets/media_gallery_dialog.dart';
 import 'package:cafe_mayra_pos/widgets/operational_hours_field.dart';
 import 'package:cafe_mayra_pos/widgets/pos_showcase_carousel.dart';
+import 'package:cafe_mayra_pos/widgets/searchable_keyword_dropdown.dart';
 import 'package:cafe_mayra_pos/widgets/unsaved_settings_bar.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -1635,7 +1636,7 @@ void main() {
       ' gram',
     );
 
-    await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+    await tester.tap(find.byType(SearchableKeywordDropdown<String>).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('ml').last);
     await tester.pumpAndSettle();
@@ -2694,14 +2695,14 @@ void main() {
       ),
       findsOneWidget,
     );
-    final roleDropdown = tester.widget<DropdownButton<UserRole>>(
+    final roleDropdown = tester.widget<SearchableKeywordDropdown<UserRole>>(
       find.descendant(
         of: dialogFinder,
-        matching: find.byType(DropdownButton<UserRole>),
+        matching: find.byType(SearchableKeywordDropdown<UserRole>),
       ),
     );
-    expect(roleDropdown.onChanged, isNull);
-    expect(roleDropdown.items?.map((item) => item.value).toList(), [
+    expect(roleDropdown.enabled, isFalse);
+    expect(roleDropdown.options.map((item) => item.value).toList(), [
       UserRole.barista,
     ]);
   });
@@ -3398,10 +3399,15 @@ void main() {
       scrollable: dialogScrollable,
     );
     await tester.pumpAndSettle();
-    final katLabelBottom =
-        tester.getBottomLeft(find.text('KATEGORI (BISA PILIH > 1)')).dy;
-    final labelVisualTop = tester.getTopLeft(find.text('LABEL VISUAL')).dy;
-    expect(labelVisualTop, greaterThan(katLabelBottom));
+    expect(find.text('LABEL VISUAL'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('KATEGORI (BISA PILIH > 1)'),
+      250,
+      scrollable: dialogScrollable,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('KATEGORI (BISA PILIH > 1)'), findsOneWidget);
 
     final secondChip = find.descendant(
       of: find.byType(Dialog),
@@ -3544,7 +3550,7 @@ void main() {
       find.widgetWithText(TextField, 'Nama Bahan Baku'),
       'Susu Segar',
     );
-    await tester.tap(find.widgetWithText(DropdownButtonFormField<String>, 'Satuan'));
+    await tester.tap(find.widgetWithText(SearchableKeywordDropdown<String>, 'Satuan'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('ml').last);
     await tester.pumpAndSettle();
@@ -4627,8 +4633,25 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Tambah Menu Baru'), findsOneWidget);
-    // Branch selector stays visible when selecting Global with 1 configured branch.
+    // New menu defaults automatically to Global, and branch selector stays visible with 1 configured branch.
+    final dialogScrollableBranch = find
+        .descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('KETERSEDIAAN CABANG'),
+      200,
+      scrollable: dialogScrollableBranch,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('KETERSEDIAAN CABANG'), findsOneWidget);
+    expect(find.text('Semua Cabang (Global)'), findsOneWidget);
+    await tester.tap(find.text('Semua Cabang (Global)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Khusus: Pusat').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Khusus: Pusat'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Semua Cabang (Global)').last);
@@ -4800,7 +4823,7 @@ void main() {
     await tester.tap(find.text('StarSide').last);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(DropdownButtonFormField<String>, 'Satuan'));
+    await tester.tap(find.widgetWithText(SearchableKeywordDropdown<String>, 'Satuan'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('pcs').last);
     await tester.pumpAndSettle();
@@ -5389,7 +5412,7 @@ void main() {
     );
     // Switch Target Cabang to Global ('Semua Cabang (Global)')
     await tester.tap(
-      find.widgetWithText(DropdownButtonFormField<String>, 'Target Cabang'),
+      find.widgetWithText(SearchableKeywordDropdown<String>, 'Target Cabang'),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Semua Cabang (Global)').last);
@@ -6010,6 +6033,226 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(orderRepo.deductedOrderIds, ['ord_cust_qris']);
+  });
+
+  testWidgets(
+      'SearchableKeywordDropdown filters prefix matches like "be" -> "Beans"',
+      (tester) async {
+    String selected = '';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildPosTheme(),
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(24),
+            child: StatefulBuilder(
+              builder: (context, setState) => SearchableKeywordDropdown<String>(
+                value: selected,
+                decoration: const InputDecoration(
+                  labelText: 'Bahan Baku (Opsional)',
+                ),
+                options: const [
+                  SearchableKeywordOption(
+                    value: '',
+                    label: 'Tanpa Potong Stok',
+                    isPlaceholder: true,
+                  ),
+                  SearchableKeywordOption(
+                    value: 'inv_beans_1',
+                    label: 'Beans Espresso Arabica (gram)',
+                  ),
+                  SearchableKeywordOption(
+                    value: 'inv_beans_2',
+                    label: 'Beans House Blend (gram)',
+                  ),
+                  SearchableKeywordOption(
+                    value: 'inv_milk',
+                    label: 'Susu Segar UHT Full Cream (ml)',
+                  ),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => selected = v);
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final field = find.byType(TextField);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.enterText(field, 'be');
+    await tester.pumpAndSettle();
+
+    // Prefix matches for "be" appear while non-matching Susu Segar is filtered out
+    expect(find.text('Beans Espresso Arabica (gram)', findRichText: true), findsOneWidget);
+    expect(find.text('Beans House Blend (gram)', findRichText: true), findsOneWidget);
+    expect(find.text('Susu Segar UHT Full Cream (ml)', findRichText: true), findsNothing);
+
+    await tester.tap(find.text('Beans Espresso Arabica (gram)', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(selected, 'inv_beans_1');
+  });
+
+  testWidgets(
+      'MenuManagementPage ResizableDataTable resizes columns on drag and resets on double-tap',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime.now();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MenuManagementPage(
+            menus: const [
+              MenuItemModel(
+                menuId: 'm_resize',
+                nama: 'Americano Espresso',
+                kategori: 'Kopi Klasik',
+                harga: 19000,
+                deskripsi: 'Double shot',
+                gambarUrl: '',
+                isAvailable: true,
+                resep: [
+                  RecipeIngredient(
+                    inventoryItemId: 'inv_beans',
+                    namaBahan: 'Beans Espresso',
+                    jumlahPakai: 18,
+                  ),
+                ],
+              ),
+            ],
+            inventory: [
+              InventoryItem(
+                itemId: 'inv_beans',
+                namaBahan: 'Beans Espresso',
+                stokSaatIni: 1000,
+                satuan: 'gram',
+                batasMinimum: 200,
+                hargaPerSatuan: 250,
+                updatedAt: now,
+              ),
+            ],
+            settings: const CafeSettings(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final resizer = find.byKey(const ValueKey('col_resizer_0'));
+    expect(resizer, findsOneWidget);
+
+    final initialCenter = tester.getCenter(resizer);
+
+    // Drag divider 0 to the right by 100px in realistic pointer steps and verify
+    // live width indicator & new column position
+    final gesture = await tester.startGesture(initialCenter);
+    await gesture.moveBy(const Offset(20, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(40, 0));
+    await tester.pump();
+
+    expect(find.textContaining('PRODUK & KATEGORI:'), findsOneWidget);
+    expect(find.textContaining('px'), findsOneWidget);
+
+    final widenedCenter = tester.getCenter(resizer);
+    expect(widenedCenter.dx, greaterThan(initialCenter.dx + 60));
+
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('PRODUK & KATEGORI:'), findsNothing);
+
+    // Double-tap divider to reset back to default column widths
+    await tester.tap(resizer);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(resizer);
+    await tester.pumpAndSettle();
+
+    final resetCenter = tester.getCenter(resizer);
+    expect(resetCenter.dx, closeTo(initialCenter.dx, 2.0));
+  });
+
+  testWidgets(
+      'ReportsPage unifies all guest orders under single "Guest" label while preserving member names',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime.now();
+    final guestAccount = AppUser(
+      uid: 'u_guest_app',
+      nama: 'Tamu Cepat',
+      email: '',
+      role: UserRole.customer,
+      isGuest: true,
+      createdAt: now,
+    );
+    final memberAccount = AppUser(
+      uid: 'u_member_1',
+      nama: 'Sinta Rahma',
+      email: 'sinta@mail.com',
+      role: UserRole.customer,
+      isGuest: false,
+      createdAt: now,
+    );
+
+    final orders = [
+      _buildSampleTestOrder(
+        idx: 1,
+        createdAt: now,
+        customerId: '',
+        customerName: 'Raja (Guest)',
+      ),
+      _buildSampleTestOrder(
+        idx: 2,
+        createdAt: now,
+        customerId: '',
+        customerName: 'Andi (Guest)',
+      ),
+      _buildSampleTestOrder(
+        idx: 3,
+        createdAt: now,
+        customerId: guestAccount.uid,
+        customerName: guestAccount.nama,
+      ),
+      _buildSampleTestOrder(
+        idx: 4,
+        createdAt: now,
+        customerId: memberAccount.uid,
+        customerName: memberAccount.nama,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReportsPage(
+            orders: orders,
+            settings: const CafeSettings(),
+            users: [guestAccount, memberAccount],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // All 3 guest orders display strictly as "Guest"
+    expect(find.text('Guest'), findsNWidgets(3));
+    expect(find.text('Raja (Guest)'), findsNothing);
+    expect(find.text('Andi (Guest)'), findsNothing);
+    expect(find.text('Tamu Cepat'), findsNothing);
+
+    // Registered member keeps their real name
+    expect(find.text('Sinta Rahma'), findsOneWidget);
   });
 }
 

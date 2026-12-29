@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import '../services/thermal_printer_service.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/hover_data_row.dart';
+import '../widgets/pos_action_button.dart';
 import '../widgets/relation_blocked_dialog.dart';
 
 class TransactionsPage extends StatefulWidget {
@@ -777,23 +778,8 @@ class _TransactionDetailDialogState extends State<_TransactionDetailDialog> {
                       ),
                     ),
                   ),
-                  Material(
-                    color: Colors.white,
-                    shape: const CircleBorder(),
-                    elevation: 1,
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: _busy ? null : () => Navigator.pop(context),
-                      child: const SizedBox(
-                        width: 34,
-                        height: 34,
-                        child: Icon(
-                          Icons.close_rounded,
-                          size: 18,
-                          color: PosColors.mutedText,
-                        ),
-                      ),
-                    ),
+                  PosIconActionButton.close(
+                    onPressed: _busy ? null : () => Navigator.pop(context),
                   ),
                 ],
               ),

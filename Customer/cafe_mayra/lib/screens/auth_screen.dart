@@ -391,19 +391,7 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
       ),
       child: Row(
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: CustomerColors.caramel,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(
-              Icons.local_cafe_rounded,
-              color: Colors.white,
-              size: 26,
-            ),
-          ),
+          const CafeMayraLogo.customer(size: 48),
           const SizedBox(width: 14),
           Expanded(
             child: Column(

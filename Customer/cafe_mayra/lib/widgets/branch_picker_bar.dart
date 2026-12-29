@@ -90,9 +90,11 @@ class PinnedBranchSelectorBar extends StatelessWidget {
                 child: InkWell(
                   onTap: onTapBranch,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
+                    padding: const EdgeInsets.fromLTRB(10, 4, 8, 4),
                     child: Row(
                       children: [
+                        const CafeMayraLogo.customer(size: 30),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,

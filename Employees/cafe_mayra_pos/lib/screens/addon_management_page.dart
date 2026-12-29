@@ -1,6 +1,8 @@
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import '../theme/pos_theme.dart';
+import '../widgets/pos_action_button.dart';
+import '../widgets/searchable_keyword_dropdown.dart';
 
 class AddonManagementPage extends StatefulWidget {
   const AddonManagementPage({
@@ -650,7 +652,10 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
       final matched = widget.bahanBaku.where(
         (i) =>
             i.itemId == opt.inventoryItemId ||
-            i.canonicalId == opt.inventoryItemId,
+            i.canonicalId == opt.inventoryItemId ||
+            (opt.namaBahan.trim().isNotEmpty &&
+                i.namaBahan.trim().toLowerCase() ==
+                    opt.namaBahan.trim().toLowerCase()),
       );
       _selectedInvId = matched.isNotEmpty ? matched.first.itemId : '';
       _optQtyCtrl.text =
@@ -747,10 +752,8 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                       ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Tutup',
+                  PosIconActionButton.close(
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded),
                   ),
                 ],
               ),
@@ -992,30 +995,35 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                               children: [
                                 Expanded(
                                   flex: 5,
-                                  child: DropdownButtonFormField<String>(
-                                    initialValue: widget.bahanBaku.any(
+                                  child: SearchableKeywordDropdown<String>(
+                                    value: widget.bahanBaku.any(
                                             (i) => i.itemId == _selectedInvId)
                                         ? _selectedInvId
                                         : '',
-                                    isExpanded: true,
                                     decoration: _inputDec(
                                       label: 'Bahan Baku (Opsional)',
+                                      hint: 'Ketik mis. Be untuk Beans...',
                                     ),
-                                    items: [
-                                      const DropdownMenuItem(
+                                    options: [
+                                      const SearchableKeywordOption<String>(
                                         value: '',
-                                        child: Text(
-                                          'Tanpa Potong Stok',
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
+                                        label: 'Tanpa Potong Stok',
+                                        isPlaceholder: true,
                                       ),
                                       ...widget.bahanBaku.map(
-                                        (inv) => DropdownMenuItem(
+                                        (inv) =>
+                                            SearchableKeywordOption<String>(
                                           value: inv.itemId,
-                                          child: Text(
-                                            '${inv.namaBahan} (${inv.satuan})',
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
+                                          label:
+                                              '${inv.namaBahan} (${inv.satuan})',
+                                          subtitle: inv.namaBrand.isNotEmpty
+                                              ? inv.namaBrand
+                                              : null,
+                                          keywords: [
+                                            inv.namaBahan,
+                                            inv.namaBrand,
+                                            inv.satuan,
+                                          ],
                                         ),
                                       ),
                                     ],
@@ -1139,18 +1147,11 @@ class _AddonGroupEditorDialogState extends State<_AddonGroupEditorDialog> {
                                       ),
                                     ],
                                     const SizedBox(width: 6),
-                                    IconButton(
+                                    PosIconActionButton.remove(
                                       tooltip: 'Hapus Pilihan',
-                                      visualDensity: VisualDensity.compact,
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
+                                      icon: Icons.close_rounded,
                                       onPressed: () => setState(
                                         () => _options.removeAt(idx),
-                                      ),
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        size: 18,
-                                        color: PosColors.danger,
                                       ),
                                     ),
                                   ],

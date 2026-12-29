@@ -1,14 +1,19 @@
 {
-    "name": "cafe_mayra_pos",
-    "short_name": "cafe_mayra_pos",
+    "name": "Cafe Mayra — POS & Management",
+    "short_name": "Cafe Mayra POS",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FAF8F5",
+    "theme_color": "#A8552A",
+    "description": "Aplikasi POS Kasir, Antrean Barista, Stok, dan Laporan Cafe Mayra.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
+        {
+            "src": "favicon.svg",
+            "sizes": "any",
+            "type": "image/svg+xml"
+        },
         {
             "src": "icons/Icon-192.png",
             "sizes": "192x192",

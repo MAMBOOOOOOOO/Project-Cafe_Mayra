@@ -2,8 +2,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
-/// Displays either a `data:image/...;base64,...` URI (from database gallery
-/// uploads) or a standard network image URL, with graceful fallback.
+/// Displays a bundled package asset (`asset:assets/...`), a
+/// `data:image/...;base64,...` URI (from database gallery uploads), or a
+/// standard network image URL, with graceful fallback.
 class CafeImageView extends StatefulWidget {
   const CafeImageView({
     super.key,
@@ -86,6 +87,33 @@ class _CafeImageViewState extends State<CafeImageView> {
     Widget result;
     if (trimmed.isEmpty) {
       result = fallback;
+    } else if (trimmed.toLowerCase().startsWith('asset:')) {
+      final rawAsset = trimmed.substring(6).trim();
+      final cleanPath =
+          rawAsset.startsWith('/') ? rawAsset.substring(1) : rawAsset;
+      String? pkg;
+      String resolvedPath = cleanPath;
+      if (cleanPath.startsWith('packages/')) {
+        final rest = cleanPath.substring('packages/'.length);
+        final slash = rest.indexOf('/');
+        if (slash > 0) {
+          pkg = rest.substring(0, slash);
+          resolvedPath = rest.substring(slash + 1);
+        }
+      } else if (cleanPath.startsWith('assets/debug_menus/')) {
+        pkg = 'cafe_mayra_core';
+      }
+      result = Image.asset(
+        resolvedPath,
+        package: pkg,
+        fit: widget.fit,
+        width: widget.width,
+        height: widget.height,
+        cacheWidth: widget.cacheWidth,
+        filterQuality: widget.filterQuality,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => fallback,
+      );
     } else if (_isDataUri) {
       final bytes = _decodedBytes;
       if (bytes == null || bytes.isEmpty) {

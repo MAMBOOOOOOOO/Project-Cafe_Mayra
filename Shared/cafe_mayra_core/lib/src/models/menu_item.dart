@@ -45,6 +45,8 @@ class MenuAddonOption {
     this.takeawayPackagingInventoryItemId = '',
     this.takeawayPackagingNamaBahan = '',
     this.takeawayPackagingQty = 1,
+    this.diskonTipe = PromoType.persen,
+    this.diskonNilai = 0,
   });
 
   final String nama;
@@ -58,6 +60,35 @@ class MenuAddonOption {
   final String takeawayPackagingInventoryItemId;
   final String takeawayPackagingNamaBahan;
   final double takeawayPackagingQty;
+  final PromoType diskonTipe;
+  final double diskonNilai;
+
+  bool get hasOptionDiscount => diskonNilai > 0;
+
+  double discountAmountFor(double totalBasePrice) {
+    if (diskonNilai <= 0 || totalBasePrice <= 0) return 0;
+    if (diskonTipe == PromoType.nominal) {
+      return diskonNilai.clamp(0, totalBasePrice).toDouble();
+    }
+    return (totalBasePrice * (diskonNilai / 100))
+        .roundToDouble()
+        .clamp(0, totalBasePrice)
+        .toDouble();
+  }
+
+  double discountedPriceFor(double totalBasePrice) =>
+      (totalBasePrice - discountAmountFor(totalBasePrice))
+          .clamp(0, totalBasePrice)
+          .toDouble();
+
+  String discountBadgeLabelFor(double totalBasePrice) {
+    final amt = discountAmountFor(totalBasePrice);
+    if (amt <= 0) return '';
+    if (diskonTipe == PromoType.persen) {
+      return '-${CurrencyFormatter.formatNumber(diskonNilai)}%';
+    }
+    return '-${CurrencyFormatter.formatIdr(amt)}';
+  }
 
   bool get hasInventoryLink =>
       inventoryItemId.trim().isNotEmpty && jumlahPakai > 0;
@@ -135,6 +166,8 @@ class MenuAddonOption {
     String? takeawayPackagingInventoryItemId,
     String? takeawayPackagingNamaBahan,
     double? takeawayPackagingQty,
+    PromoType? diskonTipe,
+    double? diskonNilai,
   }) {
     return MenuAddonOption(
       nama: nama ?? this.nama,
@@ -152,6 +185,8 @@ class MenuAddonOption {
       takeawayPackagingNamaBahan:
           takeawayPackagingNamaBahan ?? this.takeawayPackagingNamaBahan,
       takeawayPackagingQty: takeawayPackagingQty ?? this.takeawayPackagingQty,
+      diskonTipe: diskonTipe ?? this.diskonTipe,
+      diskonNilai: diskonNilai ?? this.diskonNilai,
     );
   }
 
@@ -166,6 +201,7 @@ class MenuAddonOption {
         ((map['dine_in_packaging_qty'] as num?) ?? 1).toDouble();
     final takeQty =
         ((map['takeaway_packaging_qty'] as num?) ?? 1).toDouble();
+    final rawDiskonNilai = ((map['diskon_nilai'] as num?) ?? 0).toDouble();
     return MenuAddonOption(
       nama: ((map['nama'] as String?) ?? '').trim(),
       harga: ((map['harga'] as num?) ?? 0).toDouble(),
@@ -184,6 +220,8 @@ class MenuAddonOption {
       takeawayPackagingNamaBahan:
           ((map['takeaway_packaging_nama_bahan'] as String?) ?? '').trim(),
       takeawayPackagingQty: takeQty > 0 ? takeQty : 1,
+      diskonTipe: PromoType.fromValue(map['diskon_tipe'] as String?),
+      diskonNilai: rawDiskonNilai > 0 ? rawDiskonNilai : 0,
     );
   }
 
@@ -195,6 +233,10 @@ class MenuAddonOption {
         'inventory_item_id': inventoryItemId.trim(),
       if (namaBahan.trim().isNotEmpty) 'nama_bahan': namaBahan.trim(),
       if (jumlahPakai > 0) 'jumlah_pakai': jumlahPakai,
+      if (diskonNilai > 0) ...{
+        'diskon_tipe': diskonTipe.value,
+        'diskon_nilai': diskonNilai,
+      },
       if (dineInPackagingInventoryItemId.trim().isNotEmpty) ...{
         'dine_in_packaging_inventory_item_id':
             dineInPackagingInventoryItemId.trim(),
@@ -319,6 +361,8 @@ class MenuVariantOption {
     this.takeawayPackagingNamaBahan = '',
     this.takeawayPackagingQty = 1,
     this.extraResep = const [],
+    this.diskonTipe = PromoType.persen,
+    this.diskonNilai = 0,
   });
 
   final String nama;
@@ -335,6 +379,33 @@ class MenuVariantOption {
   /// Additional ingredients added ON TOP OF the menu's base/normal recipe when
   /// this variant is ordered (e.g. +4 gram Biji Kopi for Medium Americano).
   final List<RecipeIngredient> extraResep;
+  /// Optional per-size discount type & value overriding product-level discount.
+  final PromoType diskonTipe;
+  final double diskonNilai;
+
+  bool get hasVariantDiscount => diskonNilai > 0 && harga > 0;
+
+  double get variantDiscountAmount {
+    if (!hasVariantDiscount) return 0;
+    if (diskonTipe == PromoType.nominal) {
+      return diskonNilai.clamp(0, harga).toDouble();
+    }
+    return (harga * (diskonNilai / 100))
+        .roundToDouble()
+        .clamp(0, harga)
+        .toDouble();
+  }
+
+  double get discountedVariantPrice =>
+      (harga - variantDiscountAmount).clamp(0, harga).toDouble();
+
+  String get variantDiscountBadgeLabel {
+    if (!hasVariantDiscount || variantDiscountAmount <= 0) return '';
+    if (diskonTipe == PromoType.persen) {
+      return '-${CurrencyFormatter.formatNumber(diskonNilai)}%';
+    }
+    return '-${CurrencyFormatter.formatIdr(variantDiscountAmount)}';
+  }
 
   bool get hasExtraResep => extraResep.any(
         (ing) => ing.inventoryItemId.trim().isNotEmpty && ing.jumlahPakai > 0,
@@ -444,11 +515,6 @@ class MenuVariantOption {
       effectiveDineInPackagingId.isNotEmpty ||
       effectiveTakeawayPackagingId.isNotEmpty;
 
-  bool hasPackagingForService(ServiceType? serviceType) {
-    if (serviceType == null) return hasPackaging;
-    return packagingForService(serviceType) != null;
-  }
-
   int? maxServingsFromInventory(
     List<InventoryItem> inventory, {
     Map<String, InventoryItem>? inventoryById,
@@ -530,6 +596,8 @@ class MenuVariantOption {
     String? takeawayPackagingNamaBahan,
     double? takeawayPackagingQty,
     List<RecipeIngredient>? extraResep,
+    PromoType? diskonTipe,
+    double? diskonNilai,
   }) {
     return MenuVariantOption(
       nama: nama ?? this.nama,
@@ -550,6 +618,8 @@ class MenuVariantOption {
           takeawayPackagingNamaBahan ?? this.takeawayPackagingNamaBahan,
       takeawayPackagingQty: takeawayPackagingQty ?? this.takeawayPackagingQty,
       extraResep: extraResep ?? this.extraResep,
+      diskonTipe: diskonTipe ?? this.diskonTipe,
+      diskonNilai: diskonNilai ?? this.diskonNilai,
     );
   }
 
@@ -569,6 +639,7 @@ class MenuVariantOption {
     final takeName =
         ((map['takeaway_packaging_nama_bahan'] as String?) ?? '').trim();
     final rawExtraResep = map['extra_resep'] as List<dynamic>? ?? const [];
+    final rawDiskonNilai = ((map['diskon_nilai'] as num?) ?? 0).toDouble();
     return MenuVariantOption(
       nama: ((map['nama'] as String?) ?? '').trim(),
       harga: ((map['harga'] as num?) ?? 0).toDouble(),
@@ -587,6 +658,8 @@ class MenuVariantOption {
           .where((ing) =>
               ing.inventoryItemId.trim().isNotEmpty && ing.jumlahPakai > 0)
           .toList(),
+      diskonTipe: PromoType.fromValue(map['diskon_tipe'] as String?),
+      diskonNilai: rawDiskonNilai > 0 ? rawDiskonNilai : 0,
     );
   }
 
@@ -601,6 +674,10 @@ class MenuVariantOption {
     return {
       'nama': nama,
       'harga': harga,
+      if (diskonNilai > 0) ...{
+        'diskon_tipe': diskonTipe.value,
+        'diskon_nilai': diskonNilai,
+      },
       if (cleanLegacyId.isNotEmpty) ...{
         'packaging_inventory_item_id': cleanLegacyId,
         if (packagingNamaBahan.trim().isNotEmpty)
@@ -1069,6 +1146,114 @@ class MenuItemModel {
         .roundToDouble()
         .clamp(0, basePrice)
         .toDouble();
+  }
+
+  /// Computes the final discounted price for a specific [MenuVariantOption]
+  /// (size). If that size has its own discount (`diskonNilai > 0`), it
+  /// overrides the product-level discount; otherwise falls back to
+  /// [discountedPriceFor].
+  double discountedPriceForVariant(MenuVariantOption variant) {
+    if (variant.hasVariantDiscount) {
+      return variant.discountedVariantPrice;
+    }
+    return discountedPriceFor(variant.harga);
+  }
+
+  String discountBadgeForVariant(MenuVariantOption variant) {
+    if (variant.hasVariantDiscount) {
+      return variant.variantDiscountBadgeLabel;
+    }
+    if (hasDiscount) return discountBadgeLabel;
+    return '';
+  }
+
+  /// True when any size (`variants`) or `requiredGroups` option defines a
+  /// size-specific discount.
+  bool get hasSizeSpecificDiscount {
+    if ((variants ?? const <MenuVariantOption>[])
+        .any((v) => v.hasVariantDiscount)) {
+      return true;
+    }
+    for (final g in requiredGroups ?? const <AddonGroupTemplate>[]) {
+      if (g.options.any((o) => o.hasOptionDiscount)) return true;
+    }
+    return false;
+  }
+
+  bool get hasAnyDiscount => hasDiscount || hasSizeSpecificDiscount;
+
+  /// Badge text shown on catalog cards when either product-level or per-size
+  /// discount is active (e.g. `-10%`, `s/d -20%`, or `-Rp 5.000`).
+  String get effectiveDiscountBadgeLabel {
+    if (hasDiscount) return discountBadgeLabel;
+    if (!hasSizeSpecificDiscount) return '';
+    double maxPercent = 0;
+    double maxNominal = 0;
+    int discountedCount = 0;
+    for (final v in variants ?? const <MenuVariantOption>[]) {
+      if (!v.hasVariantDiscount) continue;
+      discountedCount++;
+      if (v.diskonTipe == PromoType.persen) {
+        if (v.diskonNilai > maxPercent) maxPercent = v.diskonNilai;
+      } else {
+        final amt = v.variantDiscountAmount;
+        if (amt > maxNominal) maxNominal = amt;
+      }
+    }
+    for (final g in requiredGroups ?? const <AddonGroupTemplate>[]) {
+      for (final o in g.options) {
+        if (!o.hasOptionDiscount) continue;
+        discountedCount++;
+        if (o.diskonTipe == PromoType.persen) {
+          if (o.diskonNilai > maxPercent) maxPercent = o.diskonNilai;
+        } else {
+          final amt = o.discountAmountFor(harga + o.harga);
+          if (amt > maxNominal) maxNominal = amt;
+        }
+      }
+    }
+    final prefix = discountedCount > 1 ? 's/d ' : '';
+    if (maxPercent > 0) {
+      return '$prefix-${CurrencyFormatter.formatNumber(maxPercent)}%';
+    }
+    if (maxNominal > 0) {
+      return '$prefix-${CurrencyFormatter.formatIdr(maxNominal)}';
+    }
+    return 'Promo';
+  }
+
+  /// Computes unit price for a customized selection (variant + chosen options
+  /// from [requiredGroups] / add-on groups + standalone add-ons), honoring
+  /// per-size discounts on either [MenuVariantOption] or [MenuAddonOption].
+  ({double originalBase, double discountedBase, String discountBadge})
+      computeSelectionBasePricing({
+    MenuVariantOption? selectedVariant,
+    Iterable<MenuAddonOption> selectedRequiredOptions = const [],
+  }) {
+    MenuAddonOption? discountedOption;
+    for (final opt in selectedRequiredOptions) {
+      if (opt.hasOptionDiscount) {
+        discountedOption = opt;
+        break;
+      }
+    }
+    if (selectedVariant != null) {
+      final orig = selectedVariant.harga;
+      final disc = discountedPriceForVariant(selectedVariant);
+      final badge = discountBadgeForVariant(selectedVariant);
+      return (originalBase: orig, discountedBase: disc, discountBadge: badge);
+    }
+    if (discountedOption != null) {
+      final orig = harga + discountedOption.harga;
+      final disc = discountedOption.discountedPriceFor(orig);
+      final badge = discountedOption.discountBadgeLabelFor(orig);
+      return (originalBase: orig, discountedBase: disc, discountBadge: badge);
+    }
+    return (
+      originalBase: harga,
+      discountedBase: hargaSetelahDiskon,
+      discountBadge: discountBadgeLabel,
+    );
   }
 
   List<MenuAddonOption> effectiveAddons({required bool isDrink}) {

@@ -354,9 +354,6 @@ class CustomerHomeShelf {
   final List<String> menuIds;
   final bool isActive;
 
-  bool get usesAutoRule =>
-      menuIds.isEmpty && (autoRule == ruleSpecial || autoRule == ruleNew);
-
   factory CustomerHomeShelf.fromMap(Map<String, dynamic> map) {
     final rawRule =
         (map['auto_rule'] as String?)?.trim().toLowerCase() ?? ruleManual;
@@ -582,7 +579,8 @@ class CafeSettings {
     final lower = trimmed.toLowerCase();
     if (lower.startsWith('http://') ||
         lower.startsWith('https://') ||
-        lower.startsWith('data:image/')) {
+        lower.startsWith('data:image/') ||
+        lower.startsWith('asset:')) {
       return trimmed;
     }
     final rawBase = mediaBaseUrl.trim().isNotEmpty
@@ -611,8 +609,6 @@ class CafeSettings {
     }
     return result;
   }
-
-  List<MenuAddonOption> get allPresetAddons => allAddonTemplates;
 
   /// Mengembalikan `true` jika [menu] boleh menampilkan opsi khusus minuman
   /// (terutama fallback ukuran Cup untuk data menu lama).
@@ -753,7 +749,7 @@ class CafeSettings {
     if (shelf.autoRule == CustomerHomeShelf.ruleSpecial) {
       final highlighted = source
           .where((m) =>
-              m.hasDiscount ||
+              m.hasAnyDiscount ||
               (m.labelVisual.isNotEmpty &&
                   !m.labelVisual.toLowerCase().contains('baru')))
           .toList();
@@ -793,7 +789,7 @@ class CafeSettings {
     final source = available.isNotEmpty ? available : all;
     final highlighted = source
         .where((m) =>
-            m.hasDiscount ||
+            m.hasAnyDiscount ||
             (m.labelVisual.isNotEmpty &&
                 !m.labelVisual.toLowerCase().contains('baru')))
         .toList();

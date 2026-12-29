@@ -1,6 +1,8 @@
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import '../theme/pos_theme.dart';
+import '../widgets/pos_action_button.dart';
+import '../widgets/searchable_keyword_dropdown.dart';
 
 class StaffManagementPage extends StatefulWidget {
   const StaffManagementPage({
@@ -129,10 +131,8 @@ class _StaffManagementPageState extends State<StaffManagementPage> {
                     ),
                     if (widget.onClose != null) ...[
                       const SizedBox(width: 8),
-                      IconButton(
-                        tooltip: 'Tutup',
+                      PosIconActionButton.close(
                         onPressed: widget.onClose,
-                        icon: const Icon(Icons.close_rounded),
                       ),
                     ],
                   ],
@@ -557,21 +557,23 @@ class _CreateStaffDialogState extends State<_CreateStaffDialog> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                DropdownButtonFormField<UserRole>(
-                  initialValue: _role,
-                  isExpanded: true,
+                SearchableKeywordDropdown<UserRole>(
+                  value: _role,
+                  enabled: widget.canChooseAnyRole,
                   decoration: const InputDecoration(labelText: 'Peran (RBAC)'),
-                  items: widget.allowedRoles
+                  options: widget.allowedRoles
                       .map(
-                        (r) => DropdownMenuItem(
+                        (r) => SearchableKeywordOption<UserRole>(
                           value: r,
-                          child: Text(_roleOptionLabel(r)),
+                          label: _roleOptionLabel(r),
                         ),
                       )
                       .toList(),
-                  onChanged: widget.canChooseAnyRole
-                      ? (v) => setState(() => _role = v ?? UserRole.barista)
-                      : null,
+                  onChanged: (v) {
+                    if (widget.canChooseAnyRole) {
+                      setState(() => _role = v ?? UserRole.barista);
+                    }
+                  },
                 ),
                 if (!widget.canChooseAnyRole) ...[
                   const SizedBox(height: 6),

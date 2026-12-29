@@ -459,13 +459,23 @@ void main() {
         branchId: 'cabang_utama',
       );
       expect(integrated.inventory.length, greaterThanOrEqualTo(20));
-      expect(integrated.menus.length, greaterThanOrEqualTo(20));
+      expect(integrated.menus.length, greaterThanOrEqualTo(16));
       expect(
         integrated.inventory.every((i) => i.branchId == 'cabang_utama'),
         isTrue,
       );
       expect(
         integrated.menus.every((m) => m.branchId == 'cabang_utama'),
+        isTrue,
+      );
+      // Debug catalog is beverages-only with Kopi Kenangan-style plastic cup assets
+      expect(
+        integrated.menus.every(
+          (m) =>
+              !m.hasCategory('Makanan Berat') &&
+              !m.hasCategory('Pastry & Snack') &&
+              m.gambarUrl.startsWith('asset:assets/debug_menus/'),
+        ),
         isTrue,
       );
       // Includes ready menus, out-of-stock ingredient menus, manual Habis, and no-recipe menus
@@ -2141,7 +2151,7 @@ void main() {
       );
     });
 
-    test('buildIntegratedStockAndMenuBundle links cups, hot variants, bowls, and add-ons', () {
+    test('buildIntegratedStockAndMenuBundle unifies Ukuran and Temperatur in requiredGroups with cup rules', () {
       final bundle = DebugResetService.buildIntegratedStockAndMenuBundle(
         branchId: 'branch_utama',
         nowOverride: DateTime(2026, 12, 5),
@@ -2150,41 +2160,56 @@ void main() {
       final latte = bundle.menus.firstWhere(
         (m) =>
             !m.nama.toLowerCase().contains('hot') &&
-            (m.variants?.length ?? 0) >= 3,
+            (m.requiredGroups?.length ?? 0) >= 2,
       );
-      final latteVariants = latte.variants ?? const [];
-      // Ukuran is cleanly separated from Varian (no "Hot 12oz" mixed into Ukuran)
+      // Unified: Ukuran + Temperatur live together in requiredGroups (no split legacy variants)
+      expect(latte.variants, isEmpty);
+      final reqGroups = latte.requiredGroups ?? const [];
+      expect(reqGroups.map((g) => g.judul).toList(), ['Ukuran', 'Temperatur']);
+      final ukuranGroup = reqGroups.first;
+      final tempGroup = reqGroups[1];
       expect(
-        latteVariants.map((v) => v.nama).toList(),
+        ukuranGroup.options.map((o) => o.nama).toList(),
         ['Regular', 'Medium', 'Large'],
       );
-      expect(latteVariants.every((v) => v.hasPackaging), isTrue);
-      // Medium & Large carry additive extraResep and distinct cup sizes.
-      final mediumVar = latteVariants.firstWhere((v) => v.nama == 'Medium');
-      final largeVar = latteVariants.firstWhere((v) => v.nama == 'Large');
-      expect(mediumVar.hasExtraResep, isTrue);
-      expect(largeVar.hasExtraResep, isTrue);
       expect(
-        mediumVar.effectiveTakeawayPackagingName.toLowerCase(),
+        tempGroup.options.map((o) => o.nama).toList(),
+        ['Ice', 'Hot'],
+      );
+      // Medium & Large carry additive primary ingredient usage
+      final mediumOpt =
+          ukuranGroup.options.firstWhere((o) => o.nama == 'Medium');
+      final largeOpt = ukuranGroup.options.firstWhere((o) => o.nama == 'Large');
+      expect(mediumOpt.hasInventoryLink, isTrue);
+      expect(largeOpt.hasInventoryLink, isTrue);
+      expect(largeOpt.jumlahPakai, greaterThan(mediumOpt.jumlahPakai));
+
+      // Combination packaging rules map Ukuran x Temperatur -> exact Iced/Hot cups
+      final medIceRule = latte.matchRequiredCombinationRule({
+        'req_ukuran': 'Medium',
+        'req_temperatur': 'Ice',
+      });
+      final largeIceRule = latte.matchRequiredCombinationRule({
+        'req_ukuran': 'Large',
+        'req_temperatur': 'Ice',
+      });
+      final regHotRule = latte.matchRequiredCombinationRule({
+        'req_ukuran': 'Regular',
+        'req_temperatur': 'Hot',
+      });
+      expect(
+        medIceRule?.takeawayPackagingNamaBahan.toLowerCase(),
         contains('18oz'),
       );
       expect(
-        largeVar.effectiveTakeawayPackagingName.toLowerCase(),
+        largeIceRule?.takeawayPackagingNamaBahan.toLowerCase(),
         contains('22oz'),
       );
       expect(
-        latte.calculateHpp(bundle.inventory, variantName: 'Large'),
-        greaterThan(
-          latte.calculateHpp(bundle.inventory, variantName: 'Medium'),
-        ),
+        regHotRule?.takeawayPackagingNamaBahan.toLowerCase(),
+        contains('hot'),
       );
-      expect(
-        latte.calculateHpp(bundle.inventory, variantName: 'Medium'),
-        greaterThan(
-          latte.calculateHpp(bundle.inventory, variantName: 'Regular'),
-        ),
-      );
-      // Cup should NOT be duplicated in base recipe when cup variants carry packaging.
+      // Cup should NOT be duplicated in base recipe when combination rules carry packaging.
       expect(
         latte.resep.any((r) => r.namaBahan.toLowerCase().contains('cup')),
         isFalse,
@@ -2197,20 +2222,12 @@ void main() {
         seededSettings.addonGroups.any((g) => g.groupId == 'grp_varian'),
         isFalse,
       );
-      expect(
-        (latte.requiredGroups ?? const []).first.options.map((t) => t.nama).toList(),
-        ['Ice', 'Hot'],
-      );
       final latteGroups = seededSettings.resolveAddonGroupsForMenu(latte);
       expect(
         latteGroups.map((g) => g.judul).toList(),
-        ['Temperatur', 'Level Gula', 'Topping Minuman'],
+        ['Ukuran', 'Temperatur', 'Level Gula', 'Topping Minuman'],
       );
       expect(latteGroups.first.isTopGroup, isTrue);
-      expect(
-        latteGroups.first.options.map((o) => o.nama).toList(),
-        ['Ice', 'Hot'],
-      );
       final latteGroupOptions =
           latteGroups.expand((g) => g.options).toList();
       expect(
@@ -2223,30 +2240,82 @@ void main() {
         isTrue,
       );
 
-      final bowlFood = bundle.menus.firstWhere(
-        (m) =>
-            m.kategori.toLowerCase().contains('makanan') &&
-            (m.variants?.any((v) => v.effectiveTakeawayPackagingId.isNotEmpty) ??
-                false),
-      );
-      expect(bowlFood.takeawayPackagingInventoryItemId, isEmpty);
-      expect(bowlFood.variants!.first.effectiveDineInPackagingId, isEmpty);
+      // Debug bundle contains beverages only (no Makanan Berat or Pastry & Snack)
       expect(
-        bowlFood.variants!.first.effectiveTakeawayPackagingName.toLowerCase(),
-        contains('bowl'),
+        bundle.menus.any(
+          (m) =>
+              m.hasCategory('Makanan Berat') || m.hasCategory('Pastry & Snack'),
+        ),
+        isFalse,
+      );
+      expect(
+        bundle.menus.every(
+          (m) => m.gambarUrl.startsWith('asset:assets/debug_menus/'),
+        ),
+        isTrue,
       );
 
-      final pastryFood = bundle.menus.firstWhere(
-        (m) =>
-            m.kategori.toLowerCase().contains('pastry') &&
-            (m.variants?.any((v) => v.effectiveTakeawayPackagingId.isNotEmpty) ??
-                false),
+      // Verify full stock deduction on a debug drink (base recipe + Medium extra + cup + Ice + Level Gula + Topping)
+      final kopiSusu = bundle.menus.firstWhere(
+        (m) => m.nama.contains('Gula Aren'),
       );
-      expect(pastryFood.takeawayPackagingInventoryItemId, isEmpty);
-      expect(
-        pastryFood.variants!.first.effectiveTakeawayPackagingName.toLowerCase(),
-        contains('bento'),
+      final beansInv = bundle.inventory.firstWhere(
+        (i) => i.namaBahan.toLowerCase().startsWith('beans espresso'),
       );
+      final esBatuInv = bundle.inventory.firstWhere(
+        (i) => i.namaBahan.toLowerCase().contains('es batu'),
+      );
+      final gulaCairInv = bundle.inventory.firstWhere(
+        (i) => i.namaBahan.toLowerCase().contains('gula cair'),
+      );
+      final cup18Inv = bundle.inventory.firstWhere(
+        (i) => i.namaBahan.toLowerCase().contains('18oz'),
+      );
+      final sampleOrder = OrderModel(
+        orderId: 'ord_dbg_deduct',
+        orderNumber: 'TRX-2912-2026-001',
+        customerId: '',
+        customerName: 'Guest',
+        kasirId: 'staff_1',
+        tipeOrder: OrderType.posWeb,
+        tipeLayanan: ServiceType.takeaway,
+        items: [
+          OrderItem(
+            menuId: kopiSusu.menuId,
+            namaMenu: kopiSusu.nama,
+            hargaSatuan: 31000,
+            qty: 1,
+            cupSize: 'Medium',
+            selectedAddons: const [
+              'Ukuran: Medium',
+              'Temperatur: Ice',
+              'Level Gula: Normal',
+              'Topping Minuman: Extra Espresso Shot',
+            ],
+          ),
+        ],
+        subtotal: 31000,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: 31000,
+        metodeBayar: PaymentMethod.qris,
+        uangDiterima: 31000,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.menunggu,
+        createdAt: DateTime(2026, 12, 29),
+      );
+      final usage = OrderRepository.computeInventoryUsage(
+        sampleOrder,
+        bundle.menus,
+        settings: seededSettings,
+      );
+      // 18g base + 5g medium extra + 18g extra espresso shot = 41g beans
+      expect(usage[beansInv.itemId], 41);
+      expect(usage[esBatuInv.itemId], 100);
+      expect(usage[gulaCairInv.itemId], 15);
+      expect(usage[cup18Inv.itemId], 1);
 
       // Bundling menus are removed from the integrated seeder.
       expect(
@@ -2332,7 +2401,7 @@ void main() {
       final samples = DebugResetService.buildSampleInventory(nowOverride: now);
       expect(
         samples.where((i) => i.kategori == InventoryCategory.kemasan).length,
-        7,
+        5,
       );
       expect(
         samples.where((i) => i.kategori == InventoryCategory.bahanBaku).length,
@@ -3383,6 +3452,89 @@ void main() {
       final legacyMap = Map<String, dynamic>.from(map)..remove('inventory_deducted');
       final parsedLegacy = OrderModel.fromMap(legacyMap, id: 'ord_legacy');
       expect(parsedLegacy.inventoryDeducted, isTrue);
+    });
+
+    test('MenuItemModel supports per-size discounts on variants and requiredGroups with round-trip', () {
+      const variantMenu = MenuItemModel(
+        menuId: 'm_size_disc',
+        nama: 'Es Kopi Susu',
+        kategori: 'Signature Mayra',
+        harga: 20000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+        variants: [
+          MenuVariantOption(nama: 'Regular', harga: 20000),
+          MenuVariantOption(
+            nama: 'Medium',
+            harga: 24000,
+            diskonTipe: PromoType.persen,
+            diskonNilai: 10,
+          ),
+          MenuVariantOption(
+            nama: 'Large',
+            harga: 28000,
+            diskonTipe: PromoType.nominal,
+            diskonNilai: 5000,
+          ),
+        ],
+      );
+
+      final rtVariant =
+          MenuItemModel.fromMap(variantMenu.toMap(), id: 'm_size_disc');
+      expect(rtVariant.hasDiscount, isFalse);
+      expect(rtVariant.hasSizeSpecificDiscount, isTrue);
+      expect(rtVariant.hasAnyDiscount, isTrue);
+      expect(rtVariant.effectiveDiscountBadgeLabel, 's/d -10%');
+
+      final reg = rtVariant.variants![0];
+      final med = rtVariant.variants![1];
+      final lrg = rtVariant.variants![2];
+      expect(rtVariant.discountedPriceForVariant(reg), 20000);
+      expect(rtVariant.discountedPriceForVariant(med), 21600);
+      expect(rtVariant.discountBadgeForVariant(med), '-10%');
+      expect(rtVariant.discountedPriceForVariant(lrg), 23000);
+      expect(rtVariant.discountBadgeForVariant(lrg), '-Rp 5.000');
+
+      const customSizeMenu = MenuItemModel(
+        menuId: 'm_req_disc',
+        nama: 'Matcha Latte',
+        kategori: 'Non-Kopi & Matcha',
+        harga: 25000,
+        deskripsi: '',
+        gambarUrl: '',
+        isAvailable: true,
+        requiredGroups: [
+          AddonGroupTemplate(
+            groupId: 'req_ukuran',
+            judul: 'Ukuran',
+            allowMultiple: false,
+            isRequired: true,
+            showAtTop: true,
+            options: [
+              MenuAddonOption(nama: 'Regular', harga: 0),
+              MenuAddonOption(
+                nama: 'Large',
+                harga: 5000,
+                diskonTipe: PromoType.persen,
+                diskonNilai: 20,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final rtCustom =
+          MenuItemModel.fromMap(customSizeMenu.toMap(), id: 'm_req_disc');
+      expect(rtCustom.hasSizeSpecificDiscount, isTrue);
+      expect(rtCustom.effectiveDiscountBadgeLabel, '-20%');
+      final largeOpt = rtCustom.requiredGroups!.first.options[1];
+      final pricing = rtCustom.computeSelectionBasePricing(
+        selectedRequiredOptions: [largeOpt],
+      );
+      expect(pricing.originalBase, 30000);
+      expect(pricing.discountedBase, 24000);
+      expect(pricing.discountBadge, '-20%');
     });
   });
 }

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../services/report_downloader_stub.dart'
     if (dart.library.js_interop) '../services/report_downloader_web.dart';
 import '../theme/pos_theme.dart';
+import '../widgets/pos_action_button.dart';
 
 enum _CustomerFilter {
   semua('Semua'),
@@ -548,9 +549,8 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
-              IconButton(
+              PosIconActionButton.close(
                 onPressed: () => Navigator.pop(ctx),
-                icon: const Icon(Icons.close_rounded),
               ),
             ],
           ),

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../services/thermal_printer_service.dart';
 import '../theme/pos_theme.dart';
+import '../widgets/pos_action_button.dart';
 
 /// Represents an unfinished walk-in bill parked temporarily at POS.
 class ParkedOrder {
@@ -627,6 +628,7 @@ class _PosCashierPageState extends State<PosCashierPage>
               (o) => o!.isAvailableWithInventory(
                 _branchInventory,
                 inventoryById: invById,
+                serviceType: _serviceType,
               ),
               orElse: () => null,
             );
@@ -653,14 +655,32 @@ class _PosCashierPageState extends State<PosCashierPage>
               break;
             }
           }
-          final basePrice = selectedVariant != null
-              ? menu.discountedPriceFor(selectedVariant.harga)
-              : menu.hargaSetelahDiskon;
+          final selectedReqOpts = <MenuAddonOption>[];
+          for (final g in menu.requiredGroups ?? const <AddonGroupTemplate>[]) {
+            final chosen = chosenGroupOptionNames[g.groupId] ?? const <String>{};
+            for (final opt in g.options) {
+              if (chosen.contains(opt.nama)) {
+                selectedReqOpts.add(opt);
+              }
+            }
+          }
+          final basePricing = menu.computeSelectionBasePricing(
+            selectedVariant: selectedVariant,
+            selectedRequiredOptions: selectedReqOpts,
+          );
+          final basePrice = basePricing.discountedBase;
+          final discountedReqOpt = selectedVariant == null
+              ? selectedReqOpts.where((o) => o.hasOptionDiscount).firstOrNull
+              : null;
           double groupAddonsExtra = 0;
           for (final g in availableAddonGroups) {
             final chosen = chosenGroupOptionNames[g.groupId] ?? const <String>{};
             for (final opt in g.options) {
               if (chosen.contains(opt.nama)) {
+                if (discountedReqOpt != null &&
+                    identical(opt, discountedReqOpt)) {
+                  continue;
+                }
                 groupAddonsExtra += opt.harga;
               }
             }
@@ -670,12 +690,23 @@ class _PosCashierPageState extends State<PosCashierPage>
                   .where((a) => chosenAddonNames.contains(a.nama))
                   .fold<double>(0, (sum, a) => sum + a.harga);
           final unitPrice = basePrice + addonsExtra;
-          final maxServings = menu.maxServingsFromInventory(
-            _branchInventory,
+          final selectedLabelsForStock = <String>[
+            for (final g in availableAddonGroups)
+              for (final opt in g.options)
+                if ((chosenGroupOptionNames[g.groupId] ?? const <String>{})
+                    .contains(opt.nama))
+                  g.selectionLabelFor(opt),
+            ...chosenAddonNames,
+          ];
+          final maxServings = menu.maxServingsForSelection(
+            inventory: _branchInventory,
             inventoryById: invById,
             serviceType: _serviceType,
             variantName: selectedVariantName,
+            selectedAddons: selectedLabelsForStock,
+            addonGroups: availableAddonGroups,
           );
+          final canSubmitSelection = maxServings == null || maxServings > 0;
           final topAddonGroups =
               availableAddonGroups.where((g) => g.isTopGroup).toList();
           final otherAddonGroups =
@@ -914,23 +945,82 @@ class _PosCashierPageState extends State<PosCashierPage>
                                   ),
                                 ),
                                 const SizedBox(height: 2),
-                                Text(
-                                  optAvailable
-                                      ? opt.formattedPriceLabel
-                                      : (check.unavailableLabel ?? 'Habis'),
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: selected || !optAvailable
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    color: !optAvailable
-                                        ? PosColors.danger
-                                        : (selected
-                                            ? PosColors.caramel
-                                            : PosColors.mutedText),
+                                if (!optAvailable)
+                                  Text(
+                                    check.unavailableLabel ?? 'Habis',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: PosColors.danger,
+                                    ),
+                                  )
+                                else if (isRequiredGroup &&
+                                    opt.hasOptionDiscount) ...[
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        CurrencyFormatter.formatIdr(
+                                          opt.discountedPriceFor(
+                                            menu.harga + opt.harga,
+                                          ),
+                                        ),
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: PosColors.danger,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: PosColors.danger
+                                              .withValues(alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(5),
+                                        ),
+                                        child: Text(
+                                          opt.discountBadgeLabelFor(
+                                            menu.harga + opt.harga,
+                                          ),
+                                          style: const TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: PosColors.danger,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
+                                  Text(
+                                    CurrencyFormatter.formatIdr(
+                                      menu.harga + opt.harga,
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      decoration: TextDecoration.lineThrough,
+                                      color: PosColors.mutedText,
+                                    ),
+                                  ),
+                                ] else
+                                  Text(
+                                    opt.formattedPriceLabel,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: selected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: selected
+                                          ? PosColors.caramel
+                                          : PosColors.mutedText,
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
@@ -1007,9 +1097,9 @@ class _PosCashierPageState extends State<PosCashierPage>
                 children: [
                   // Uncropped Framed Product Showcase Header
                   Container(
-                    padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+                    padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
                     decoration: const BoxDecoration(
-                      color: PosColors.softCream,
+                      color: Color(0xFFFAF7F2),
                       border: Border(
                         bottom: BorderSide(color: PosColors.border),
                       ),
@@ -1054,8 +1144,10 @@ class _PosCashierPageState extends State<PosCashierPage>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                                   Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Flexible(
+                                      Expanded(
                                         child: Wrap(
                                           spacing: 6,
                                           runSpacing: 4,
@@ -1098,27 +1190,11 @@ class _PosCashierPageState extends State<PosCashierPage>
                                           ],
                                         ),
                                       ),
-                                      const SizedBox(width: 6),
-                                      Material(
-                                        color: Colors.white,
-                                        shape: const CircleBorder(
-                                          side: BorderSide(
-                                              color: PosColors.border),
-                                        ),
-                                        child: InkWell(
-                                          customBorder: const CircleBorder(),
-                                          onTap: () =>
-                                              Navigator.pop(ctx, false),
-                                          child: const SizedBox(
-                                            width: 30,
-                                            height: 30,
-                                            child: Icon(
-                                              Icons.close_rounded,
-                                              size: 17,
-                                              color: PosColors.espresso,
-                                            ),
-                                          ),
-                                        ),
+                                      const SizedBox(width: 8),
+                                      PosIconActionButton.close(
+                                        size: 32,
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, false),
                                       ),
                                     ],
                                   ),
@@ -1148,13 +1224,15 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 ),
                               ],
                               const SizedBox(height: 6),
-                              if (menu.hasDiscount)
+                              if (basePricing.discountedBase <
+                                  basePricing.originalBase)
                                 Wrap(
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   spacing: 8,
                                   children: [
                                     Text(
-                                      CurrencyFormatter.formatIdr(menu.harga),
+                                      CurrencyFormatter.formatIdr(
+                                          basePricing.originalBase),
                                       style: const TextStyle(
                                         fontSize: 13,
                                         decoration: TextDecoration.lineThrough,
@@ -1163,37 +1241,40 @@ class _PosCashierPageState extends State<PosCashierPage>
                                     ),
                                     Text(
                                       CurrencyFormatter.formatIdr(
-                                          menu.hargaSetelahDiskon),
+                                          basePricing.discountedBase),
                                       style: const TextStyle(
                                         fontSize: 16,
                                         fontWeight: FontWeight.w700,
                                         color: PosColors.danger,
                                       ),
                                     ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: PosColors.danger
-                                            .withValues(alpha: 0.14),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: Text(
-                                        menu.discountBadgeLabel,
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: PosColors.danger,
+                                    if (basePricing.discountBadge.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: PosColors.danger
+                                              .withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          basePricing.discountBadge,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: PosColors.danger,
+                                          ),
                                         ),
                                       ),
-                                    ),
                                   ],
                                 )
                               else
                                 Text(
-                                  CurrencyFormatter.formatIdr(menu.harga),
+                                  CurrencyFormatter.formatIdr(
+                                      basePricing.originalBase),
                                   style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w700,
@@ -1247,7 +1328,11 @@ class _PosCashierPageState extends State<PosCashierPage>
                                   runSpacing: 8,
                                   children: availableVariants.map((variant) {
                                     final discountedVariantPrice =
-                                        menu.discountedPriceFor(variant.harga);
+                                        menu.discountedPriceForVariant(variant);
+                                    final variantHasDiscount =
+                                        discountedVariantPrice < variant.harga;
+                                    final variantBadge =
+                                        menu.discountBadgeForVariant(variant);
                                     final variantAvailable =
                                         variant.isAvailableWithInventory(
                                       _branchInventory,
@@ -1307,42 +1392,116 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         child: Column(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            Text(
-                                              variant.nama,
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                fontSize: 13.5,
-                                                fontWeight: selected
-                                                    ? FontWeight.w700
-                                                    : FontWeight.w600,
-                                                color: !variantAvailable
-                                                    ? Colors.grey.shade500
-                                                    : (selected
-                                                        ? PosColors.espresso
-                                                        : PosColors.mutedText),
-                                              ),
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  variant.nama,
+                                                  textAlign: TextAlign.center,
+                                                  style: TextStyle(
+                                                    fontSize: 13.5,
+                                                    fontWeight: selected
+                                                        ? FontWeight.w700
+                                                        : FontWeight.w600,
+                                                    color: !variantAvailable
+                                                        ? Colors.grey.shade500
+                                                        : (selected
+                                                            ? PosColors.espresso
+                                                            : PosColors
+                                                                .mutedText),
+                                                  ),
+                                                ),
+                                                if (variantAvailable &&
+                                                    variantHasDiscount &&
+                                                    variantBadge
+                                                        .isNotEmpty) ...[
+                                                  const SizedBox(width: 4),
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 4,
+                                                      vertical: 1,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: PosColors.danger
+                                                          .withValues(
+                                                              alpha: 0.12),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              5),
+                                                    ),
+                                                    child: Text(
+                                                      variantBadge,
+                                                      style: const TextStyle(
+                                                        fontSize: 9.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: PosColors.danger,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
                                             ),
                                             const SizedBox(height: 2),
-                                            Text(
-                                              variantAvailable
-                                                  ? CurrencyFormatter.formatIdr(
+                                            if (!variantAvailable)
+                                              const Text(
+                                                'Habis',
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: PosColors.danger,
+                                                ),
+                                              )
+                                            else if (variantHasDiscount)
+                                              Wrap(
+                                                alignment: WrapAlignment.center,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
+                                                spacing: 4,
+                                                children: [
+                                                  Text(
+                                                    CurrencyFormatter.formatIdr(
+                                                      variant.harga,
+                                                    ),
+                                                    style: const TextStyle(
+                                                      fontSize: 10,
+                                                      decoration: TextDecoration
+                                                          .lineThrough,
+                                                      color:
+                                                          PosColors.mutedText,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    CurrencyFormatter.formatIdr(
                                                       discountedVariantPrice,
-                                                    )
-                                                  : 'Habis',
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                fontSize: 11.5,
-                                                fontWeight: selected ||
-                                                        !variantAvailable
-                                                    ? FontWeight.w700
-                                                    : FontWeight.w500,
-                                                color: !variantAvailable
-                                                    ? PosColors.danger
-                                                    : (selected
-                                                        ? PosColors.caramel
-                                                        : PosColors.mutedText),
+                                                    ),
+                                                    style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: PosColors.danger,
+                                                    ),
+                                                  ),
+                                                ],
+                                              )
+                                            else
+                                              Text(
+                                                CurrencyFormatter.formatIdr(
+                                                  discountedVariantPrice,
+                                                ),
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: selected
+                                                      ? FontWeight.w700
+                                                      : FontWeight.w500,
+                                                  color: selected
+                                                      ? PosColors.caramel
+                                                      : PosColors.mutedText,
+                                                ),
                                               ),
-                                            ),
                                           ],
                                         ),
                                       ),
@@ -1566,7 +1725,9 @@ class _PosCashierPageState extends State<PosCashierPage>
                         const SizedBox(width: 12),
                         Expanded(
                           child: FilledButton.icon(
-                            onPressed: () => Navigator.pop(ctx, true),
+                            onPressed: canSubmitSelection
+                                ? () => Navigator.pop(ctx, true)
+                                : null,
                             style: FilledButton.styleFrom(
                               backgroundColor: PosColors.caramel,
                               minimumSize: const Size.fromHeight(46),
@@ -1577,7 +1738,9 @@ class _PosCashierPageState extends State<PosCashierPage>
                             icon: const Icon(Icons.add_shopping_cart_rounded,
                                 size: 18),
                             label: Text(
-                              'Tambah • ${CurrencyFormatter.formatIdr(unitPrice * qty)}',
+                              canSubmitSelection
+                                  ? 'Tambah • ${CurrencyFormatter.formatIdr(unitPrice * qty)}'
+                                  : 'Stok Habis',
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontWeight: FontWeight.w700,
@@ -1606,9 +1769,23 @@ class _PosCashierPageState extends State<PosCashierPage>
           break;
         }
       }
-      final basePrice = selectedVariant != null
-          ? menu.discountedPriceFor(selectedVariant.harga)
-          : menu.hargaSetelahDiskon;
+      final selectedReqOpts = <MenuAddonOption>[];
+      for (final g in menu.requiredGroups ?? const <AddonGroupTemplate>[]) {
+        final chosen = chosenGroupOptionNames[g.groupId] ?? const <String>{};
+        for (final opt in g.options) {
+          if (chosen.contains(opt.nama)) {
+            selectedReqOpts.add(opt);
+          }
+        }
+      }
+      final basePricing = menu.computeSelectionBasePricing(
+        selectedVariant: selectedVariant,
+        selectedRequiredOptions: selectedReqOpts,
+      );
+      final basePrice = basePricing.discountedBase;
+      final discountedReqOpt = selectedVariant == null
+          ? selectedReqOpts.where((o) => o.hasOptionDiscount).firstOrNull
+          : null;
       final selectedLabels = <String>[];
       double addonsExtra = 0;
       for (final g in availableAddonGroups) {
@@ -1616,6 +1793,9 @@ class _PosCashierPageState extends State<PosCashierPage>
         for (final opt in g.options) {
           if (chosen.contains(opt.nama)) {
             selectedLabels.add(g.selectionLabelFor(opt));
+            if (discountedReqOpt != null && identical(opt, discountedReqOpt)) {
+              continue;
+            }
             addonsExtra += opt.harga;
           }
         }
@@ -1982,26 +2162,11 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 ),
                               ),
                             ),
-                            InkWell(
-                              onTap: () {
+                            PosIconActionButton.close(
+                              onPressed: () {
                                 dialogClosed = true;
                                 Navigator.pop(ctx);
                               },
-                              borderRadius: BorderRadius.circular(20),
-                              child: Container(
-                                width: 32,
-                                height: 32,
-                                decoration: BoxDecoration(
-                                  color: PosColors.softCream,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: PosColors.border),
-                                ),
-                                child: const Icon(
-                                  Icons.close_rounded,
-                                  size: 18,
-                                  color: PosColors.espresso,
-                                ),
-                              ),
                             ),
                           ],
                         ),
@@ -2093,13 +2258,16 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 color: PosColors.mutedText,
                               ),
                               suffixIcon: guestNameCtrl.text.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        size: 17,
-                                      ),
-                                      onPressed: () => setDialogState(
-                                        () => guestNameCtrl.clear(),
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: Center(
+                                        widthFactor: 1,
+                                        child: PosIconActionButton.clear(
+                                          tooltip: 'Hapus nama',
+                                          onPressed: () => setDialogState(
+                                            () => guestNameCtrl.clear(),
+                                          ),
+                                        ),
                                       ),
                                     )
                                   : null,
@@ -2133,16 +2301,19 @@ class _PosCashierPageState extends State<PosCashierPage>
                                 color: PosColors.mutedText,
                               ),
                               suffixIcon: customerCtrl.text.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(
-                                        Icons.close_rounded,
-                                        size: 17,
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: Center(
+                                        widthFactor: 1,
+                                        child: PosIconActionButton.clear(
+                                          tooltip: 'Hapus pencarian',
+                                          onPressed: () => setDialogState(() {
+                                            customerCtrl.clear();
+                                            selectedCustomerId = '';
+                                            showCustomerSuggestions = true;
+                                          }),
+                                        ),
                                       ),
-                                      onPressed: () => setDialogState(() {
-                                        customerCtrl.clear();
-                                        selectedCustomerId = '';
-                                        showCustomerSuggestions = true;
-                                      }),
                                     )
                                   : (widget.customers.isNotEmpty
                                       ? IconButton(
@@ -2866,7 +3037,7 @@ class _PosCashierPageState extends State<PosCashierPage>
     final customCategories = widget.settings.resolveCatalogCategories(
       branchMenus.expand((m) => m.resolvedCategories),
     );
-    final discountCount = branchMenus.where((m) => m.hasDiscount).length;
+    final discountCount = branchMenus.where((m) => m.hasAnyDiscount).length;
     final categories = <String>[
       'Semua',
       if (discountCount > 0) 'Diskon',
@@ -2878,7 +3049,7 @@ class _PosCashierPageState extends State<PosCashierPage>
     final filteredMenus = branchMenus.where((m) {
       final matchCat = switch (activeCategory) {
         'Semua' => true,
-        'Diskon' => m.hasDiscount,
+        'Diskon' => m.hasAnyDiscount,
         _ => m.hasCategory(activeCategory),
       };
       final q = _search.trim().toLowerCase();
@@ -2994,15 +3165,20 @@ class _PosCashierPageState extends State<PosCashierPage>
                     hintText: 'Cari menu cepat... (Tekan / atau Ctrl+F)',
                     prefixIcon: const Icon(Icons.search),
                     suffixIcon: _search.isNotEmpty
-                        ? IconButton(
-                            tooltip: 'Bersihkan pencarian (Esc)',
-                            onPressed: () {
-                              setState(() {
-                                _searchCtrl.clear();
-                                _search = '';
-                              });
-                            },
-                            icon: const Icon(Icons.clear_rounded, size: 18),
+                        ? Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Center(
+                              widthFactor: 1,
+                              child: PosIconActionButton.clear(
+                                tooltip: 'Bersihkan pencarian (Esc)',
+                                onPressed: () {
+                                  setState(() {
+                                    _searchCtrl.clear();
+                                    _search = '';
+                                  });
+                                },
+                              ),
+                            ),
                           )
                         : null,
                   ),
@@ -3147,7 +3323,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         ),
                                           if (menu.labelVisual.isNotEmpty ||
                                               !canOrder ||
-                                              menu.hasDiscount)
+                                              menu.hasAnyDiscount)
                                             Positioned(
                                               top: 6,
                                               left: 6,
@@ -3188,7 +3364,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                                         ),
                                                       ),
                                                     )
-                                                  else if (menu.hasDiscount)
+                                                  else if (menu.hasAnyDiscount)
                                                     Container(
                                                       padding: const EdgeInsets
                                                           .symmetric(
@@ -3202,7 +3378,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                                                 .circular(8),
                                                       ),
                                                       child: Text(
-                                                        menu.discountBadgeLabel,
+                                                        menu.effectiveDiscountBadgeLabel,
                                                         maxLines: 1,
                                                         overflow: TextOverflow
                                                             .ellipsis,
