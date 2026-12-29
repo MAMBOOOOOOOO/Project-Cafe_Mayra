@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="cm_cust_bg" x1="64" y1="32" x2="448" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2B221D"/>
+      <stop offset="100%" stop-color="#171311"/>
+    </linearGradient>
+    <linearGradient id="cm_cust_steam" x1="176" y1="96" x2="312" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E7A97E"/>
+      <stop offset="100%" stop-color="#C86A3A"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Minimalist Espresso Squircle -->
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#cm_cust_bg)"/>
+  <rect x="34" y="34" width="444" height="444" rx="100" stroke="#A8552A" stroke-opacity="0.32" stroke-width="4"/>
+
+  <!-- Signature "M" Aroma Steam -->
+  <path d="M174 176 C174 134 198 112 214 112 C230 112 238 140 246 154 C254 140 262 112 278 112 C294 112 318 134 318 176"
+        stroke="url(#cm_cust_steam)" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Artisanal Coffee Cup Body -->
+  <path d="M132 212 H334 V288 C334 345 289 390 233 390 C177 390 132 345 132 288 V212 Z"
+        fill="#FAF8F5"/>
+
+  <!-- Subtle Inner Espresso Crema Line -->
+  <path d="M168 242 H298" stroke="#A8552A" stroke-opacity="0.35" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- Minimalist Cup Handle -->
+  <path d="M334 234 H360 C388 234 408 254 408 282 C408 310 388 330 360 330 H326"
+        stroke="#FAF8F5" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Warm Crema Saucer Arc -->
+  <path d="M118 422 C164 438 302 438 348 422"
+        stroke="#E7A97E" stroke-width="18" stroke-linecap="round"/>
+</svg>
