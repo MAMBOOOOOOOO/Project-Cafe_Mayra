@@ -46,6 +46,12 @@
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
   <script>
+    try {
+      localStorage.removeItem('FlutterFire-[DEFAULT]-recaptchaType');
+      localStorage.removeItem('FlutterFire-[DEFAULT]-recaptchaSiteKey');
+      sessionStorage.removeItem('FlutterFire-[DEFAULT]-recaptchaType');
+      sessionStorage.removeItem('FlutterFire-[DEFAULT]-recaptchaSiteKey');
+    } catch (_) {}
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistrations().then(function(regs) {
         for (var i = 0; i < regs.length; i++) { regs[i].unregister(); }
