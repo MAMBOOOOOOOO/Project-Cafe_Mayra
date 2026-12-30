@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:firebase_ai/firebase_ai.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'ai_history_store_stub.dart'
+    if (dart.library.js_interop) 'ai_history_store_web.dart' as history_io;
 
 /// Available Firebase AI Logic (Gemini Developer API) models for Manager chat.
 class ManagerAiModelOption {
@@ -36,12 +39,210 @@ class ManagerAiModelOption {
   static const String defaultModelId = 'gemini-3.6-flash';
 }
 
+/// Serializable chat message inside a [ManagerAiChatThread].
+class ManagerAiMessageRecord {
+  const ManagerAiMessageRecord({
+    required this.id,
+    required this.isUser,
+    required this.text,
+    required this.createdAt,
+    this.isStreaming = false,
+    this.isError = false,
+    this.failedPrompt,
+    this.modelLabel,
+  });
+
+  final String id;
+  final bool isUser;
+  final String text;
+  final DateTime createdAt;
+  final bool isStreaming;
+  final bool isError;
+  final String? failedPrompt;
+  final String? modelLabel;
+
+  ManagerAiMessageRecord copyWith({
+    String? text,
+    bool? isStreaming,
+    bool? isError,
+    String? failedPrompt,
+  }) {
+    return ManagerAiMessageRecord(
+      id: id,
+      isUser: isUser,
+      text: text ?? this.text,
+      createdAt: createdAt,
+      isStreaming: isStreaming ?? this.isStreaming,
+      isError: isError ?? this.isError,
+      failedPrompt: failedPrompt ?? this.failedPrompt,
+      modelLabel: modelLabel,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'isUser': isUser,
+        'text': text,
+        'createdAt': createdAt.toIso8601String(),
+        'isError': isError,
+        if (failedPrompt != null) 'failedPrompt': failedPrompt,
+        if (modelLabel != null) 'modelLabel': modelLabel,
+      };
+
+  factory ManagerAiMessageRecord.fromMap(Map<String, dynamic> map) {
+    return ManagerAiMessageRecord(
+      id: (map['id'] as String?) ?? '',
+      isUser: (map['isUser'] as bool?) ?? false,
+      text: (map['text'] as String?) ?? '',
+      createdAt: DateTime.tryParse((map['createdAt'] as String?) ?? '') ??
+          DateTime.now(),
+      isError: (map['isError'] as bool?) ?? false,
+      failedPrompt: map['failedPrompt'] as String?,
+      modelLabel: map['modelLabel'] as String?,
+    );
+  }
+}
+
+/// Persisted conversation thread for Asisten AI Manager.
+class ManagerAiChatThread {
+  const ManagerAiChatThread({
+    required this.threadId,
+    required this.title,
+    required this.branchName,
+    required this.modelId,
+    required this.messages,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String threadId;
+  final String title;
+  final String branchName;
+  final String modelId;
+  final List<ManagerAiMessageRecord> messages;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  ManagerAiChatThread copyWith({
+    String? title,
+    String? branchName,
+    String? modelId,
+    List<ManagerAiMessageRecord>? messages,
+    DateTime? updatedAt,
+  }) {
+    return ManagerAiChatThread(
+      threadId: threadId,
+      title: title ?? this.title,
+      branchName: branchName ?? this.branchName,
+      modelId: modelId ?? this.modelId,
+      messages: messages ?? this.messages,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'threadId': threadId,
+        'title': title,
+        'branchName': branchName,
+        'modelId': modelId,
+        'createdAt': createdAt.toIso8601String(),
+        'updatedAt': updatedAt.toIso8601String(),
+        'messages': messages
+            .where((m) => !m.isStreaming)
+            .map((m) => m.toMap())
+            .toList(),
+      };
+
+  factory ManagerAiChatThread.fromMap(Map<String, dynamic> map) {
+    final rawMsgs = (map['messages'] as List?) ?? const [];
+    return ManagerAiChatThread(
+      threadId: (map['threadId'] as String?) ?? '',
+      title: (map['title'] as String?) ?? 'Percakapan AI',
+      branchName: (map['branchName'] as String?) ?? '',
+      modelId: (map['modelId'] as String?) ?? ManagerAiModelOption.defaultModelId,
+      createdAt: DateTime.tryParse((map['createdAt'] as String?) ?? '') ??
+          DateTime.now(),
+      updatedAt: DateTime.tryParse((map['updatedAt'] as String?) ?? '') ??
+          DateTime.now(),
+      messages: rawMsgs
+          .whereType<Map>()
+          .map(
+            (m) => ManagerAiMessageRecord.fromMap(
+              Map<String, dynamic>.from(m),
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  static String deriveTitle(String firstPrompt) {
+    final clean = firstPrompt.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (clean.isEmpty) return 'Percakapan Baru';
+    if (clean.length <= 54) return clean;
+    return '${clean.substring(0, 51).trimRight()}...';
+  }
+}
+
+/// Persistence interface for Manager AI chat threads (backed by localStorage on Web).
+abstract class ManagerAiHistoryStore {
+  List<ManagerAiChatThread> loadThreads(String userUid);
+  void saveThreads(String userUid, List<ManagerAiChatThread> threads);
+  void clearThreads(String userUid);
+}
+
+class LocalManagerAiHistoryStore implements ManagerAiHistoryStore {
+  const LocalManagerAiHistoryStore({this.maxThreads = 30});
+
+  final int maxThreads;
+
+  String _storageKey(String userUid) =>
+      'cafe_mayra_pos_ai_history_${userUid.trim().isEmpty ? 'default' : userUid.trim()}';
+
+  @override
+  List<ManagerAiChatThread> loadThreads(String userUid) {
+    final raw = history_io.readAiHistoryRaw(_storageKey(userUid));
+    if (raw == null || raw.trim().isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      final threads = decoded
+          .whereType<Map>()
+          .map(
+            (e) => ManagerAiChatThread.fromMap(Map<String, dynamic>.from(e)),
+          )
+          .where((t) => t.threadId.isNotEmpty && t.messages.isNotEmpty)
+          .toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      return threads;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  @override
+  void saveThreads(String userUid, List<ManagerAiChatThread> threads) {
+    final sorted = List<ManagerAiChatThread>.from(threads)
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final trimmed = sorted.take(maxThreads).map((t) => t.toMap()).toList();
+    try {
+      history_io.writeAiHistoryRaw(_storageKey(userUid), jsonEncode(trimmed));
+    } catch (_) {}
+  }
+
+  @override
+  void clearThreads(String userUid) {
+    history_io.removeAiHistoryRaw(_storageKey(userUid));
+  }
+}
+
 /// Abstract chat backend so UI & tests can swap in fake streaming backends.
 abstract class ManagerAiChatBackend {
   Stream<String> sendMessageStream({
     required String prompt,
     required String systemInstruction,
     required String modelName,
+    List<ManagerAiMessageRecord> history = const [],
   });
 
   void resetSession();
@@ -56,6 +257,7 @@ class FirebaseManagerAiBackend implements ManagerAiChatBackend {
   ChatSession _ensureSession({
     required String modelName,
     required String systemInstruction,
+    required List<ManagerAiMessageRecord> history,
   }) {
     if (_chatSession != null &&
         _activeModelName == modelName &&
@@ -70,9 +272,20 @@ class FirebaseManagerAiBackend implements ManagerAiChatBackend {
         maxOutputTokens: 2048,
       ),
     );
+    final seedHistory = <Content>[];
+    for (final msg in history) {
+      if (msg.isError || msg.isStreaming || msg.text.trim().isEmpty) continue;
+      if (msg.isUser) {
+        seedHistory.add(Content.text(msg.text));
+      } else {
+        seedHistory.add(Content.model([TextPart(msg.text)]));
+      }
+    }
     _activeModelName = modelName;
     _activeSystemInstruction = systemInstruction;
-    _chatSession = model.startChat();
+    _chatSession = model.startChat(
+      history: seedHistory.isEmpty ? null : seedHistory,
+    );
     return _chatSession!;
   }
 
@@ -81,11 +294,13 @@ class FirebaseManagerAiBackend implements ManagerAiChatBackend {
     required String prompt,
     required String systemInstruction,
     required String modelName,
+    List<ManagerAiMessageRecord> history = const [],
   }) async* {
     try {
       final session = _ensureSession(
         modelName: modelName,
         systemInstruction: systemInstruction,
+        history: history,
       );
       await for (final chunk in session.sendMessageStream(Content.text(prompt))) {
         final text = chunk.text;

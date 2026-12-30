@@ -2,48 +2,9 @@ import 'dart:async';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import '../services/manager_ai_service.dart';
 import '../theme/pos_theme.dart';
-
-class _AiChatMessage {
-  const _AiChatMessage({
-    required this.id,
-    required this.isUser,
-    required this.text,
-    required this.createdAt,
-    this.isStreaming = false,
-    this.isError = false,
-    this.failedPrompt,
-    this.modelLabel,
-  });
-
-  final String id;
-  final bool isUser;
-  final String text;
-  final DateTime createdAt;
-  final bool isStreaming;
-  final bool isError;
-  final String? failedPrompt;
-  final String? modelLabel;
-
-  _AiChatMessage copyWith({
-    String? text,
-    bool? isStreaming,
-    bool? isError,
-    String? failedPrompt,
-  }) {
-    return _AiChatMessage(
-      id: id,
-      isUser: isUser,
-      text: text ?? this.text,
-      createdAt: createdAt,
-      isStreaming: isStreaming ?? this.isStreaming,
-      isError: isError ?? this.isError,
-      failedPrompt: failedPrompt ?? this.failedPrompt,
-      modelLabel: modelLabel,
-    );
-  }
-}
 
 class _QuickPromptItem {
   const _QuickPromptItem({
@@ -70,6 +31,7 @@ class ManagerAiChatPage extends StatefulWidget {
     required this.settings,
     this.activeBranchId = '',
     this.backend,
+    this.historyStore,
   });
 
   final AppUser currentUser;
@@ -80,12 +42,14 @@ class ManagerAiChatPage extends StatefulWidget {
   final CafeSettings settings;
   final String activeBranchId;
   final ManagerAiChatBackend? backend;
+  final ManagerAiHistoryStore? historyStore;
 
   @override
   State<ManagerAiChatPage> createState() => _ManagerAiChatPageState();
 }
 
 class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
+  static final DateFormat _shortDateFmt = DateFormat('dd MMM, HH:mm');
   static const List<_QuickPromptItem> _quickPrompts = [
     _QuickPromptItem(
       title: 'Ringkasan Omzet & Laba',
@@ -133,9 +97,15 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
 
   late final ManagerAiChatBackend _backend =
       widget.backend ?? FirebaseManagerAiBackend();
+  late final ManagerAiHistoryStore _historyStore =
+      widget.historyStore ?? const LocalManagerAiHistoryStore();
+
   final TextEditingController _inputCtrl = TextEditingController();
   final ScrollController _scrollCtrl = SmoothScrollController();
-  final List<_AiChatMessage> _messages = [];
+  final List<ManagerAiMessageRecord> _messages = [];
+  List<ManagerAiChatThread> _threads = [];
+  String? _activeThreadId;
+  bool _showHistoryPanel = true;
 
   late ManagerCafeContextSnapshot _snapshot;
   String _selectedModelId = ManagerAiModelOption.defaultModelId;
@@ -146,18 +116,34 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
   void initState() {
     super.initState();
     _snapshot = _buildSnapshot();
+    _threads = List<ManagerAiChatThread>.from(
+      _historyStore.loadThreads(widget.currentUser.uid),
+    );
   }
 
   @override
   void didUpdateWidget(covariant ManagerAiChatPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final userChanged = oldWidget.currentUser.uid != widget.currentUser.uid;
     final branchChanged = oldWidget.activeBranchId != widget.activeBranchId;
     final dataChanged = branchChanged ||
+        userChanged ||
         !identical(oldWidget.orders, widget.orders) ||
         !identical(oldWidget.menus, widget.menus) ||
         !identical(oldWidget.inventory, widget.inventory) ||
         !identical(oldWidget.users, widget.users) ||
         oldWidget.settings.namaKafe != widget.settings.namaKafe;
+    if (userChanged) {
+      _activeSub?.cancel();
+      _activeSub = null;
+      _backend.resetSession();
+      _isSending = false;
+      _activeThreadId = null;
+      _messages.clear();
+      _threads = List<ManagerAiChatThread>.from(
+        _historyStore.loadThreads(widget.currentUser.uid),
+      );
+    }
     if (dataChanged) {
       _snapshot = _buildSnapshot();
       if (branchChanged) {
@@ -204,12 +190,98 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     });
   }
 
+  void _persistActiveThread() {
+    if (_messages.isEmpty) return;
+    final now = DateTime.now();
+    final firstUserPrompt = _messages
+        .firstWhere(
+          (m) => m.isUser && m.text.trim().isNotEmpty,
+          orElse: () => _messages.first,
+        )
+        .text;
+    final threadId = _activeThreadId ?? 'chat_${now.microsecondsSinceEpoch}';
+    _activeThreadId = threadId;
+
+    final existingIdx = _threads.indexWhere((t) => t.threadId == threadId);
+    final savedMessages = _messages
+        .where((m) => !m.isStreaming)
+        .toList(growable: false);
+    if (savedMessages.isEmpty) return;
+
+    final updatedThread = existingIdx >= 0
+        ? _threads[existingIdx].copyWith(
+            branchName: _snapshot.branchName,
+            modelId: _selectedModelId,
+            messages: savedMessages,
+            updatedAt: now,
+          )
+        : ManagerAiChatThread(
+            threadId: threadId,
+            title: ManagerAiChatThread.deriveTitle(firstUserPrompt),
+            branchName: _snapshot.branchName,
+            modelId: _selectedModelId,
+            messages: savedMessages,
+            createdAt: now,
+            updatedAt: now,
+          );
+
+    if (existingIdx >= 0) {
+      _threads.removeAt(existingIdx);
+    }
+    _threads.insert(0, updatedThread);
+    _historyStore.saveThreads(widget.currentUser.uid, _threads);
+  }
+
+  void _selectThread(ManagerAiChatThread thread) {
+    if (_isSending) return;
+    _activeSub?.cancel();
+    _activeSub = null;
+    _backend.resetSession();
+    setState(() {
+      _activeThreadId = thread.threadId;
+      _messages
+        ..clear()
+        ..addAll(thread.messages);
+      if (ManagerAiModelOption.options.any((o) => o.id == thread.modelId)) {
+        _selectedModelId = thread.modelId;
+      }
+    });
+    _scrollToBottom();
+  }
+
+  void _deleteThread(String threadId) {
+    if (_isSending && _activeThreadId == threadId) return;
+    setState(() {
+      _threads.removeWhere((t) => t.threadId == threadId);
+      if (_activeThreadId == threadId) {
+        _activeThreadId = null;
+        _messages.clear();
+        _backend.resetSession();
+      }
+    });
+    _historyStore.saveThreads(widget.currentUser.uid, _threads);
+  }
+
+  void _clearAllThreads() {
+    if (_isSending) return;
+    _activeSub?.cancel();
+    _activeSub = null;
+    _backend.resetSession();
+    setState(() {
+      _threads.clear();
+      _activeThreadId = null;
+      _messages.clear();
+    });
+    _historyStore.clearThreads(widget.currentUser.uid);
+  }
+
   void _startNewChat() {
     _activeSub?.cancel();
     _activeSub = null;
     _backend.resetSession();
     setState(() {
       _isSending = false;
+      _activeThreadId = null;
       _messages.clear();
       _snapshot = _buildSnapshot();
     });
@@ -230,6 +302,50 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     );
   }
 
+  String _formatThreadTime(DateTime dt) {
+    final now = DateTime.now();
+    if (dt.year == now.year && dt.month == now.month && dt.day == now.day) {
+      return 'Hari ini, ${DateFormatter.timeOnly(dt)}';
+    }
+    return _shortDateFmt.format(dt);
+  }
+
+  Future<void> _openMobileHistorySheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(ctx).height * 0.72,
+            child: _buildHistoryPanelContent(
+              onSelectThread: (thread) {
+                Navigator.pop(ctx);
+                _selectThread(thread);
+              },
+              onNewChat: () {
+                Navigator.pop(ctx);
+                _startNewChat();
+              },
+              onDeleteThread: (id) {
+                _deleteThread(id);
+                setSheetState(() {});
+              },
+              onClearAll: () {
+                _clearAllThreads();
+                setSheetState(() {});
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _sendPrompt(String rawPrompt) async {
     final prompt = rawPrompt.trim();
     if (prompt.isEmpty || _isSending) return;
@@ -237,15 +353,16 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     _inputCtrl.clear();
     _snapshot = _buildSnapshot();
 
+    final priorHistory = List<ManagerAiMessageRecord>.from(_messages);
     final now = DateTime.now();
-    final userMsg = _AiChatMessage(
+    final userMsg = ManagerAiMessageRecord(
       id: 'u_${now.microsecondsSinceEpoch}',
       isUser: true,
       text: prompt,
       createdAt: now,
     );
     final aiMsgId = 'a_${now.microsecondsSinceEpoch + 1}';
-    final aiPlaceholder = _AiChatMessage(
+    final aiPlaceholder = ManagerAiMessageRecord(
       id: aiMsgId,
       isUser: false,
       text: '',
@@ -281,6 +398,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
             failedPrompt: prompt,
           );
         }
+        _persistActiveThread();
       });
       _scrollToBottom();
       if (!completer.isCompleted) completer.complete();
@@ -291,6 +409,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
         prompt: prompt,
         systemInstruction: _snapshot.systemPrompt,
         modelName: _selectedModelId,
+        history: priorHistory,
       );
       _activeSub = stream.listen(
         (chunk) {
@@ -327,6 +446,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                 failedPrompt: finalText.isEmpty ? prompt : null,
               );
             }
+            _persistActiveThread();
           });
           _scrollToBottom();
           if (!completer.isCompleted) completer.complete();
@@ -338,6 +458,203 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     }
 
     await completer.future;
+  }
+
+  Widget _buildHistoryPanelContent({
+    required ValueChanged<ManagerAiChatThread> onSelectThread,
+    required VoidCallback onNewChat,
+    required ValueChanged<String> onDeleteThread,
+    required VoidCallback onClearAll,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 10, 10),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.history_rounded,
+                size: 18,
+                color: PosColors.caramel,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'Riwayat Chat (${_threads.length})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: PosColors.espresso,
+                  ),
+                ),
+              ),
+              if (_threads.isNotEmpty)
+                Tooltip(
+                  message: 'Hapus semua riwayat',
+                  child: IconButton(
+                    key: const ValueKey('ai_clear_all_history_btn'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _isSending ? null : onClearAll,
+                    icon: const Icon(
+                      Icons.delete_sweep_outlined,
+                      size: 18,
+                      color: PosColors.mutedText,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          child: OutlinedButton.icon(
+            onPressed: _isSending ? null : onNewChat,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: PosColors.espresso,
+              backgroundColor: PosColors.softCream,
+              side: const BorderSide(color: PosColors.border),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            icon: const Icon(Icons.add_rounded, size: 17),
+            label: const Text(
+              'Percakapan Baru',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+        const Divider(height: 1, color: PosColors.border),
+        Expanded(
+          child: _threads.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(18),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.chat_bubble_outline_rounded,
+                          size: 28,
+                          color: PosColors.mutedText,
+                        ),
+                        SizedBox(height: 8),
+                        Text(
+                          'Belum ada riwayat chat',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: PosColors.espresso,
+                          ),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          'Percakapan yang kamu kirim otomatis tersimpan di sini.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: PosColors.mutedText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.all(10),
+                  itemCount: _threads.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 6),
+                  itemBuilder: (_, idx) {
+                    final thread = _threads[idx];
+                    final isSelected = thread.threadId == _activeThreadId;
+                    final userTurnCount =
+                        thread.messages.where((m) => m.isUser).length;
+                    return Material(
+                      color: isSelected ? PosColors.softCream : PosColors.canvas,
+                      borderRadius: BorderRadius.circular(12),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: ValueKey('ai_history_item_${thread.threadId}'),
+                        onTap: _isSending ? null : () => onSelectThread(thread),
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(11, 9, 6, 9),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isSelected
+                                  ? PosColors.caramel
+                                  : PosColors.border,
+                              width: isSelected ? 1.4 : 1,
+                            ),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      thread.title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: isSelected
+                                            ? FontWeight.w800
+                                            : FontWeight.w700,
+                                        color: PosColors.espresso,
+                                        height: 1.25,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '${_formatThreadTime(thread.updatedAt)} • $userTurnCount pesan',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 10.5,
+                                        color: PosColors.mutedText,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                key: ValueKey(
+                                  'ai_history_delete_${thread.threadId}',
+                                ),
+                                tooltip: 'Hapus riwayat ini',
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.all(4),
+                                constraints: const BoxConstraints(
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                ),
+                                onPressed: _isSending
+                                    ? null
+                                    : () => onDeleteThread(thread.threadId),
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 16,
+                                  color: PosColors.mutedText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
   }
 
   Widget _buildKpiTile({
@@ -421,7 +738,9 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
       int cursor = 0;
       for (final match in regex.allMatches(line)) {
         if (match.start > cursor) {
-          spans.add(TextSpan(text: line.substring(cursor, match.start), style: style));
+          spans.add(
+            TextSpan(text: line.substring(cursor, match.start), style: style),
+          );
         }
         spans.add(
           TextSpan(
@@ -486,7 +805,8 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                 Expanded(
                   child: Text.rich(
                     TextSpan(
-                      children: parseInlineBold(bulletMatch.group(1)!, bodyStyle),
+                      children:
+                          parseInlineBold(bulletMatch.group(1)!, bodyStyle),
                     ),
                   ),
                 ),
@@ -557,10 +877,9 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
               const SizedBox(height: 20),
               LayoutBuilder(
                 builder: (context, c) {
-                  final cols = c.maxWidth >= 600 ? 2 : 1;
-                  final itemWidth = cols == 2
-                      ? (c.maxWidth - 10) / 2
-                      : c.maxWidth;
+                  final cols = c.maxWidth >= 560 ? 2 : 1;
+                  final itemWidth =
+                      cols == 2 ? (c.maxWidth - 10) / 2 : c.maxWidth;
                   return Wrap(
                     spacing: 10,
                     runSpacing: 10,
@@ -652,7 +971,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     );
   }
 
-  Widget _buildMessageBubble(_AiChatMessage msg) {
+  Widget _buildMessageBubble(ManagerAiMessageRecord msg) {
     if (msg.isUser) {
       return Align(
         alignment: Alignment.centerRight,
@@ -747,9 +1066,8 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w800,
-                      color: msg.isError
-                          ? PosColors.danger
-                          : PosColors.espresso,
+                      color:
+                          msg.isError ? PosColors.danger : PosColors.espresso,
                     ),
                   ),
                   if (!msg.isError && (msg.modelLabel?.isNotEmpty ?? false)) ...[
@@ -873,303 +1191,383 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Header Row
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+      child: LayoutBuilder(
+        builder: (context, outerConstraints) {
+          final isWide = outerConstraints.maxWidth >= 920;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              // Header Row
+              Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Row(
-                    mainAxisSize: MainAxisSize.min,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        Icons.auto_awesome_rounded,
-                        size: 22,
-                        color: PosColors.caramel,
+                      const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 22,
+                            color: PosColors.caramel,
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Asisten AI Manager',
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: PosColors.espresso,
+                            ),
+                          ),
+                        ],
                       ),
-                      SizedBox(width: 8),
+                      const SizedBox(height: 2),
                       Text(
-                        'Asisten AI Manager',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: PosColors.espresso,
+                        'Firebase AI Logic • Data live ${_snapshot.branchName} (${_snapshot.totalMenusCount} menu, ${_snapshot.registeredCustomerCount} member)',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: PosColors.mutedText,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Firebase AI Logic • Data live ${_snapshot.branchName} (${_snapshot.totalMenusCount} menu, ${_snapshot.registeredCustomerCount} member)',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: PosColors.mutedText,
-                    ),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: PosColors.border),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        key: const ValueKey('ai_model_dropdown'),
-                        value: _selectedModelId,
-                        isDense: true,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: PosColors.espresso,
-                        ),
-                        items: ManagerAiModelOption.options
-                            .map(
-                              (opt) => DropdownMenuItem<String>(
-                                value: opt.id,
-                                child: Text(opt.label),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: _isSending
-                            ? null
-                            : (val) {
-                                if (val == null || val == _selectedModelId) {
-                                  return;
-                                }
-                                _backend.resetSession();
-                                setState(() => _selectedModelId = val);
-                              },
-                      ),
-                    ),
-                  ),
-                  Tooltip(
-                    message: 'Perbarui snapshot data kafe',
-                    child: OutlinedButton.icon(
-                      key: const ValueKey('ai_refresh_context_btn'),
-                      onPressed: _isSending ? null : _refreshContext,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: PosColors.espresso,
-                        backgroundColor: Colors.white,
-                        side: const BorderSide(color: PosColors.border),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                      ),
-                      icon: const Icon(Icons.refresh_rounded, size: 17),
-                      label: const Text('Sinkron Data'),
-                    ),
-                  ),
-                  FilledButton.icon(
-                    key: const ValueKey('ai_new_chat_btn'),
-                    onPressed: _messages.isEmpty ? null : _startNewChat,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: PosColors.espresso,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 13,
-                        vertical: 10,
-                      ),
-                    ),
-                    icon: const Icon(Icons.add_comment_outlined, size: 17),
-                    label: const Text('Chat Baru'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // Live KPI Strip
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final cols = constraints.maxWidth >= 980
-                  ? 4
-                  : constraints.maxWidth >= 560
-                      ? 2
-                      : 1;
-              final tileW = cols == 1
-                  ? constraints.maxWidth
-                  : (constraints.maxWidth - (cols - 1) * 10) / cols;
-              return Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  SizedBox(
-                    width: tileW,
-                    child: _buildKpiTile(
-                      label: 'Omzet Hari Ini',
-                      value: CurrencyFormatter.formatIdr(_snapshot.todayRevenue),
-                      subtitle: '${_snapshot.todayOrdersCount} transaksi lunas',
-                      icon: Icons.payments_outlined,
-                      accent: PosColors.caramel,
-                    ),
-                  ),
-                  SizedBox(
-                    width: tileW,
-                    child: _buildKpiTile(
-                      label: 'Laba Kotor (30 Hari)',
-                      value: CurrencyFormatter.formatIdr(_snapshot.last30dProfit),
-                      subtitle:
-                          'Margin ${_snapshot.last30dMarginPercent.toStringAsFixed(1)}%',
-                      icon: Icons.savings_outlined,
-                      accent: PosColors.sage,
-                    ),
-                  ),
-                  SizedBox(
-                    width: tileW,
-                    child: _buildKpiTile(
-                      label: 'Stok Perlu Perhatian',
-                      value: '$stockIssueCount item',
-                      subtitle: stockIssueCount == 0
-                          ? 'Semua stok aman'
-                          : '${_snapshot.outOfStockCount} habis • ${_snapshot.lowStockCount} menipis',
-                      icon: Icons.inventory_2_outlined,
-                      accent: stockIssueCount > 0
-                          ? PosColors.danger
-                          : PosColors.sage,
-                    ),
-                  ),
-                  SizedBox(
-                    width: tileW,
-                    child: _buildKpiTile(
-                      label: 'Menu Terlaris (30 Hari)',
-                      value: _snapshot.topMenuName,
-                      subtitle: _snapshot.topMenuQty > 0
-                          ? '${_snapshot.topMenuQty}x terjual'
-                          : 'Belum ada penjualan',
-                      icon: Icons.local_cafe_outlined,
-                      accent: PosColors.espresso,
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 14),
-
-          // Unified Chat Card
-          Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: PosColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: _messages.isEmpty
-                        ? _buildWelcomeState()
-                        : ListView.builder(
-                            controller: _scrollCtrl,
-                            padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
-                            itemCount: _messages.length,
-                            itemBuilder: (_, idx) =>
-                                _buildMessageBubble(_messages[idx]),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('ai_toggle_history_btn'),
+                        onPressed: isWide
+                            ? () => setState(
+                                  () => _showHistoryPanel = !_showHistoryPanel,
+                                )
+                            : _openMobileHistorySheet,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: PosColors.espresso,
+                          backgroundColor: (isWide && _showHistoryPanel)
+                              ? PosColors.softCream
+                              : Colors.white,
+                          side: BorderSide(
+                            color: (isWide && _showHistoryPanel)
+                                ? PosColors.caramel
+                                : PosColors.border,
                           ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                        ),
+                        icon: const Icon(Icons.history_rounded, size: 17),
+                        label: Text('Riwayat (${_threads.length})'),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: PosColors.border),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            key: const ValueKey('ai_model_dropdown'),
+                            value: _selectedModelId,
+                            isDense: true,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: PosColors.espresso,
+                            ),
+                            items: ManagerAiModelOption.options
+                                .map(
+                                  (opt) => DropdownMenuItem<String>(
+                                    value: opt.id,
+                                    child: Text(opt.label),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: _isSending
+                                ? null
+                                : (val) {
+                                    if (val == null ||
+                                        val == _selectedModelId) {
+                                      return;
+                                    }
+                                    _backend.resetSession();
+                                    setState(() => _selectedModelId = val);
+                                  },
+                          ),
+                        ),
+                      ),
+                      Tooltip(
+                        message: 'Perbarui snapshot data kafe',
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('ai_refresh_context_btn'),
+                          onPressed: _isSending ? null : _refreshContext,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: PosColors.espresso,
+                            backgroundColor: Colors.white,
+                            side: const BorderSide(color: PosColors.border),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                          ),
+                          icon: const Icon(Icons.refresh_rounded, size: 17),
+                          label: const Text('Sinkron Data'),
+                        ),
+                      ),
+                      FilledButton.icon(
+                        key: const ValueKey('ai_new_chat_btn'),
+                        onPressed: _messages.isEmpty ? null : _startNewChat,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: PosColors.espresso,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 13,
+                            vertical: 10,
+                          ),
+                        ),
+                        icon: const Icon(Icons.add_comment_outlined, size: 17),
+                        label: const Text('Chat Baru'),
+                      ),
+                    ],
                   ),
-                  const Divider(height: 1, color: PosColors.border),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
+                ],
+              ),
+              const SizedBox(height: 14),
+
+              // Live KPI Strip
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final cols = constraints.maxWidth >= 980
+                      ? 4
+                      : constraints.maxWidth >= 560
+                          ? 2
+                          : 1;
+                  final tileW = cols == 1
+                      ? constraints.maxWidth
+                      : (constraints.maxWidth - (cols - 1) * 10) / cols;
+                  return Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      SizedBox(
+                        width: tileW,
+                        child: _buildKpiTile(
+                          label: 'Omzet Hari Ini',
+                          value: CurrencyFormatter.formatIdr(
+                            _snapshot.todayRevenue,
+                          ),
+                          subtitle: '${_snapshot.todayOrdersCount} transaksi lunas',
+                          icon: Icons.payments_outlined,
+                          accent: PosColors.caramel,
+                        ),
+                      ),
+                      SizedBox(
+                        width: tileW,
+                        child: _buildKpiTile(
+                          label: 'Laba Kotor (30 Hari)',
+                          value: CurrencyFormatter.formatIdr(
+                            _snapshot.last30dProfit,
+                          ),
+                          subtitle:
+                              'Margin ${_snapshot.last30dMarginPercent.toStringAsFixed(1)}%',
+                          icon: Icons.savings_outlined,
+                          accent: PosColors.sage,
+                        ),
+                      ),
+                      SizedBox(
+                        width: tileW,
+                        child: _buildKpiTile(
+                          label: 'Stok Perlu Perhatian',
+                          value: '$stockIssueCount item',
+                          subtitle: stockIssueCount == 0
+                              ? 'Semua stok aman'
+                              : '${_snapshot.outOfStockCount} habis • ${_snapshot.lowStockCount} menipis',
+                          icon: Icons.inventory_2_outlined,
+                          accent: stockIssueCount > 0
+                              ? PosColors.danger
+                              : PosColors.sage,
+                        ),
+                      ),
+                      SizedBox(
+                        width: tileW,
+                        child: _buildKpiTile(
+                          label: 'Menu Terlaris (30 Hari)',
+                          value: _snapshot.topMenuName,
+                          subtitle: _snapshot.topMenuQty > 0
+                              ? '${_snapshot.topMenuQty}x terjual'
+                              : 'Belum ada penjualan',
+                          icon: Icons.local_cafe_outlined,
+                          accent: PosColors.espresso,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 14),
+
+              // Main Workspace: Optional Desktop History Panel + Unified Chat Card
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (isWide && _showHistoryPanel) ...[
+                      SizedBox(
+                        width: 268,
+                        child: Container(
+                          key: const ValueKey('ai_history_sidebar'),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: PosColors.border),
+                          ),
+                          child: _buildHistoryPanelContent(
+                            onSelectThread: _selectThread,
+                            onNewChat: _startNewChat,
+                            onDeleteThread: _deleteThread,
+                            onClearAll: _clearAllThreads,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                    ],
+                    Expanded(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: PosColors.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Expanded(
-                              child: TextField(
-                                key: const ValueKey('ai_chat_input'),
-                                controller: _inputCtrl,
-                                minLines: 1,
-                                maxLines: 4,
-                                textInputAction: TextInputAction.send,
-                                onSubmitted: (_) => _sendPrompt(_inputCtrl.text),
-                                decoration: InputDecoration(
-                                  hintText:
-                                      'Tanyakan analisis omzet, HPP, stok kritis, atau ide promo...',
-                                  filled: true,
-                                  fillColor: PosColors.canvas,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 12,
-                                  ),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: const BorderSide(
-                                      color: PosColors.border,
-                                    ),
-                                  ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: const BorderSide(
-                                      color: PosColors.border,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            FilledButton.icon(
-                              key: const ValueKey('ai_chat_send_btn'),
-                              onPressed: _isSending
-                                  ? null
-                                  : () => _sendPrompt(_inputCtrl.text),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: PosColors.caramel,
-                                foregroundColor: Colors.white,
-                                minimumSize: const Size(104, 46),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                              ),
-                              icon: _isSending
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
+                              child: _messages.isEmpty
+                                  ? _buildWelcomeState()
+                                  : ListView.builder(
+                                      controller: _scrollCtrl,
+                                      padding: const EdgeInsets.fromLTRB(
+                                        18,
+                                        18,
+                                        18,
+                                        12,
                                       ),
-                                    )
-                                  : const Icon(Icons.send_rounded, size: 17),
-                              label: Text(_isSending ? 'Proses' : 'Kirim'),
+                                      itemCount: _messages.length,
+                                      itemBuilder: (_, idx) =>
+                                          _buildMessageBubble(_messages[idx]),
+                                    ),
+                            ),
+                            const Divider(height: 1, color: PosColors.border),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Expanded(
+                                        child: TextField(
+                                          key: const ValueKey('ai_chat_input'),
+                                          controller: _inputCtrl,
+                                          minLines: 1,
+                                          maxLines: 4,
+                                          textInputAction: TextInputAction.send,
+                                          onSubmitted: (_) =>
+                                              _sendPrompt(_inputCtrl.text),
+                                          decoration: InputDecoration(
+                                            hintText:
+                                                'Tanyakan analisis omzet, HPP, stok kritis, atau ide promo...',
+                                            filled: true,
+                                            fillColor: PosColors.canvas,
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                              vertical: 12,
+                                            ),
+                                            border: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              borderSide: const BorderSide(
+                                                color: PosColors.border,
+                                              ),
+                                            ),
+                                            enabledBorder: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              borderSide: const BorderSide(
+                                                color: PosColors.border,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      FilledButton.icon(
+                                        key: const ValueKey('ai_chat_send_btn'),
+                                        onPressed: _isSending
+                                            ? null
+                                            : () =>
+                                                _sendPrompt(_inputCtrl.text),
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor: PosColors.caramel,
+                                          foregroundColor: Colors.white,
+                                          minimumSize: const Size(104, 46),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                        ),
+                                        icon: _isSending
+                                            ? const SizedBox(
+                                                width: 16,
+                                                height: 16,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  color: Colors.white,
+                                                ),
+                                              )
+                                            : const Icon(
+                                                Icons.send_rounded,
+                                                size: 17,
+                                              ),
+                                        label: Text(
+                                          _isSending ? 'Proses' : 'Kirim',
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Didukung Firebase AI Logic (${_activeModelOption.label}) • Analisis berbasis data live cabang ${_snapshot.branchName}.',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: PosColors.mutedText,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Didukung Firebase AI Logic (${_activeModelOption.label}) • Analisis berbasis data live cabang ${_snapshot.branchName}.',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: PosColors.mutedText,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }

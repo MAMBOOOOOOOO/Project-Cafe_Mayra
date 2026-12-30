@@ -7073,6 +7073,7 @@ void main() {
       _buildSampleTestOrder(idx: 2, createdAt: now, customerName: 'Sari'),
     ];
     final fakeBackend = _FakeManagerAiBackend();
+    final fakeHistoryStore = _InMemoryAiHistoryStore();
 
     await tester.pumpWidget(
       MaterialApp(
@@ -7085,6 +7086,7 @@ void main() {
             users: [manager],
             settings: const CafeSettings(),
             backend: fakeBackend,
+            historyStore: fakeHistoryStore,
           ),
         ),
       ),
@@ -7095,8 +7097,10 @@ void main() {
     expect(find.text('2 item'), findsOneWidget); // 1 habis + 1 menipis
     expect(find.text('Iced Americano'), findsOneWidget);
     expect(find.byKey(const ValueKey('ai_quick_prompt_0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_history_sidebar')), findsOneWidget);
+    expect(find.text('Riwayat Chat (0)'), findsOneWidget);
 
-    // 2) Tap quick prompt -> streams reply and receives real cafe context
+    // 2) Tap quick prompt -> streams reply, receives live cafe context, and saves thread
     await tester.tap(find.byKey(const ValueKey('ai_quick_prompt_0')));
     await tester.pumpAndSettle();
 
@@ -7105,6 +7109,8 @@ void main() {
     expect(fakeBackend.lastSystemInstruction, contains('Oat Milk Barista'));
     expect(fakeBackend.lastSystemInstruction, contains('Iced Americano'));
     expect(find.textContaining('Ringkasan cabang'), findsOneWidget);
+    expect(find.text('Riwayat Chat (1)'), findsOneWidget);
+    expect(fakeHistoryStore.loadThreads(manager.uid).length, 1);
 
     // 3) Simulate Firebase AI Logic not enabled error -> shows error + retry works
     fakeBackend.failNext = true;
@@ -7124,17 +7130,57 @@ void main() {
 
     expect(fakeBackend.callCount, 3);
 
-    // 4) Chat Baru resets conversation back to welcome screen
+    // 4) Chat Baru resets conversation back to welcome screen while keeping saved history
     await tester.tap(find.byKey(const ValueKey('ai_new_chat_btn')));
     await tester.pumpAndSettle();
     expect(fakeBackend.resetCount, 1);
     expect(find.byKey(const ValueKey('ai_quick_prompt_0')), findsOneWidget);
+    expect(find.text('Riwayat Chat (1)'), findsOneWidget);
+
+    // 5) Clicking saved thread in Riwayat Chat restores messages & passes history on next send
+    final savedThreadId = fakeHistoryStore.loadThreads(manager.uid).first.threadId;
+    await tester.tap(find.byKey(ValueKey('ai_history_item_$savedThreadId')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ringkasan cabang'), findsWidgets);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('ai_chat_input')),
+      'Lanjut saran promo',
+    );
+    await tester.tap(find.byKey(const ValueKey('ai_chat_send_btn')));
+    await tester.pumpAndSettle();
+    expect(fakeBackend.lastHistoryLength, greaterThan(0));
+
+    // 6) Delete thread removes it from Riwayat Chat and returns to welcome screen
+    await tester.tap(find.byKey(ValueKey('ai_history_delete_$savedThreadId')));
+    await tester.pumpAndSettle();
+    expect(find.text('Riwayat Chat (0)'), findsOneWidget);
+    expect(fakeHistoryStore.loadThreads(manager.uid), isEmpty);
   });
+}
+
+class _InMemoryAiHistoryStore implements ManagerAiHistoryStore {
+  final Map<String, List<ManagerAiChatThread>> _byUid = {};
+
+  @override
+  List<ManagerAiChatThread> loadThreads(String userUid) =>
+      List<ManagerAiChatThread>.from(_byUid[userUid] ?? const []);
+
+  @override
+  void saveThreads(String userUid, List<ManagerAiChatThread> threads) {
+    _byUid[userUid] = List<ManagerAiChatThread>.from(threads);
+  }
+
+  @override
+  void clearThreads(String userUid) {
+    _byUid.remove(userUid);
+  }
 }
 
 class _FakeManagerAiBackend implements ManagerAiChatBackend {
   int callCount = 0;
   int resetCount = 0;
+  int lastHistoryLength = 0;
   bool failNext = false;
   String lastPrompt = '';
   String lastSystemInstruction = '';
@@ -7145,11 +7191,13 @@ class _FakeManagerAiBackend implements ManagerAiChatBackend {
     required String prompt,
     required String systemInstruction,
     required String modelName,
+    List<ManagerAiMessageRecord> history = const [],
   }) async* {
     callCount++;
     lastPrompt = prompt;
     lastSystemInstruction = systemInstruction;
     lastModelName = modelName;
+    lastHistoryLength = history.length;
     if (failNext) {
       throw const ManagerAiException(
         'Firebase AI Logic belum diaktifkan di Firebase Console.',
