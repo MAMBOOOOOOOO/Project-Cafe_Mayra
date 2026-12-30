@@ -9,8 +9,8 @@ import 'screens/pos_shell.dart';
 import 'screens/staff_auth_screen.dart';
 import 'theme/pos_theme.dart';
 
-const String _kRecaptchaV3SiteKey =
-    '6Lc2DFUuAAAAAJMNMeZQtByKBseO4O0cyX6UGZA2';
+const String _kRecaptchaEnterpriseSiteKey =
+    '6LfCDVUuAAAAAGMmlyDMH2Shdfdk-4X_L9zVQKpR';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,7 +19,7 @@ Future<void> main() async {
   );
   try {
     await FirebaseAppCheck.instance.activate(
-      providerWeb: ReCaptchaV3Provider(_kRecaptchaV3SiteKey),
+      providerWeb: ReCaptchaEnterpriseProvider(_kRecaptchaEnterpriseSiteKey),
       providerAndroid: kDebugMode
           ? const AndroidDebugProvider()
           : const AndroidPlayIntegrityProvider(),
