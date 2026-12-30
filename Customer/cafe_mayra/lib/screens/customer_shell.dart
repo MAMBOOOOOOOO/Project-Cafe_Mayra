@@ -4,7 +4,10 @@ import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import '../state/cart_controller.dart';
 import '../theme/customer_theme.dart';
+import '../widgets/branch_picker_bar.dart';
+import '../widgets/desktop_customer_chrome.dart';
 import '../widgets/lazy_tab_gate.dart';
+import '../widgets/menu_catalog_widgets.dart';
 import 'auth_screen.dart';
 import 'home_tab.dart';
 import 'menu_tab.dart';
@@ -37,6 +40,8 @@ class CustomerShell extends StatefulWidget {
 }
 
 class _CustomerShellState extends State<CustomerShell> {
+  final GlobalKey<ScaffoldState> _desktopScaffoldKey =
+      GlobalKey<ScaffoldState>();
   int _tabIndex = 0;
   String _selectedMenuCategory = 'Semua';
   String? _selectedBranchId;
@@ -239,7 +244,11 @@ class _CustomerShellState extends State<CustomerShell> {
     }
   }
 
-  Widget _buildActiveTab(List<OrderModel> orders) {
+  Widget _buildActiveTab(
+    List<OrderModel> orders, {
+    bool hideMobileTopChrome = false,
+    bool hideFloatingCart = false,
+  }) {
     switch (_tabIndex) {
       case 1:
         final tab = MenuTab(
@@ -258,6 +267,8 @@ class _CustomerShellState extends State<CustomerShell> {
           activeOrderCount: _activeOrderCount,
           onOpenOrders: _openOrdersScreen,
           onOrderPlaced: _openOrdersScreen,
+          hideMobileTopChrome: hideMobileTopChrome,
+          hideFloatingCart: hideFloatingCart,
         );
         if (_loadedTabs.contains(1)) return tab;
         return LazyTabGate(
@@ -283,7 +294,7 @@ class _CustomerShellState extends State<CustomerShell> {
               );
         if (_loadedTabs.contains(2)) return tab;
         return LazyTabGate(
-          label: 'History',
+          label: 'Riwayat',
           builder: (_) {
             _loadedTabs.add(2);
             return tab;
@@ -327,8 +338,40 @@ class _CustomerShellState extends State<CustomerShell> {
           onOpenOrders: _openOrdersScreen,
           onOpenLogin: _openLoginScreen,
           onOrderPlaced: _openOrdersScreen,
+          hideMobileTopChrome: hideMobileTopChrome,
+          hideFloatingCart: hideFloatingCart,
         );
     }
+  }
+
+  void _openDesktopCheckout(
+    CafeBranch activeBranch,
+    List<MenuItemModel> branchMenus,
+    List<InventoryItem> branchInventory,
+  ) {
+    openCustomerCheckoutFlow(
+      context: context,
+      user: widget.user,
+      authService: widget.authService,
+      cart: _cart,
+      orderRepo: _orderRepo,
+      settings: _settings,
+      catalog: branchMenus,
+      inventory: branchInventory,
+      selectedBranchId: activeBranch.branchId,
+      onOrderPlaced: _openOrdersScreen,
+    );
+  }
+
+  Future<void> _openDesktopBranchPicker() {
+    return showBranchPickerSheet(
+      context: context,
+      settings: _settings,
+      selectedBranchId: _selectedBranchId,
+      onSelectBranch: _handleSelectBranch,
+      primaryActionLabel: _tabIndex == 1 ? 'Selesai' : 'Lihat Semua Menu',
+      onPrimaryAction: _tabIndex == 1 ? null : () => _selectTab(1),
+    );
   }
 
   Widget _buildGuestHistoryView() {
@@ -337,10 +380,10 @@ class _CustomerShellState extends State<CustomerShell> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680),
         child: ListView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 44),
           children: [
             const Text(
-              'History Pesanan',
+              'Riwayat Pesanan',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w700,
@@ -414,23 +457,99 @@ class _CustomerShellState extends State<CustomerShell> {
   @override
   Widget build(BuildContext context) {
     final orders = _ordersNotifier.value;
+    final activeBranch = resolveActiveCafeBranch(_settings, _selectedBranchId);
+    final branchInventory = _inventory
+        .where(
+          (item) => item.belongsToBranch(
+            activeBranch.branchId,
+            defaultBranchId: _settings.primaryBranchId,
+          ),
+        )
+        .toList();
+    final branchMenus = _menus
+        .where((m) => m.isAvailableInBranch(activeBranch.branchId))
+        .toList();
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final useRail = constraints.maxWidth >= 720;
-        final extendedRail = constraints.maxWidth >= 1100;
+        final isDesktop = constraints.maxWidth >= 960;
+        final isTabletRail =
+            constraints.maxWidth >= 720 && constraints.maxWidth < 960;
+
+        if (isDesktop) {
+          final desktopPage = ColoredBox(
+            color: CustomerColors.cream,
+            child: _buildActiveTab(
+              orders,
+              hideMobileTopChrome: true,
+              hideFloatingCart: true,
+            ),
+          );
+
+          return Scaffold(
+            key: _desktopScaffoldKey,
+            backgroundColor: CustomerColors.cream,
+            endDrawer: Drawer(
+              width: 380,
+              backgroundColor: CustomerColors.surface,
+              child: SafeArea(
+                child: DesktopCartSidebar(
+                  cart: _cart,
+                  branch: activeBranch,
+                  settings: _settings,
+                  menus: branchMenus,
+                  inventory: branchInventory,
+                  user: widget.user,
+                  width: 380,
+                  onCloseDrawer: () =>
+                      _desktopScaffoldKey.currentState?.closeEndDrawer(),
+                  onCheckout: () {
+                    _desktopScaffoldKey.currentState?.closeEndDrawer();
+                    _openDesktopCheckout(
+                      activeBranch,
+                      branchMenus,
+                      branchInventory,
+                    );
+                  },
+                ),
+              ),
+            ),
+            body: SafeArea(
+              child: Column(
+                children: [
+                  CustomerDesktopTopBar(
+                    selectedIndex: _tabIndex,
+                    branch: activeBranch,
+                    settings: _settings,
+                    user: widget.user,
+                    cart: _cart,
+                    activeOrderCount: _activeOrderCount,
+                    showCartDrawerButton: true,
+                    onSelectTab: _selectTab,
+                    onTapBranch: _openDesktopBranchPicker,
+                    onTapLogin: _openLoginScreen,
+                    onTapCartButton: () =>
+                        _desktopScaffoldKey.currentState?.openEndDrawer(),
+                  ),
+                  Expanded(child: desktopPage),
+                ],
+              ),
+            ),
+          );
+        }
+
         final themedPage = ColoredBox(
           color: CustomerColors.cream,
           child: _buildActiveTab(orders),
         );
-        if (useRail) {
+        if (isTabletRail) {
           return Scaffold(
             body: SafeArea(
               child: Row(
                 children: [
                   NavigationRail(
                     selectedIndex: _tabIndex,
-                    extended: extendedRail,
+                    extended: false,
                     backgroundColor: CustomerColors.surface,
                     indicatorColor: CustomerColors.activePill,
                     selectedIconTheme: const IconThemeData(
@@ -448,11 +567,9 @@ class _CustomerShellState extends State<CustomerShell> {
                       fontWeight: FontWeight.w600,
                     ),
                     onDestinationSelected: _selectTab,
-                    leading: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: CafeMayraLogo.customer(
-                        size: extendedRail ? 40 : 36,
-                      ),
+                    leading: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: CafeMayraLogo.customer(size: 36),
                     ),
                     destinations: [
                       const NavigationRailDestination(
@@ -476,7 +593,7 @@ class _CustomerShellState extends State<CustomerShell> {
                           label: Text('$_activeOrderCount'),
                           child: const Icon(Icons.history_rounded),
                         ),
-                        label: const Text('History'),
+                        label: const Text('Riwayat'),
                       ),
                       const NavigationRailDestination(
                         icon: Icon(Icons.person_outline_rounded),
@@ -610,7 +727,7 @@ class _RaisedCircleBottomNavBarState extends State<_RaisedCircleBottomNavBar>
         selectedIcon: Icons.restaurant_menu_rounded,
       ),
       _RaisedNavItem(
-        label: 'History',
+        label: 'Riwayat',
         icon: Icons.history_rounded,
         selectedIcon: Icons.history_rounded,
         badgeCount: widget.activeOrderCount,
@@ -726,7 +843,15 @@ class _RaisedCircleNavTab extends StatelessWidget {
     final badgedIcon = item.badgeCount > 0
         ? Badge(
             isLabelVisible: true,
-            label: Text('${item.badgeCount}'),
+            offset: const Offset(5, -5),
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            label: Text(
+              '${item.badgeCount}',
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             child: iconWidget,
           )
         : iconWidget;

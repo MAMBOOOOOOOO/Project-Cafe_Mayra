@@ -337,558 +337,815 @@ class _ProfileTabState extends State<ProfileTab> {
     final nicknameDaysLeft =
         effectiveUser?.nicknameCooldownDaysRemaining() ?? 0;
     final nextNicknameDate = effectiveUser?.nextNicknameChangeDate;
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 680),
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            const Text(
-              'Profil Pelanggan',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: CustomerColors.espresso,
-              ),
-            ),
-            const SizedBox(height: 16),
-            if (currentUser == null)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+    final identityCard = currentUser == null
+        ? Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 56,
-                            height: 56,
-                            decoration: const BoxDecoration(
-                              color: CustomerColors.softLatte,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.person_outline_rounded,
-                              size: 30,
-                              color: CustomerColors.espresso,
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          const Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Pengunjung Cafe Mayra',
-                                  style: TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                    color: CustomerColors.espresso,
-                                  ),
-                                ),
-                                SizedBox(height: 2),
-                                Text(
-                                  'Belum masuk akun • Masuk untuk checkout & pantau status pesanan real-time',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: CustomerColors.mutedText,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      FilledButton.icon(
-                        onPressed: () => _handleOpenLogin(context),
-                        icon: const Icon(Icons.login_rounded),
-                        label: const Text('Masuk / Daftar Akun'),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            else ...[
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Row(
-                    children: [
-                      UserProfileAvatar(
-                        name: effectiveName,
-                        photoUrl: currentUser.effectivePhotoUrl,
-                        radius: 28,
-                        backgroundColor: CustomerColors.espresso,
-                        foregroundColor: Colors.white,
+                      Container(
+                        width: 56,
+                        height: 56,
+                        decoration: const BoxDecoration(
+                          color: CustomerColors.softLatte,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.person_outline_rounded,
+                          size: 30,
+                          color: CustomerColors.espresso,
+                        ),
                       ),
                       const SizedBox(width: 14),
-                      Expanded(
+                      const Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              effectiveName,
-                              style: const TextStyle(
+                              'Pengunjung Cafe Mayra',
+                              style: TextStyle(
                                 fontSize: 17,
                                 fontWeight: FontWeight.w700,
+                                color: CustomerColors.espresso,
                               ),
                             ),
-                            if (currentUser.isGuest) ...[
-                              const SizedBox(height: 2),
-                              const Text(
-                                'Mode Tamu (Guest)',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: CustomerColors.mutedText,
-                                ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Belum masuk akun • Masuk untuk checkout & pantau status pesanan real-time',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: CustomerColors.mutedText,
                               ),
-                            ] else ...[
-                              if (currentUser.whatsapp.trim().isNotEmpty) ...[
-                                const SizedBox(height: 3),
-                                Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.phone_outlined,
-                                      size: 14,
-                                      color: CustomerColors.mutedText,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        currentUser.whatsapp,
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          color: CustomerColors.mutedText,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                              if (effectiveEmail.isNotEmpty) ...[
-                                const SizedBox(height: 2),
-                                Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.email_outlined,
-                                      size: 14,
-                                      color: CustomerColors.mutedText,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        effectiveEmail,
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          color: CustomerColors.mutedText,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ],
+                            ),
                           ],
                         ),
                       ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: () => _handleOpenLogin(context),
+                    icon: const Icon(Icons.login_rounded),
+                    label: const Text('Masuk / Daftar Akun'),
+                  ),
+                ],
               ),
-              if (!currentUser.isGuest) ...[
-                const SizedBox(height: 14),
-                Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    children: [
-                      ListTile(
-                        key: const ValueKey('profile_uid_tile'),
-                        leading: const CircleAvatar(
-                          backgroundColor: CustomerColors.softLatte,
-                          child: Icon(
-                            Icons.fingerprint_rounded,
-                            color: CustomerColors.espresso,
-                          ),
-                        ),
-                        title: const Text(
-                          'UID Akun',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text(
-                          currentUser.uid,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: CustomerColors.mutedText,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        trailing: TextButton.icon(
-                          onPressed: () => _copyUid(context, currentUser.uid),
-                          icon: const Icon(
-                            Icons.copy_rounded,
-                            size: 16,
-                            color: CustomerColors.caramel,
-                          ),
-                          label: const Text(
-                            'Salin',
-                            style: TextStyle(
-                              color: CustomerColors.caramel,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        onTap: () => _copyUid(context, currentUser.uid),
-                      ),
-                      const Divider(height: 1, indent: 72),
-                      ListTile(
-                        key: const ValueKey('profile_nickname_tile'),
-                        leading: const CircleAvatar(
-                          backgroundColor: CustomerColors.softLatte,
-                          child: Icon(
-                            Icons.badge_outlined,
-                            color: CustomerColors.espresso,
-                          ),
-                        ),
-                        title: const Text(
-                          'Nickname',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              effectiveName.isEmpty
-                                  ? 'Belum diatur'
-                                  : effectiveName,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: CustomerColors.mutedText,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              canEditNickname
-                                  ? 'Dapat diubah 1× setiap 30 hari'
-                                  : 'Bisa diubah lagi dalam $nicknameDaysLeft hari'
-                                      '${nextNicknameDate != null ? ' (${DateFormatter.dateOnly(nextNicknameDate)})' : ''}',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: canEditNickname
-                                    ? FontWeight.w500
-                                    : FontWeight.w600,
-                                color: canEditNickname
-                                    ? CustomerColors.mutedText
-                                    : CustomerColors.amber,
-                              ),
-                            ),
-                          ],
-                        ),
-                        trailing: canEditNickname
-                            ? const Text(
-                                'Ubah',
-                                style: TextStyle(
-                                  color: CustomerColors.caramel,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              )
-                            : Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: CustomerColors.softLatte,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Text(
-                                  '$nicknameDaysLeft hr',
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: CustomerColors.mutedText,
-                                  ),
-                                ),
-                              ),
-                        onTap: () => _openEditNicknameDialog(
-                          context,
-                          effectiveUser!,
+            ),
+          )
+        : Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Row(
+                children: [
+                  UserProfileAvatar(
+                    name: effectiveName,
+                    photoUrl: currentUser.effectivePhotoUrl,
+                    radius: 28,
+                    backgroundColor: CustomerColors.espresso,
+                    foregroundColor: Colors.white,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
                           effectiveName,
-                        ),
-                      ),
-                      const Divider(height: 1, indent: 72),
-                      ListTile(
-                        key: const ValueKey('profile_birthday_tile'),
-                        leading: CircleAvatar(
-                          backgroundColor: CustomerColors.softLatte,
-                          child: Icon(
-                            Icons.cake_outlined,
-                            color: effectiveBirthDate == null
-                                ? CustomerColors.caramel
-                                : CustomerColors.espresso,
-                          ),
-                        ),
-                        title: const Text(
-                          'Ulang Tahun',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text(
-                          effectiveBirthDate != null
-                              ? DateFormatter.dateOnly(effectiveBirthDate)
-                              : 'Belum diatur • Tambahkan tanggal ulang tahun',
                           style: const TextStyle(
-                            fontSize: 12.5,
-                            color: CustomerColors.mutedText,
-                          ),
-                        ),
-                        trailing: Text(
-                          effectiveBirthDate == null ? 'Atur' : 'Ubah',
-                          style: const TextStyle(
-                            color: CustomerColors.caramel,
+                            fontSize: 17,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        onTap: () => _openEditBirthDatePicker(
-                          context,
-                          currentUser,
-                          effectiveBirthDate,
-                        ),
-                      ),
-                      const Divider(height: 1, indent: 72),
-                      ListTile(
-                        key: const ValueKey('profile_email_tile'),
-                        leading: CircleAvatar(
-                          backgroundColor: CustomerColors.softLatte,
-                          child: Icon(
-                            isEmailVerified
-                                ? Icons.mark_email_read_outlined
-                                : Icons.email_outlined,
-                            color: isEmailVerified
-                                ? CustomerColors.sage
-                                : (effectiveEmail.isEmpty
-                                    ? CustomerColors.caramel
-                                    : CustomerColors.espresso),
-                          ),
-                        ),
-                        title: Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              effectiveEmail.isEmpty
-                                  ? 'Tambahkan Email'
-                                  : 'Email Profil',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
+                        if (currentUser.isGuest) ...[
+                          const SizedBox(height: 2),
+                          const Text(
+                            'Mode Tamu (Guest)',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: CustomerColors.mutedText,
                             ),
-                            if (effectiveEmail.isNotEmpty)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2.5,
+                          ),
+                        ] else ...[
+                          if (currentUser.whatsapp.trim().isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.phone_outlined,
+                                  size: 14,
+                                  color: CustomerColors.mutedText,
                                 ),
-                                decoration: BoxDecoration(
-                                  color: isEmailVerified
-                                      ? CustomerColors.sage
-                                          .withValues(alpha: 0.14)
-                                      : CustomerColors.amber
-                                          .withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      isEmailVerified
-                                          ? Icons.verified_rounded
-                                          : Icons.schedule_rounded,
-                                      size: 12,
-                                      color: isEmailVerified
-                                          ? CustomerColors.sage
-                                          : CustomerColors.amber,
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    currentUser.whatsapp,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: CustomerColors.mutedText,
                                     ),
-                                    const SizedBox(width: 4),
-                                    Text(
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                          if (effectiveEmail.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: (isEmailVerified
+                                        ? CustomerColors.sage
+                                        : CustomerColors.amber)
+                                    .withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    isEmailVerified
+                                        ? Icons.verified_rounded
+                                        : Icons.schedule_rounded,
+                                    size: 12,
+                                    color: isEmailVerified
+                                        ? CustomerColors.sage
+                                        : CustomerColors.amber,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
                                       isEmailVerified
-                                          ? 'Terverifikasi'
-                                          : 'Belum Verifikasi',
+                                          ? 'Akun Terverifikasi'
+                                          : 'Menunggu Verifikasi Email',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 10.5,
+                                        fontSize: 11,
                                         fontWeight: FontWeight.w700,
                                         color: isEmailVerified
                                             ? CustomerColors.sage
                                             : CustomerColors.amber,
                                       ),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
+                            ),
                           ],
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+
+    final orderSummaryCard = currentUser == null
+        ? null
+        : Card(
+            key: const ValueKey('profile_order_summary_card'),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ProfileStatTile(
+                          label: 'Pesanan Aktif',
+                          value: '${widget.activeOrderCount}',
+                          highlight: widget.activeOrderCount > 0,
                         ),
-                        subtitle: Text(
-                          effectiveEmail.isEmpty
-                              ? 'Belum ada email • Tambahkan & verifikasi email Anda'
-                              : effectiveEmail,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: CustomerColors.mutedText,
-                          ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 36,
+                        color: CustomerColors.border,
+                      ),
+                      Expanded(
+                        child: _ProfileStatTile(
+                          label: 'Total Pesanan',
+                          value: '${widget.totalOrderCount}',
                         ),
-                        trailing: Text(
-                          effectiveEmail.isEmpty ? 'Tambah' : 'Ubah',
-                          style: const TextStyle(
+                      ),
+                    ],
+                  ),
+                  if (widget.onOpenOrders != null) ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: widget.onOpenOrders,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.history_rounded,
+                        size: 17,
+                      ),
+                      label: const Text(
+                        'Lihat Riwayat Pesanan',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+
+    final uidFooterStrip = (currentUser == null || currentUser.isGuest)
+        ? null
+        : InkWell(
+            key: const ValueKey('profile_uid_tile'),
+            onTap: () => _copyUid(context, currentUser.uid),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: CustomerColors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: CustomerColors.border),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.fingerprint_rounded,
+                    size: 16,
+                    color: CustomerColors.mutedText,
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'UID Akun: ',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: CustomerColors.mutedText,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      currentUser.uid,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: CustomerColors.mutedText,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.copy_rounded,
+                        size: 14,
+                        color: CustomerColors.caramel,
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        'Salin',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: CustomerColors.caramel,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+
+    final settingsCard = (currentUser == null || currentUser.isGuest)
+        ? null
+        : Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                ListTile(
+                  key: const ValueKey('profile_nickname_tile'),
+                  leading: const CircleAvatar(
+                    backgroundColor: CustomerColors.softLatte,
+                    child: Icon(
+                      Icons.badge_outlined,
+                      color: CustomerColors.espresso,
+                    ),
+                  ),
+                  title: const Text(
+                    'Nickname',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        effectiveName.isEmpty ? 'Belum diatur' : effectiveName,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: CustomerColors.mutedText,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        canEditNickname
+                            ? 'Dapat diubah 1× setiap 30 hari'
+                            : 'Bisa diubah lagi dalam $nicknameDaysLeft hari'
+                                '${nextNicknameDate != null ? ' (${DateFormatter.dateOnly(nextNicknameDate)})' : ''}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: canEditNickname
+                              ? FontWeight.w500
+                              : FontWeight.w600,
+                          color: canEditNickname
+                              ? CustomerColors.mutedText
+                              : CustomerColors.amber,
+                        ),
+                      ),
+                    ],
+                  ),
+                  trailing: canEditNickname
+                      ? const Text(
+                          'Ubah',
+                          style: TextStyle(
                             color: CustomerColors.caramel,
                             fontWeight: FontWeight.w700,
                           ),
+                        )
+                      : Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: CustomerColors.softLatte,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '$nicknameDaysLeft hr',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: CustomerColors.mutedText,
+                            ),
+                          ),
                         ),
-                        onTap: () => _openEditEmailDialog(
-                          context,
-                          currentUser,
-                          effectiveEmail,
+                  onTap: () => _openEditNicknameDialog(
+                    context,
+                    effectiveUser!,
+                    effectiveName,
+                  ),
+                ),
+                const Divider(height: 1, indent: 72),
+                ListTile(
+                  key: const ValueKey('profile_birthday_tile'),
+                  leading: CircleAvatar(
+                    backgroundColor: CustomerColors.softLatte,
+                    child: Icon(
+                      Icons.cake_outlined,
+                      color: effectiveBirthDate == null
+                          ? CustomerColors.caramel
+                          : CustomerColors.espresso,
+                    ),
+                  ),
+                  title: const Text(
+                    'Ulang Tahun',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    effectiveBirthDate != null
+                        ? DateFormatter.dateOnly(effectiveBirthDate)
+                        : 'Belum diatur • Tambahkan tanggal ulang tahun',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: CustomerColors.mutedText,
+                    ),
+                  ),
+                  trailing: Text(
+                    effectiveBirthDate == null ? 'Atur' : 'Ubah',
+                    style: const TextStyle(
+                      color: CustomerColors.caramel,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  onTap: () => _openEditBirthDatePicker(
+                    context,
+                    currentUser,
+                    effectiveBirthDate,
+                  ),
+                ),
+                const Divider(height: 1, indent: 72),
+                ListTile(
+                  key: const ValueKey('profile_email_tile'),
+                  leading: CircleAvatar(
+                    backgroundColor: CustomerColors.softLatte,
+                    child: Icon(
+                      isEmailVerified
+                          ? Icons.mark_email_read_outlined
+                          : Icons.email_outlined,
+                      color: isEmailVerified
+                          ? CustomerColors.sage
+                          : (effectiveEmail.isEmpty
+                              ? CustomerColors.caramel
+                              : CustomerColors.espresso),
+                    ),
+                  ),
+                  title: Text(
+                    effectiveEmail.isEmpty
+                        ? 'Tambahkan Email'
+                        : 'Email Profil',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        effectiveEmail.isEmpty
+                            ? 'Belum ada email • Tambahkan & verifikasi email Anda'
+                            : effectiveEmail,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: CustomerColors.mutedText,
                         ),
                       ),
-                      if (effectiveEmail.isNotEmpty && !isEmailVerified)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(72, 0, 16, 14),
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
+                      if (effectiveEmail.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isEmailVerified
+                                ? CustomerColors.sage.withValues(alpha: 0.14)
+                                : CustomerColors.amber.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              FilledButton.icon(
-                                key: const ValueKey('profile_send_verify_btn'),
-                                onPressed: _sendingVerification ||
-                                        _resendCooldownSeconds > 0
-                                    ? null
-                                    : () => _sendVerificationEmail(
-                                          context,
-                                          effectiveEmail,
-                                        ),
-                                style: FilledButton.styleFrom(
-                                  minimumSize: const Size(0, 36),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
-                                  ),
-                                  textStyle: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                icon: _sendingVerification
-                                    ? const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: Colors.white,
-                                        ),
-                                      )
-                                    : const Icon(Icons.send_rounded, size: 15),
-                                label: Text(
-                                  _resendCooldownSeconds > 0
-                                      ? 'Kirim Ulang (${_resendCooldownSeconds}d)'
-                                      : 'Kirim Verifikasi',
-                                ),
+                              Icon(
+                                isEmailVerified
+                                    ? Icons.verified_rounded
+                                    : Icons.schedule_rounded,
+                                size: 12,
+                                color: isEmailVerified
+                                    ? CustomerColors.sage
+                                    : CustomerColors.amber,
                               ),
-                              OutlinedButton.icon(
-                                key: const ValueKey('profile_check_verify_btn'),
-                                onPressed: _checkingVerification
-                                    ? null
-                                    : () => _checkEmailVerificationStatus(
-                                          context,
-                                        ),
-                                style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size(0, 36),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
-                                  ),
-                                  textStyle: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              const SizedBox(width: 4),
+                              Text(
+                                isEmailVerified
+                                    ? 'Terverifikasi'
+                                    : 'Belum Verifikasi',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: isEmailVerified
+                                      ? CustomerColors.sage
+                                      : CustomerColors.amber,
                                 ),
-                                icon: _checkingVerification
-                                    ? const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(
-                                        Icons.refresh_rounded,
-                                        size: 16,
-                                      ),
-                                label: const Text('Cek Status'),
                               ),
                             ],
                           ),
                         ),
+                      ],
                     ],
                   ),
-                ),
-              ],
-            ],
-            if (currentUser != null) ...[
-              const SizedBox(height: 24),
-              OutlinedButton.icon(
-                onPressed: () => widget.authService.signOut(),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: CustomerColors.danger,
-                  side: const BorderSide(color: CustomerColors.danger),
-                  minimumSize: const Size(0, 48),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                icon: const Icon(Icons.logout_rounded),
-                label: const Text('Keluar'),
-              ),
-              if (!AuthService.isDemoCustomerEmail(effectiveEmail)) ...[
-                const SizedBox(height: 10),
-                TextButton.icon(
-                  key: const ValueKey('profile_delete_account_btn'),
-                  onPressed: () async {
-                    final deleted = await showDeleteAccountDialog(
-                      context,
-                      email: effectiveEmail,
-                      authService: widget.authService,
-                      isGuest: currentUser.isGuest,
-                    );
-                    if (deleted && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Akun & email berhasil dihapus permanen dari Firebase.',
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                  style: TextButton.styleFrom(
-                    foregroundColor: CustomerColors.danger,
-                    minimumSize: const Size(0, 44),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                  trailing: Text(
+                    effectiveEmail.isEmpty ? 'Tambah' : 'Ubah',
+                    style: const TextStyle(
+                      color: CustomerColors.caramel,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  icon: const Icon(Icons.delete_forever_outlined, size: 19),
-                  label: const Text(
-                    'Hapus Akun & Email',
-                    style: TextStyle(fontWeight: FontWeight.w600),
+                  onTap: () => _openEditEmailDialog(
+                    context,
+                    currentUser,
+                    effectiveEmail,
                   ),
                 ),
+                if (effectiveEmail.isNotEmpty && !isEmailVerified)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(72, 0, 16, 14),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          key: const ValueKey('profile_send_verify_btn'),
+                          onPressed: _sendingVerification ||
+                                  _resendCooldownSeconds > 0
+                              ? null
+                              : () => _sendVerificationEmail(
+                                    context,
+                                    effectiveEmail,
+                                  ),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          icon: _sendingVerification
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.send_rounded, size: 15),
+                          label: Text(
+                            _resendCooldownSeconds > 0
+                                ? 'Kirim Ulang (${_resendCooldownSeconds}d)'
+                                : 'Kirim Verifikasi',
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          key: const ValueKey('profile_check_verify_btn'),
+                          onPressed: _checkingVerification
+                              ? null
+                              : () => _checkEmailVerificationStatus(context),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          icon: _checkingVerification
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.refresh_rounded,
+                                  size: 16,
+                                ),
+                          label: const Text('Cek Status'),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
+            ),
+          );
+
+    final accountActions = currentUser == null
+        ? const <Widget>[]
+        : <Widget>[
+            OutlinedButton.icon(
+              onPressed: () => widget.authService.signOut(),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: CustomerColors.espresso,
+                side: const BorderSide(color: CustomerColors.border),
+                backgroundColor: CustomerColors.surface,
+                minimumSize: const Size(0, 46),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: const Icon(Icons.logout_rounded, size: 19),
+              label: const Text(
+                'Keluar',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            if (!AuthService.isDemoCustomerEmail(effectiveEmail)) ...[
+              const SizedBox(height: 20),
+              const Row(
+                children: [
+                  Expanded(child: Divider()),
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(
+                      'Zona Bahaya',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: CustomerColors.mutedText,
+                      ),
+                    ),
+                  ),
+                  Expanded(child: Divider()),
+                ],
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                key: const ValueKey('profile_delete_account_btn'),
+                onPressed: () async {
+                  final deleted = await showDeleteAccountDialog(
+                    context,
+                    email: effectiveEmail,
+                    authService: widget.authService,
+                    isGuest: currentUser.isGuest,
+                  );
+                  if (deleted && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Akun & email berhasil dihapus permanen dari Firebase.',
+                        ),
+                      ),
+                    );
+                  }
+                },
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: CustomerColors.danger,
+                  side: BorderSide(
+                    color: CustomerColors.danger.withValues(alpha: 0.45),
+                  ),
+                  minimumSize: const Size(0, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(Icons.delete_forever_outlined, size: 19),
+                label: const Text(
+                  'Hapus Akun & Email',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
             ],
-          ],
+          ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop = constraints.maxWidth >= 960;
+        if (isDesktop && settingsCard != null) {
+          return Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1240),
+              child: ListView(
+                key: const ValueKey('profile_desktop_layout'),
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 36),
+                children: [
+                  const Text(
+                    'Profil Pelanggan',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      color: CustomerColors.espresso,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Kelola informasi akun, verifikasi email, dan preferensi profil Anda.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: CustomerColors.mutedText,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 4,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            identityCard,
+                            if (orderSummaryCard != null) ...[
+                              const SizedBox(height: 14),
+                              orderSummaryCard,
+                            ],
+                            if (accountActions.isNotEmpty) ...[
+                              const SizedBox(height: 18),
+                              ...accountActions,
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 22),
+                      Expanded(
+                        flex: 6,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            settingsCard,
+                            if (uidFooterStrip != null) ...[
+                              const SizedBox(height: 14),
+                              uidFooterStrip,
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        return Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 56),
+              children: [
+                const Text(
+                  'Profil Pelanggan',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: CustomerColors.espresso,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                identityCard,
+                if (orderSummaryCard != null) ...[
+                  const SizedBox(height: 14),
+                  orderSummaryCard,
+                ],
+                if (settingsCard != null) ...[
+                  const SizedBox(height: 14),
+                  settingsCard,
+                ],
+                if (uidFooterStrip != null) ...[
+                  const SizedBox(height: 12),
+                  uidFooterStrip,
+                ],
+                if (accountActions.isNotEmpty) ...[
+                  const SizedBox(height: 22),
+                  ...accountActions,
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ProfileStatTile extends StatelessWidget {
+  const _ProfileStatTile({
+    required this.label,
+    required this.value,
+    this.highlight = false,
+  });
+
+  final String label;
+  final String value;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: highlight ? CustomerColors.caramel : CustomerColors.espresso,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
-      ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            color: CustomerColors.mutedText,
+          ),
+        ),
+      ],
     );
   }
 }

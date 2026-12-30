@@ -1123,6 +1123,7 @@ class MenuItemModel {
 
   bool supportsCupSize({required bool isDrink}) {
     if (variants != null) return variants!.length > 1;
+    if (requiredGroups != null && requiredGroups!.isNotEmpty) return false;
     return hasSizeOption ?? isDrink;
   }
 
@@ -1180,7 +1181,168 @@ class MenuItemModel {
     return false;
   }
 
+  static final RegExp _icedNamePattern = RegExp(
+    r'\b(iced|ice|es|cold\s*brew|frappe|blended)\b',
+    caseSensitive: false,
+  );
+  static final RegExp _hotNamePattern = RegExp(
+    r'\b(hot|panas|hangat)\b',
+    caseSensitive: false,
+  );
+
+  /// Jika nama menu secara eksplisit menyatakan minuman dingin (`Iced`, `Es`,
+  /// `Cold Brew`, dll.) atau panas (`Hot`, `Panas`, `Hangat`), mengembalikan
+  /// `'ice'` atau `'hot'` agar opsi temperatur dikunci ke nilai yang valid.
+  String? get enforcedTemperature {
+    final hasIced = _icedNamePattern.hasMatch(nama);
+    final hasHot = _hotNamePattern.hasMatch(nama);
+    if (hasIced && !hasHot) return 'ice';
+    if (hasHot && !hasIced) return 'hot';
+    return null;
+  }
+
+  static bool isTemperatureGroup(AddonGroupTemplate group) {
+    final id = group.groupId.trim().toLowerCase();
+    final title = group.judul.trim().toLowerCase();
+    return id == 'req_temperatur' ||
+        id.contains('temp') ||
+        id.contains('suhu') ||
+        title.contains('temperatur') ||
+        title.contains('suhu');
+  }
+
+  static bool optionMatchesTemperature(String optionName, String requiredTemp) {
+    final lower = optionName.trim().toLowerCase();
+    if (requiredTemp == 'ice') {
+      return lower.contains('ice') ||
+          lower.contains('es') ||
+          lower.contains('dingin') ||
+          lower.contains('cold');
+    }
+    if (requiredTemp == 'hot') {
+      return lower.contains('hot') ||
+          lower.contains('panas') ||
+          lower.contains('hangat');
+    }
+    return true;
+  }
+
+  /// Menyaring opsi pada [group] agar selalu konsisten dengan [enforcedTemperature].
+  List<MenuAddonOption> filterOptionsForTemperature(AddonGroupTemplate group) {
+    final validOptions =
+        group.options.where((o) => o.nama.trim().isNotEmpty).toList();
+    final forced = enforcedTemperature;
+    if (forced == null || !isTemperatureGroup(group)) return validOptions;
+    final matched = validOptions
+        .where((o) => optionMatchesTemperature(o.nama, forced))
+        .toList();
+    return matched.isNotEmpty ? matched : validOptions;
+  }
+
+  /// Memastikan setidaknya satu kombinasi `requiredCombinationRules` untuk
+  /// [enforcedTemperature] tersedia secara stok & status.
+  bool _hasOrderableEnforcedTempCombination(
+    List<InventoryItem> inventory, {
+    Map<String, InventoryItem>? inventoryById,
+    ServiceType? serviceType,
+  }) {
+    final forced = enforcedTemperature;
+    final rules = requiredCombinationRules;
+    if (forced == null || rules.isEmpty) return true;
+    final groups = requiredGroups ?? const <AddonGroupTemplate>[];
+    final tempGroupIds = groups
+        .where(isTemperatureGroup)
+        .map((g) => g.groupId.trim().toLowerCase())
+        .toSet();
+    if (tempGroupIds.isEmpty) return true;
+
+    final matchingRules = rules.where((rule) {
+      for (final entry in rule.selections.entries) {
+        if (tempGroupIds.contains(entry.key.trim().toLowerCase())) {
+          return optionMatchesTemperature(entry.value, forced);
+        }
+      }
+      return false;
+    }).toList();
+    if (matchingRules.isEmpty) return true;
+
+    final invById = inventoryById ?? InventoryItem.buildLookupMap(inventory);
+    for (final rule in matchingRules) {
+      if (!rule.isAvailable) continue;
+      if (serviceType != null && inventory.isNotEmpty) {
+        final pack = rule.packagingForService(serviceType);
+        if (pack != null) {
+          final inv = InventoryItem.findMatch(
+            inventory,
+            pack.inventoryItemId,
+            lookupMap: invById,
+            namaBahan: pack.namaBahan,
+          );
+          if (inv == null || inv.stokSaatIni < pack.qty) continue;
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
   bool get hasAnyDiscount => hasDiscount || hasSizeSpecificDiscount;
+
+  /// Mengembalikan pasangan harga untuk tampilan kartu katalog (`originalPrice`,
+  /// `effectivePrice`, `hasDiscount`), mendukung diskon produk langsung maupun
+  /// diskon per ukuran pada `variants` / `requiredGroups`.
+  ({double originalPrice, double effectivePrice, bool hasDiscount})
+      get displayCardPricing {
+    if (hasDiscount) {
+      return (
+        originalPrice: harga,
+        effectivePrice: hargaSetelahDiskon,
+        hasDiscount: true,
+      );
+    }
+    if (!hasSizeSpecificDiscount) {
+      return (
+        originalPrice: harga,
+        effectivePrice: harga,
+        hasDiscount: false,
+      );
+    }
+    double? bestEffective;
+    double? bestOriginal;
+    for (final v in variants ?? const <MenuVariantOption>[]) {
+      if (!v.hasVariantDiscount) continue;
+      final eff = v.discountedVariantPrice;
+      if (bestEffective == null || eff < bestEffective) {
+        bestEffective = eff;
+        bestOriginal = v.harga;
+      }
+    }
+    for (final g in requiredGroups ?? const <AddonGroupTemplate>[]) {
+      for (final o in g.options) {
+        if (!o.hasOptionDiscount) continue;
+        final orig = harga + o.harga;
+        final eff = o.discountedPriceFor(orig);
+        if (bestEffective == null || eff < bestEffective) {
+          bestEffective = eff;
+          bestOriginal = orig;
+        }
+      }
+    }
+    if (bestEffective != null &&
+        bestOriginal != null &&
+        bestEffective < bestOriginal) {
+      return (
+        originalPrice: bestOriginal,
+        effectivePrice: bestEffective,
+        hasDiscount: true,
+      );
+    }
+    return (
+      originalPrice: harga,
+      effectivePrice: harga,
+      hasDiscount: false,
+    );
+  }
 
   /// Badge text shown on catalog cards when either product-level or per-size
   /// discount is active (e.g. `-10%`, `s/d -20%`, or `-Rp 5.000`).
@@ -1724,7 +1886,12 @@ class MenuItemModel {
       serviceType: serviceType,
       variantName: variantName,
     );
-    return servings != null && servings > 0;
+    if (servings == null || servings <= 0) return false;
+    return _hasOrderableEnforcedTempCombination(
+      inventory,
+      inventoryById: inventoryById,
+      serviceType: serviceType,
+    );
   }
 
   /// Display label when the menu cannot be ordered (`Habis`,

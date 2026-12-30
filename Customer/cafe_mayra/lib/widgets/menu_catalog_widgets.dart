@@ -6,14 +6,98 @@ import '../screens/payment_success_page.dart';
 import '../state/cart_controller.dart';
 import '../theme/customer_theme.dart';
 
+/// Widget harga bersama untuk Desktop & Mobile agar harga promo dan harga
+/// coret selalu identik di seluruh tampilan katalog.
+class MenuPromoPriceBadge extends StatelessWidget {
+  const MenuPromoPriceBadge({
+    super.key,
+    required this.menu,
+    required this.available,
+  });
+
+  final MenuItemModel menu;
+  final bool available;
+
+  @override
+  Widget build(BuildContext context) {
+    final pricing = menu.displayCardPricing;
+    return Wrap(
+      spacing: 6,
+      runSpacing: 2,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: !available
+                ? const Color(0xFFE6DFD7)
+                : pricing.hasDiscount
+                    ? CustomerColors.danger.withValues(alpha: 0.1)
+                    : CustomerColors.activePill,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (pricing.hasDiscount) ...[
+                Icon(
+                  Icons.local_offer_rounded,
+                  size: 12,
+                  color: available
+                      ? CustomerColors.danger
+                      : const Color(0xFF63574E),
+                ),
+                const SizedBox(width: 4),
+              ],
+              Flexible(
+                child: Text(
+                  CurrencyFormatter.formatIdr(pricing.effectivePrice),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: !available
+                        ? const Color(0xFF5D5148)
+                        : pricing.hasDiscount
+                            ? CustomerColors.danger
+                            : const Color(0xFF9E5826),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (pricing.hasDiscount)
+          Text(
+            CurrencyFormatter.formatIdr(pricing.originalPrice),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: CustomerColors.mutedText,
+              decoration: TextDecoration.lineThrough,
+              decorationColor: CustomerColors.mutedText,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// Kartu menu bergaya vertikal untuk rak Beranda dan grid katalog Menu.
-class MenuShowcaseTile extends StatelessWidget {
+/// Dilengkapi efek hover halus, deskripsi opsional, dan harga promo bersama.
+class MenuShowcaseTile extends StatefulWidget {
   const MenuShowcaseTile({
     super.key,
     required this.menu,
     required this.settings,
     this.width = 148,
     this.unavailableLabel,
+    this.showDescription = false,
     this.onTap,
   });
 
@@ -21,12 +105,22 @@ class MenuShowcaseTile extends StatelessWidget {
   final CafeSettings settings;
   final double? width;
   final String? unavailableLabel;
+  final bool showDescription;
   final VoidCallback? onTap;
 
   @override
+  State<MenuShowcaseTile> createState() => _MenuShowcaseTileState();
+}
+
+class _MenuShowcaseTileState extends State<MenuShowcaseTile> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
+    final menu = widget.menu;
+    final settings = widget.settings;
     final blockedLabel =
-        unavailableLabel ?? (!menu.isAvailable ? 'Habis' : null);
+        widget.unavailableLabel ?? (!menu.isAvailable ? 'Habis' : null);
     final available = blockedLabel == null || blockedLabel.trim().isEmpty;
     final tagLabel = !available
         ? blockedLabel
@@ -39,164 +133,171 @@ class MenuShowcaseTile extends StatelessWidget {
             ? CustomerColors.sage
             : CustomerColors.caramel;
 
-    final card = Material(
-      color: available ? CustomerColors.surface : const Color(0xFFEEEEEE),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: available ? CustomerColors.border : Colors.grey.shade300,
+    final resolvedImage = settings.resolveMediaImageUrl(menu.gambarUrl);
+    final fallbackIcon = settings.iconForMenu(menu);
+    final fallbackColor = settings.colorForMenu(menu);
+    final elevated = _hovered && available && widget.onTap != null;
+    final hasDescription =
+        widget.showDescription && menu.deskripsi.trim().isNotEmpty;
+
+    final card = MouseRegion(
+      cursor: widget.onTap != null
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        transform: Matrix4.translationValues(0, elevated ? -2.0 : 0.0, 0),
+        decoration: BoxDecoration(
+          color: available ? CustomerColors.surface : const Color(0xFFF1ECE6),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: !available
+                ? const Color(0xFFE0D7CE)
+                : (elevated
+                    ? CustomerColors.caramel.withValues(alpha: 0.55)
+                    : CustomerColors.border),
+            width: elevated ? 1.25 : 1.0,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: CustomerColors.espresso.withValues(
+                alpha: elevated ? 0.08 : 0.025,
+              ),
+              blurRadius: elevated ? 14 : 4,
+              offset: Offset(0, elevated ? 6 : 2),
+            ),
+          ],
         ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Stack(
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: widget.onTap,
+            hoverColor: CustomerColors.activePill.withValues(alpha: 0.25),
+            splashColor: CustomerColors.activePill.withValues(alpha: 0.6),
+            child: Padding(
+              padding: const EdgeInsets.all(9),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(11),
-                    child: Container(
-                      height: 112,
-                      width: double.infinity,
-                      color: available
-                          ? CustomerColors.softLatte
-                          : Colors.grey.shade300,
-                      child: menu.gambarUrl.isNotEmpty
-                          ? CafeImageView(
-                              source: menu.gambarUrl,
-                              fit: BoxFit.cover,
-                              cacheWidth: 240,
-                              grayscale: !available,
-                              fallback: Icon(
-                                settings.iconForCategory(menu.kategori),
-                                color: available
-                                    ? settings.colorForCategory(menu.kategori)
-                                    : Colors.grey.shade500,
-                                size: 38,
+                  Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(11),
+                        child: Container(
+                          height: 112,
+                          width: double.infinity,
+                          color: available
+                              ? CustomerColors.softLatte
+                              : const Color(0xFFE3DDD5),
+                          child: resolvedImage.isNotEmpty
+                              ? CafeImageView(
+                                  source: resolvedImage,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 320,
+                                  grayscale: !available,
+                                  fallback: Icon(
+                                    fallbackIcon,
+                                    color: available
+                                        ? fallbackColor
+                                        : const Color(0xFF8C8075),
+                                    size: 38,
+                                  ),
+                                )
+                              : Icon(
+                                  fallbackIcon,
+                                  color: available
+                                      ? fallbackColor
+                                      : const Color(0xFF8C8075),
+                                  size: 38,
+                                ),
+                        ),
+                      ),
+                      if (tagLabel.isNotEmpty)
+                        Positioned(
+                          left: 6,
+                          right: 6,
+                          bottom: 6,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 3,
                               ),
-                            )
-                          : Icon(
-                              settings.iconForCategory(menu.kategori),
-                              color: available
-                                  ? settings.colorForCategory(menu.kategori)
-                                  : Colors.grey.shade500,
-                              size: 38,
+                              decoration: BoxDecoration(
+                                color: tagColor,
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                              child: Text(
+                                tagLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                             ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    menu.nama,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      height: 1.22,
+                      color: available
+                          ? CustomerColors.espresso
+                          : const Color(0xFF63574E),
                     ),
                   ),
-                  if (tagLabel.isNotEmpty)
-                    Positioned(
-                      left: 6,
-                      right: 6,
-                      bottom: 6,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: tagColor,
-                            borderRadius: BorderRadius.circular(7),
-                          ),
-                          child: Text(
-                            tagLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                menu.nama,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  height: 1.2,
-                  color: available
-                      ? CustomerColors.espresso
-                      : Colors.grey.shade600,
-                ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: !available
-                      ? Colors.grey.shade200
-                      : menu.hasAnyDiscount
-                          ? CustomerColors.danger.withValues(alpha: 0.1)
-                          : CustomerColors.activePill,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (menu.hasAnyDiscount) ...[
-                      Icon(
-                        Icons.local_offer_rounded,
-                        size: 12,
+                  if (hasDescription) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      menu.deskripsi.trim(),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.3,
                         color: available
-                            ? CustomerColors.danger
-                            : Colors.grey.shade600,
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    Flexible(
-                      child: Text(
-                        CurrencyFormatter.formatIdr(
-                          menu.hasDiscount
-                              ? menu.hargaSetelahDiskon
-                              : menu.harga,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: !available
-                              ? Colors.grey.shade600
-                              : menu.hasAnyDiscount
-                                  ? CustomerColors.danger
-                                  : CustomerColors.caramel,
-                        ),
+                            ? CustomerColors.mutedText
+                            : const Color(0xFF8A7E74),
                       ),
                     ),
                   ],
-                ),
+                  const Spacer(),
+                  MenuPromoPriceBadge(
+                    menu: menu,
+                    available: available,
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
 
-    if (width != null) {
-      return SizedBox(width: width, child: card);
+    if (widget.width != null) {
+      return SizedBox(width: widget.width, child: card);
     }
     return card;
   }
 }
 
-/// Membuka halaman full-screen kustomisasi varian, gula, es, add-on, dan catatan item.
+/// Membuka halaman full-screen di mobile atau dialog terpusat di Desktop
+/// untuk kustomisasi varian, gula, es, add-on, dan catatan item.
 Future<void> showCustomizeMenuSheet({
   required BuildContext context,
   required MenuItemModel menu,
@@ -207,6 +308,52 @@ Future<void> showCustomizeMenuSheet({
   bool isOrderable = true,
   int? maxServings,
 }) async {
+  final isDesktopDialog = MediaQuery.sizeOf(context).width >= 960;
+
+  void handleAdd(OrderItem orderItem) {
+    cart.addItem(orderItem);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('${orderItem.namaMenu} ditambahkan ke keranjang'),
+        duration: const Duration(seconds: 1),
+      ),
+    );
+  }
+
+  if (isDesktopDialog) {
+    final screenH = MediaQuery.sizeOf(context).height;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        backgroundColor: CustomerColors.surface,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: CustomerColors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 660,
+            maxHeight: (screenH * 0.88).clamp(480.0, 820.0),
+          ),
+          child: _CustomizeItemSheet(
+            menu: menu,
+            settings: settings,
+            inventory: inventory,
+            serviceType: serviceType ?? cart.serviceType,
+            useDrinkOptions: settings.menuUsesDrinkOptions(menu),
+            isOrderable: isOrderable,
+            maxServings: maxServings,
+            isDialog: true,
+            onAdd: handleAdd,
+          ),
+        ),
+      ),
+    );
+    return;
+  }
+
   await Navigator.of(context).push<void>(
     MaterialPageRoute(
       builder: (_) => _CustomizeItemSheet(
@@ -217,15 +364,7 @@ Future<void> showCustomizeMenuSheet({
         useDrinkOptions: settings.menuUsesDrinkOptions(menu),
         isOrderable: isOrderable,
         maxServings: maxServings,
-        onAdd: (orderItem) {
-          cart.addItem(orderItem);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('${orderItem.namaMenu} ditambahkan ke keranjang'),
-              duration: const Duration(seconds: 1),
-            ),
-          );
-        },
+        onAdd: handleAdd,
       ),
     ),
   );
@@ -348,6 +487,7 @@ Future<void> openCustomerCheckoutFlow({
     );
     return;
   }
+  final isDesktopDialog = MediaQuery.sizeOf(context).width >= 960;
   AppUser? activeUser = user;
   if (activeUser == null) {
     final service = authService;
@@ -360,49 +500,66 @@ Future<void> openCustomerCheckoutFlow({
       return;
     }
 
-    final shouldProceed = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: CustomerColors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Masuk untuk Melanjutkan Checkout',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: CustomerColors.espresso,
+    Widget buildLoginPrompt(BuildContext ctx) => Padding(
+          padding: const EdgeInsets.fromLTRB(22, 22, 22, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Masuk untuk Melanjutkan Checkout',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: CustomerColors.espresso,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Pesanan di keranjang Anda tetap tersimpan. Silakan masuk atau daftar akun pelanggan terlebih dahulu untuk mengirim pesanan ke Barista.',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: CustomerColors.mutedText,
+                ),
+              ),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(ctx, true),
+                icon: const Icon(Icons.login_rounded),
+                label: const Text('Masuk atau Daftar Akun'),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Nanti Saja'),
+              ),
+            ],
+          ),
+        );
+
+    final shouldProceed = isDesktopDialog
+        ? await showDialog<bool>(
+            context: context,
+            builder: (ctx) => Dialog(
+              backgroundColor: CustomerColors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: const BorderSide(color: CustomerColors.border),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: buildLoginPrompt(ctx),
               ),
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Pesanan di keranjang Anda tetap tersimpan. Silakan masuk atau daftar akun pelanggan terlebih dahulu untuk mengirim pesanan ke Barista.',
-              style: TextStyle(
-                fontSize: 13,
-                color: CustomerColors.mutedText,
-              ),
+          )
+        : await showModalBottomSheet<bool>(
+            context: context,
+            backgroundColor: CustomerColors.surface,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
             ),
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: () => Navigator.pop(ctx, true),
-              icon: const Icon(Icons.login_rounded),
-              label: const Text('Masuk atau Daftar Akun'),
-            ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Nanti Saja'),
-            ),
-          ],
-        ),
-      ),
-    );
+            builder: buildLoginPrompt,
+          );
     if (shouldProceed != true || !context.mounted) return;
 
     activeUser = await Navigator.of(context).push<AppUser?>(
@@ -416,23 +573,48 @@ Future<void> openCustomerCheckoutFlow({
     if (activeUser == null || !context.mounted) return;
   }
 
-  final createdOrder = await showModalBottomSheet<OrderModel?>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: CustomerColors.cream,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
-    builder: (_) => CheckoutSheet(
-      user: activeUser!,
-      cart: cart,
-      orderRepo: orderRepo,
-      settings: settings,
-      menuCatalog: catalog,
-      inventory: inventory,
-      selectedBranchId: activeBranch.branchId,
-    ),
+  final checkoutSheet = CheckoutSheet(
+    user: activeUser,
+    cart: cart,
+    orderRepo: orderRepo,
+    settings: settings,
+    menuCatalog: catalog,
+    inventory: inventory,
+    selectedBranchId: activeBranch.branchId,
   );
+  final createdOrder = isDesktopDialog
+      ? await showDialog<OrderModel?>(
+          context: context,
+          builder: (_) => Dialog(
+            backgroundColor: CustomerColors.cream,
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 24,
+              vertical: 24,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: const BorderSide(color: CustomerColors.border),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: 560,
+                maxHeight:
+                    (MediaQuery.sizeOf(context).height * 0.88).clamp(480.0, 820.0),
+              ),
+              child: checkoutSheet,
+            ),
+          ),
+        )
+      : await showModalBottomSheet<OrderModel?>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: CustomerColors.cream,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          builder: (_) => checkoutSheet,
+        );
   if (createdOrder != null && context.mounted) {
     if (createdOrder.statusBayar == PaymentStatus.lunas) {
       await PaymentSuccessPage.show(
@@ -456,6 +638,7 @@ class _CustomizeItemSheet extends StatefulWidget {
     required this.useDrinkOptions,
     this.isOrderable = true,
     this.maxServings,
+    this.isDialog = false,
     required this.onAdd,
   });
 
@@ -466,6 +649,7 @@ class _CustomizeItemSheet extends StatefulWidget {
   final bool useDrinkOptions;
   final bool isOrderable;
   final int? maxServings;
+  final bool isDialog;
   final ValueChanged<OrderItem> onAdd;
 
   @override
@@ -524,9 +708,10 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
 
   Widget _buildHeroImage(double heroHeight, double topPadding) {
     final menu = widget.menu;
-    final categoryColor = widget.settings.colorForCategory(menu.kategori);
-    final categoryIcon = widget.settings.iconForCategory(menu.kategori);
-    final hasImage = menu.gambarUrl.trim().isNotEmpty;
+    final categoryColor = widget.settings.colorForMenu(menu);
+    final categoryIcon = widget.settings.iconForMenu(menu);
+    final resolvedUrl = widget.settings.resolveMediaImageUrl(menu.gambarUrl);
+    final hasImage = resolvedUrl.isNotEmpty;
 
     Widget buildFallback() {
       return Container(
@@ -568,7 +753,7 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
         children: [
           if (hasImage)
             CafeImageView(
-              source: menu.gambarUrl.trim(),
+              source: resolvedUrl,
               width: double.infinity,
               height: heroHeight,
               fit: BoxFit.cover,
@@ -601,16 +786,19 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
           ),
           Positioned(
             top: topPadding + 10,
-            left: 14,
+            left: widget.isDialog ? null : 14,
+            right: widget.isDialog ? 14 : null,
             child: Material(
               color: Colors.white.withValues(alpha: 0.94),
               shape: const CircleBorder(),
               elevation: 2,
               child: IconButton(
-                tooltip: 'Kembali',
+                tooltip: widget.isDialog ? 'Tutup' : 'Kembali',
                 onPressed: () => Navigator.pop(context),
-                icon: const Icon(
-                  Icons.arrow_back_rounded,
+                icon: Icon(
+                  widget.isDialog
+                      ? Icons.close_rounded
+                      : Icons.arrow_back_rounded,
                   size: 22,
                   color: CustomerColors.espresso,
                 ),
@@ -1099,7 +1287,10 @@ class _CustomizeItemSheetState extends State<_CustomizeItemSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildHeroImage(heroHeight, media.padding.top),
+                  _buildHeroImage(
+                    widget.isDialog ? 200.0 : heroHeight,
+                    widget.isDialog ? 0.0 : media.padding.top,
+                  ),
                   Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 680),

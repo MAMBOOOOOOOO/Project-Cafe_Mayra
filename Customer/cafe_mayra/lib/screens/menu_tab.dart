@@ -41,6 +41,8 @@ class MenuTab extends StatefulWidget {
     this.onSelectBranch,
     this.activeOrderCount = 0,
     this.onOpenOrders,
+    this.hideMobileTopChrome = false,
+    this.hideFloatingCart = false,
   });
 
   final AppUser? user;
@@ -58,6 +60,8 @@ class MenuTab extends StatefulWidget {
   final ValueChanged<String>? onSelectBranch;
   final int activeOrderCount;
   final VoidCallback? onOpenOrders;
+  final bool hideMobileTopChrome;
+  final bool hideFloatingCart;
 
   @override
   State<MenuTab> createState() => _MenuTabState();
@@ -65,11 +69,13 @@ class MenuTab extends StatefulWidget {
 
 class _MenuTabState extends State<MenuTab> {
   static const int _batchSize = 12;
-  static const double _pinnedHeaderHeight = 103;
   static const double _sectionHeaderHeight = 48;
-  static const double _tileMainExtent = 220;
   static const double _gridSpacing = 12;
 
+  double get _pinnedHeaderHeight => widget.hideMobileTopChrome ? 46 : 103;
+
+  final TextEditingController _desktopSearchCtrl = TextEditingController();
+  String _searchQuery = '';
   late String _selectedCategory;
   late final ValueNotifier<String> _activeCategoryNotifier;
   String? _localBranchId;
@@ -135,6 +141,7 @@ class _MenuTabState extends State<MenuTab> {
     _menuScrollCtrl.removeListener(_onScroll);
     _menuScrollCtrl.dispose();
     _chipScrollCtrl.dispose();
+    _desktopSearchCtrl.dispose();
     _activeCategoryNotifier.dispose();
     super.dispose();
   }
@@ -339,11 +346,33 @@ class _MenuTabState extends State<MenuTab> {
 
   List<_MenuSectionData> _buildSections(
     List<MenuItemModel> allMenus,
-    List<String> customCategories,
-  ) {
+    List<String> customCategories, {
+    required List<InventoryItem> branchInventory,
+    required Map<String, InventoryItem> invById,
+    required ServiceType serviceType,
+  }) {
     final sections = <_MenuSectionData>[];
     final discounted = <MenuItemModel>[];
     final byCategoryLower = <String, List<MenuItemModel>>{};
+
+    List<MenuItemModel> sortAvailableFirst(List<MenuItemModel> list) {
+      final available = <MenuItemModel>[];
+      final unavailable = <MenuItemModel>[];
+      for (final m in list) {
+        final canOrder = m.isOrderableWithInventory(
+          branchInventory,
+          inventoryById: invById,
+          serviceType: serviceType,
+        );
+        if (canOrder) {
+          available.add(m);
+        } else {
+          unavailable.add(m);
+        }
+      }
+      return [...available, ...unavailable];
+    }
+
     for (final m in allMenus) {
       if (m.hasAnyDiscount) discounted.add(m);
       final seenForItem = <String>{};
@@ -354,13 +383,25 @@ class _MenuTabState extends State<MenuTab> {
       }
     }
     if (discounted.isNotEmpty) {
+      final orderableDiscounted = discounted
+          .where(
+            (m) => m.isOrderableWithInventory(
+              branchInventory,
+              inventoryById: invById,
+              serviceType: serviceType,
+            ),
+          )
+          .toList();
+      final promoList = orderableDiscounted.isNotEmpty
+          ? orderableDiscounted
+          : discounted;
       sections.add(
         _MenuSectionData(
           id: 'Diskon',
           title: 'Promo Diskon',
           icon: Icons.local_offer_rounded,
           color: CustomerColors.danger,
-          items: discounted,
+          items: promoList,
         ),
       );
     }
@@ -373,11 +414,43 @@ class _MenuTabState extends State<MenuTab> {
           title: cat,
           icon: widget.settings.iconForCategory(cat),
           color: widget.settings.colorForCategory(cat),
-          items: items,
+          items: sortAvailableFirst(items),
         ),
       );
     }
     return sections;
+  }
+
+  void _handleMobileCartTap(
+    List<MenuItemModel> catalog,
+    List<InventoryItem> branchInventory,
+    CafeBranch activeBranch,
+  ) {
+    if (widget.cart.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Keranjang masih kosong. Pilih menu favoritmu terlebih dahulu.',
+            ),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      return;
+    }
+    openCustomerCheckoutFlow(
+      context: context,
+      user: widget.user,
+      authService: widget.authService,
+      cart: widget.cart,
+      orderRepo: widget.orderRepo,
+      settings: widget.settings,
+      catalog: catalog,
+      inventory: branchInventory,
+      selectedBranchId: activeBranch.branchId,
+      onOrderPlaced: widget.onOrderPlaced,
+    );
   }
 
   @override
@@ -398,10 +471,27 @@ class _MenuTabState extends State<MenuTab> {
     final allMenus = widget.menus
         .where((m) => m.isAvailableInBranch(activeBranch.branchId))
         .toList();
+    final q = _searchQuery.trim().toLowerCase();
+    final filteredMenus = q.isEmpty
+        ? allMenus
+        : allMenus
+            .where(
+              (m) =>
+                  m.nama.toLowerCase().contains(q) ||
+                  m.deskripsi.toLowerCase().contains(q) ||
+                  m.resolvedCategories.any((c) => c.toLowerCase().contains(q)),
+            )
+            .toList();
     final customCategories = widget.settings.resolveCatalogCategories(
-      allMenus.expand((m) => m.resolvedCategories),
+      filteredMenus.expand((m) => m.resolvedCategories),
     );
-    final sections = _buildSections(allMenus, customCategories);
+    final sections = _buildSections(
+      filteredMenus,
+      customCategories,
+      branchInventory: branchInventory,
+      invById: invById,
+      serviceType: widget.cart.serviceType,
+    );
 
     _sectionOrder = sections.map((s) => s.id).toList();
     _sectionStartSlot.clear();
@@ -439,161 +529,333 @@ class _MenuTabState extends State<MenuTab> {
     }
     final hasMore = displayedCount < _totalSectionSlots;
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1200),
-        child: Stack(
-          children: [
-            LayoutBuilder(
-              builder: (context, menuC) {
-                final w = menuC.maxWidth;
-                final cols = w >= 1024
-                    ? 4
-                    : w >= 640
-                        ? 3
-                        : 2;
+    return Stack(
+      children: [
+        LayoutBuilder(
+          builder: (context, menuC) {
+            final viewportW = menuC.maxWidth;
+            final w = viewportW > 1360 ? 1360.0 : viewportW;
+            final isDesktopLayout = widget.hideMobileTopChrome && w >= 680;
+            final basePad = isDesktopLayout ? 24.0 : 16.0;
+            final hPad = math.max(
+              basePad,
+              (viewportW - 1360.0) / 2 + basePad,
+            );
+            final tileExtent = isDesktopLayout ? 268.0 : 220.0;
+            final gridGap = isDesktopLayout ? 16.0 : _gridSpacing;
+            final cols = w >= 1024
+                ? 4
+                : w >= 640
+                    ? 3
+                    : 2;
 
-                final titleBox =
-                    _titleKey.currentContext?.findRenderObject() as RenderBox?;
-                final titleHeight =
-                    (titleBox != null && titleBox.attached && titleBox.hasSize)
-                        ? titleBox.size.height
-                        : 48.0;
-                _sectionAnchorOffset.clear();
-                _sectionRanges.clear();
-                var yCursor = titleHeight + _pinnedHeaderHeight;
-                for (var i = 0; i < visibleSections.length; i++) {
-                  final entry = visibleSections[i];
-                  final rows = (entry.items.length / cols).ceil();
-                  final bottomPad =
-                      (!hasMore && i == visibleSections.length - 1) ? 96.0 : 6.0;
-                  final gridHeight = rows * _tileMainExtent +
-                      math.max(0, rows - 1) * _gridSpacing +
-                      bottomPad;
-                  final sectionEnd = yCursor + _sectionHeaderHeight + gridHeight;
-                  _sectionAnchorOffset[entry.section.id] =
-                      math.max(0.0, yCursor - _pinnedHeaderHeight);
-                  _sectionRanges.add((
-                    id: entry.section.id,
-                    start: yCursor,
-                    end: sectionEnd,
-                  ));
-                  yCursor = sectionEnd;
-                }
+            final titleBox =
+                _titleKey.currentContext?.findRenderObject() as RenderBox?;
+            final titleHeight =
+                (titleBox != null && titleBox.attached && titleBox.hasSize)
+                    ? titleBox.size.height
+                    : (isDesktopLayout ? 64.0 : 54.0);
+            _sectionAnchorOffset.clear();
+            _sectionRanges.clear();
+            var yCursor = titleHeight + _pinnedHeaderHeight;
+            for (var i = 0; i < visibleSections.length; i++) {
+              final entry = visibleSections[i];
+              final rows = (entry.items.length / cols).ceil();
+              final bottomPad = (!hasMore && i == visibleSections.length - 1)
+                  ? (widget.hideFloatingCart ? 40.0 : 108.0)
+                  : 6.0;
+              final gridHeight = rows * tileExtent +
+                  math.max(0, rows - 1) * gridGap +
+                  bottomPad;
+              final sectionEnd = yCursor + _sectionHeaderHeight + gridHeight;
+              _sectionAnchorOffset[entry.section.id] =
+                  math.max(0.0, yCursor - _pinnedHeaderHeight);
+              _sectionRanges.add((
+                id: entry.section.id,
+                start: yCursor,
+                end: sectionEnd,
+              ));
+              yCursor = sectionEnd;
+            }
 
-                return CustomScrollView(
-                  key: _scrollViewKey,
-                  controller: _menuScrollCtrl,
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        key: _titleKey,
-                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-                        child: const Text(
-                          'Menu Kafe',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                            color: CustomerColors.espresso,
-                          ),
-                        ),
-                      ),
+            return CustomScrollView(
+              key: _scrollViewKey,
+              controller: _menuScrollCtrl,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    key: _titleKey,
+                    padding: EdgeInsets.fromLTRB(
+                      hPad,
+                      isDesktopLayout ? 20 : 14,
+                      hPad,
+                      isDesktopLayout ? 10 : 8,
                     ),
-                    SliverPersistentHeader(
-                      pinned: true,
-                      delegate: PinnedBranchHeaderDelegate(
-                        height: _pinnedHeaderHeight,
-                        child: ColoredBox(
-                          color: CustomerColors.cream,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
+                    child: isDesktopLayout
+                        ? Row(
                             children: [
-                              SizedBox(
-                                height: 58,
-                                child: PinnedBranchSelectorBar(
-                                  branch: activeBranch,
-                                  user: widget.user,
-                                  activeOrderCount: widget.activeOrderCount,
-                                  onTapOrders: widget.onOpenOrders,
-                                  onTapBranch: () => showBranchPickerSheet(
-                                    context: context,
-                                    settings: widget.settings,
-                                    selectedBranchId:
-                                        widget.selectedBranchId ?? _localBranchId,
-                                    onSelectBranch: _selectBranch,
-                                    primaryActionLabel: 'Selesai',
+                              const Expanded(
+                                child: Text(
+                                  'Menu Kafe',
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w700,
+                                    color: CustomerColors.espresso,
                                   ),
                                 ),
                               ),
-                              if (categories.isNotEmpty)
-                                SizedBox(
-                                  height: 44,
-                                  child: SingleChildScrollView(
-                                    controller: _chipScrollCtrl,
-                                    scrollDirection: Axis.horizontal,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
+                              SizedBox(
+                                width: 300,
+                                height: 40,
+                                child: TextField(
+                                  key: const ValueKey(
+                                    'desktop_menu_search_field',
+                                  ),
+                                  controller: _desktopSearchCtrl,
+                                  onChanged: (v) =>
+                                      setState(() => _searchQuery = v),
+                                  style: const TextStyle(fontSize: 13.5),
+                                  decoration: InputDecoration(
+                                    hintText: 'Cari menu...',
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 8,
                                     ),
-                                    child: ValueListenableBuilder<String>(
-                                      valueListenable: _activeCategoryNotifier,
-                                      builder: (_, liveActiveCategory, _) {
-                                        final currentActive =
-                                            categories.contains(
-                                                    liveActiveCategory)
-                                                ? liveActiveCategory
-                                                : activeCategory;
-                                        return Row(
-                                          key: _chipRowKey,
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            for (var idx = 0;
-                                                idx < categories.length;
-                                                idx++) ...[
-                                              if (idx > 0)
-                                                const SizedBox(width: 22),
-                                              KeyedSubtree(
-                                                key: _chipKeyFor(
-                                                  categories[idx],
-                                                ),
-                                                child: _CategoryUnderlineTab(
-                                                  label: sections[idx].title,
-                                                  icon: sections[idx].icon,
-                                                  iconColor:
-                                                      sections[idx].color,
-                                                  selected: categories[idx] ==
-                                                      currentActive,
-                                                  onTap: () =>
-                                                      _scrollToCategory(
-                                                    categories[idx],
-                                                  ),
-                                                ),
+                                    prefixIcon: const Icon(
+                                      Icons.search_rounded,
+                                      size: 18,
+                                    ),
+                                    suffixIcon: _searchQuery.isNotEmpty
+                                        ? IconButton(
+                                            onPressed: () {
+                                              _desktopSearchCtrl.clear();
+                                              setState(() => _searchQuery = '');
+                                            },
+                                            icon: const Icon(
+                                              Icons.close_rounded,
+                                              size: 16,
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        : Row(
+                            children: [
+                              const Text(
+                                'Menu Kafe',
+                                style: TextStyle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w700,
+                                  color: CustomerColors.espresso,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: SizedBox(
+                                  height: 36,
+                                  child: TextField(
+                                    key: const ValueKey(
+                                      'mobile_menu_search_field',
+                                    ),
+                                    controller: _desktopSearchCtrl,
+                                    onChanged: (v) =>
+                                        setState(() => _searchQuery = v),
+                                    style: const TextStyle(fontSize: 13),
+                                    decoration: InputDecoration(
+                                      hintText: 'Cari menu...',
+                                      isDense: true,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      prefixIcon: const Icon(
+                                        Icons.search_rounded,
+                                        size: 17,
+                                      ),
+                                      prefixIconConstraints:
+                                          const BoxConstraints(
+                                        minWidth: 34,
+                                        minHeight: 34,
+                                      ),
+                                      suffixIcon: _searchQuery.isNotEmpty
+                                          ? IconButton(
+                                              padding: EdgeInsets.zero,
+                                              onPressed: () {
+                                                _desktopSearchCtrl.clear();
+                                                setState(
+                                                  () => _searchQuery = '',
+                                                );
+                                              },
+                                              icon: const Icon(
+                                                Icons.close_rounded,
+                                                size: 16,
                                               ),
-                                            ],
-                                          ],
-                                        );
-                                      },
+                                            )
+                                          : null,
                                     ),
                                   ),
                                 ),
-                              const Divider(height: 1),
+                              ),
                             ],
                           ),
-                        ),
+                  ),
+                ),
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: PinnedBranchHeaderDelegate(
+                    height: _pinnedHeaderHeight,
+                    child: ColoredBox(
+                      color: CustomerColors.cream,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!widget.hideMobileTopChrome)
+                            SizedBox(
+                              height: 58,
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 1360,
+                                  ),
+                                  child: ListenableBuilder(
+                                    listenable: widget.cart,
+                                    builder: (_, _) => PinnedBranchSelectorBar(
+                                      branch: activeBranch,
+                                      user: widget.user,
+                                      activeOrderCount: widget.activeOrderCount,
+                                      cartCount: widget.cart.totalCount,
+                                      onTapOrders: widget.onOpenOrders,
+                                      onTapCart: () => _handleMobileCartTap(
+                                        allMenus,
+                                        branchInventory,
+                                        activeBranch,
+                                      ),
+                                      onTapBranch: () => showBranchPickerSheet(
+                                        context: context,
+                                        settings: widget.settings,
+                                        selectedBranchId:
+                                            widget.selectedBranchId ??
+                                                _localBranchId,
+                                        onSelectBranch: _selectBranch,
+                                        primaryActionLabel: 'Selesai',
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (categories.isNotEmpty)
+                            SizedBox(
+                              width: double.infinity,
+                              height: 44,
+                              child: Stack(
+                                children: [
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: SingleChildScrollView(
+                                      controller: _chipScrollCtrl,
+                                      scrollDirection: Axis.horizontal,
+                                      padding: EdgeInsets.fromLTRB(
+                                        hPad,
+                                        0,
+                                        hPad + 24,
+                                        0,
+                                      ),
+                                      child: ValueListenableBuilder<String>(
+                                        valueListenable:
+                                            _activeCategoryNotifier,
+                                        builder: (_, liveActiveCategory, _) {
+                                          final currentActive =
+                                              categories.contains(
+                                                      liveActiveCategory)
+                                                  ? liveActiveCategory
+                                                  : activeCategory;
+                                          return Row(
+                                            key: _chipRowKey,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              for (var idx = 0;
+                                                  idx < categories.length;
+                                                  idx++) ...[
+                                                if (idx > 0)
+                                                  const SizedBox(width: 24),
+                                                KeyedSubtree(
+                                                  key: _chipKeyFor(
+                                                    categories[idx],
+                                                  ),
+                                                  child: _CategoryUnderlineTab(
+                                                    label: sections[idx].title,
+                                                    icon: sections[idx].icon,
+                                                    iconColor:
+                                                        sections[idx].color,
+                                                    selected: categories[idx] ==
+                                                        currentActive,
+                                                    onTap: () =>
+                                                        _scrollToCategory(
+                                                      categories[idx],
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                  // Subtle right-edge fade hint for scrollable categories
+                                  Positioned(
+                                    top: 0,
+                                    bottom: 0,
+                                    right: 0,
+                                    width: 28,
+                                    child: IgnorePointer(
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.centerLeft,
+                                            end: Alignment.centerRight,
+                                            colors: [
+                                              CustomerColors.cream
+                                                  .withValues(alpha: 0.0),
+                                              CustomerColors.cream,
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          const Divider(height: 1),
+                        ],
                       ),
                     ),
+                  ),
+                ),
                     if (widget.isLoading && allMenus.isEmpty)
                       const SliverFillRemaining(
                         hasScrollBody: false,
                         child: Center(child: CircularProgressIndicator()),
                       )
                     else if (sections.isEmpty)
-                      const SliverFillRemaining(
+                      SliverFillRemaining(
                         hasScrollBody: false,
                         child: Center(
                           child: Text(
-                            'Belum ada menu tersedia saat ini.',
-                            style: TextStyle(color: CustomerColors.mutedText),
+                            q.isNotEmpty
+                                ? 'Menu "$_searchQuery" tidak ditemukan.'
+                                : 'Belum ada menu tersedia saat ini.',
+                            style: const TextStyle(
+                              color: CustomerColors.mutedText,
+                            ),
                           ),
                         ),
                       )
@@ -608,7 +870,7 @@ class _MenuTabState extends State<MenuTab> {
                               key: _sectionKeyFor(
                                 visibleSections[sIdx].section.id,
                               ),
-                              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                              padding: EdgeInsets.fromLTRB(hPad, 10, hPad, 8),
                               child: Row(
                                 children: [
                                   Expanded(
@@ -636,20 +898,20 @@ class _MenuTabState extends State<MenuTab> {
                         ),
                         SliverPadding(
                           padding: EdgeInsets.fromLTRB(
-                            16,
+                            hPad,
                             0,
-                            16,
+                            hPad,
                             (!hasMore && sIdx == visibleSections.length - 1)
-                                ? 96
+                                ? (widget.hideFloatingCart ? 40 : 108)
                                 : 6,
                           ),
                           sliver: SliverGrid(
                             gridDelegate:
                                 SliverGridDelegateWithFixedCrossAxisCount(
                               crossAxisCount: cols,
-                              mainAxisSpacing: _gridSpacing,
-                              crossAxisSpacing: _gridSpacing,
-                              mainAxisExtent: _tileMainExtent,
+                              mainAxisSpacing: gridGap,
+                              crossAxisSpacing: gridGap,
+                              mainAxisExtent: tileExtent,
                             ),
                             delegate: SliverChildBuilderDelegate(
                               (context, idx) {
@@ -674,6 +936,7 @@ class _MenuTabState extends State<MenuTab> {
                                       menu: menu,
                                       settings: widget.settings,
                                       width: null,
+                                      showDescription: isDesktopLayout,
                                       unavailableLabel:
                                           canOrder ? null : 'Habis',
                                       onTap: () => showCustomizeMenuSheet(
@@ -699,7 +962,12 @@ class _MenuTabState extends State<MenuTab> {
                       if (hasMore)
                         SliverToBoxAdapter(
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                            padding: EdgeInsets.fromLTRB(
+                              hPad,
+                              8,
+                              hPad,
+                              widget.hideFloatingCart ? 40 : 108,
+                            ),
                             child: Center(
                               child: OutlinedButton.icon(
                                 onPressed: () => setState(
@@ -718,29 +986,28 @@ class _MenuTabState extends State<MenuTab> {
                 );
               },
             ),
-            FloatingCartBar(
+        if (!widget.hideFloatingCart)
+          FloatingCartBar(
+            cart: widget.cart,
+            onCheckout: () => openCustomerCheckoutFlow(
+              context: context,
+              user: widget.user,
+              authService: widget.authService,
               cart: widget.cart,
-              onCheckout: () => openCustomerCheckoutFlow(
-                context: context,
-                user: widget.user,
-                authService: widget.authService,
-                cart: widget.cart,
-                orderRepo: widget.orderRepo,
-                settings: widget.settings,
-                catalog: allMenus,
-                inventory: branchInventory,
-                selectedBranchId: activeBranch.branchId,
-                onOrderPlaced: widget.onOrderPlaced,
-              ),
+              orderRepo: widget.orderRepo,
+              settings: widget.settings,
+              catalog: allMenus,
+              inventory: branchInventory,
+              selectedBranchId: activeBranch.branchId,
+              onOrderPlaced: widget.onOrderPlaced,
             ),
-          ],
-        ),
-      ),
+          ),
+      ],
     );
   }
 }
 
-class _CategoryUnderlineTab extends StatelessWidget {
+class _CategoryUnderlineTab extends StatefulWidget {
   const _CategoryUnderlineTab({
     required this.label,
     required this.icon,
@@ -756,14 +1023,29 @@ class _CategoryUnderlineTab extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_CategoryUnderlineTab> createState() => _CategoryUnderlineTabState();
+}
+
+class _CategoryUnderlineTabState extends State<_CategoryUnderlineTab> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    final activeColor = selected ? CustomerColors.caramel : iconColor;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: IntrinsicWidth(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
+    final activeColor = widget.selected ? CustomerColors.caramel : widget.iconColor;
+    final labelColor = widget.selected
+        ? CustomerColors.caramel
+        : (_hovered ? CustomerColors.espresso : const Color(0xFF5A493E));
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: InkWell(
+        onTap: widget.onTap,
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: Colors.transparent,
+        splashColor: CustomerColors.activePill,
+        child: IntrinsicWidth(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -772,30 +1054,32 @@ class _CategoryUnderlineTab extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
                     width: 24,
                     height: 24,
                     decoration: BoxDecoration(
                       color: activeColor.withValues(
-                        alpha: selected ? 0.16 : 0.10,
+                        alpha: widget.selected
+                            ? 0.16
+                            : (_hovered ? 0.15 : 0.10),
                       ),
                       borderRadius: BorderRadius.circular(7),
                     ),
                     child: Icon(
-                      icon,
+                      widget.icon,
                       size: 14,
                       color: activeColor,
                     ),
                   ),
                   const SizedBox(width: 7),
                   Text(
-                    label,
+                    widget.label,
                     style: TextStyle(
                       fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: selected
-                          ? CustomerColors.caramel
-                          : CustomerColors.espresso,
+                      fontWeight:
+                          widget.selected ? FontWeight.w700 : FontWeight.w600,
+                      color: labelColor,
                     ),
                   ),
                 ],
@@ -805,9 +1089,11 @@ class _CategoryUnderlineTab extends StatelessWidget {
                 curve: Curves.easeOutCubic,
                 height: 3,
                 decoration: BoxDecoration(
-                  color: selected
+                  color: widget.selected
                       ? CustomerColors.caramel
-                      : Colors.transparent,
+                      : (_hovered
+                          ? CustomerColors.caramel.withValues(alpha: 0.35)
+                          : Colors.transparent),
                   borderRadius: BorderRadius.circular(999),
                 ),
               ),

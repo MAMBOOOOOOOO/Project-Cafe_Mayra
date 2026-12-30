@@ -3773,5 +3773,88 @@ void main() {
       expect(fresh.canChangeNickname(day15), isTrue);
       expect(fresh.nicknameCooldownDaysRemaining(day15), 0);
     });
+
+    test(
+        'enforces valid temperature on Iced/Hot named menus, computes displayCardPricing, and maps chocolate icon accurately',
+        () {
+      const tempGroup = AddonGroupTemplate(
+        groupId: 'req_temperatur',
+        judul: 'Temperatur',
+        isRequired: true,
+        options: [
+          MenuAddonOption(nama: 'Ice', harga: 0),
+          MenuAddonOption(nama: 'Hot', harga: 0),
+        ],
+      );
+      const icedChoco = MenuItemModel(
+        menuId: 'm_choco',
+        nama: 'Belgian Dark Chocolate Iced',
+        kategori: 'Non-Kopi & Matcha',
+        harga: 26000,
+        diskonTipe: PromoType.persen,
+        diskonNilai: 10,
+        deskripsi: 'Cokelat Belgian dingin',
+        gambarUrl: '',
+        isAvailable: true,
+        requiredGroups: [tempGroup],
+      );
+      const hotLatte = MenuItemModel(
+        menuId: 'm_hot_latte',
+        nama: 'Hot Caffe Latte',
+        kategori: 'Kopi Klasik',
+        harga: 24000,
+        deskripsi: 'Latte panas',
+        gambarUrl: '',
+        isAvailable: true,
+        requiredGroups: [tempGroup],
+      );
+      const americano = MenuItemModel(
+        menuId: 'm_amer',
+        nama: 'Americano Espresso',
+        kategori: 'Kopi Klasik',
+        harga: 19000,
+        deskripsi: 'Americano segar',
+        gambarUrl: '',
+        isAvailable: true,
+        requiredGroups: [
+          AddonGroupTemplate(
+            groupId: 'req_ukuran',
+            judul: 'Ukuran',
+            isRequired: true,
+            options: [
+              MenuAddonOption(
+                nama: 'Regular',
+                harga: 0,
+                diskonTipe: PromoType.persen,
+                diskonNilai: 15,
+              ),
+              MenuAddonOption(nama: 'Medium', harga: 2000),
+            ],
+          ),
+          tempGroup,
+        ],
+      );
+
+      const settings = CafeSettings();
+      // Belgian Dark Chocolate Iced locks temperature to Ice only (never Hot)
+      expect(icedChoco.enforcedTemperature, 'ice');
+      final chocoGroups = settings.resolveAddonGroupsForMenu(icedChoco);
+      expect(chocoGroups.single.options.map((o) => o.nama).toList(), ['Ice']);
+
+      // Hot Caffe Latte locks temperature to Hot only (never Ice)
+      expect(hotLatte.enforcedTemperature, 'hot');
+      final hotGroups = settings.resolveAddonGroupsForMenu(hotLatte);
+      expect(hotGroups.single.options.map((o) => o.nama).toList(), ['Hot']);
+
+      // Americano Espresso allows both Ice & Hot and computes Regular -15% card price
+      expect(americano.enforcedTemperature, isNull);
+      final amerPricing = americano.displayCardPricing;
+      expect(amerPricing.hasDiscount, isTrue);
+      expect(amerPricing.originalPrice, 19000);
+      expect(amerPricing.effectivePrice, 16150);
+
+      // Chocolate menu uses local_cafe_outlined (not tea bag emoji_food_beverage_outlined)
+      expect(settings.iconForMenu(icedChoco), Icons.local_cafe_outlined);
+    });
   });
 }

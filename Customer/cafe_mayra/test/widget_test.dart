@@ -594,7 +594,7 @@ void main() {
     // Opens directly to Beranda with 4 requested navigation tabs, solid background, pinned compact outlet bar & horizontal shelves
     expect(find.text('Beranda'), findsOneWidget);
     expect(find.text('Menu'), findsOneWidget);
-    expect(find.text('History'), findsOneWidget);
+    expect(find.text('Riwayat'), findsOneWidget);
     expect(find.text('Profil'), findsOneWidget);
     expect(find.text('Melayani'), findsNothing);
     expect(find.text('Promo Pagi 15%'), findsNothing);
@@ -632,7 +632,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Pilih Cabang'), findsOneWidget);
     expect(find.text('1 Cabang'), findsOneWidget);
-    expect(find.text('Buka'), findsOneWidget);
+    expect(find.text('Buka'), findsWidgets);
     expect(find.text('Pilih Layanan Pesanan'), findsNothing);
     Navigator.of(tester.element(find.text('Pilih Cabang'))).pop();
     await tester.pumpAndSettle();
@@ -665,9 +665,8 @@ void main() {
     expect(find.text('Menu Kafe'), findsOneWidget);
     expect(find.textContaining('menu tersedia di'), findsNothing);
     expect(find.text('Croissant Butter'), findsOneWidget);
-    // Search bar is replaced by sticky branch selector
-    expect(find.byIcon(Icons.search), findsNothing);
-    expect(find.textContaining('Cari menu'), findsNothing);
+    // Mobile Menu Kafe now includes search parity + sticky branch selector with Buka status
+    expect(find.byKey(const ValueKey('mobile_menu_search_field')), findsOneWidget);
     final menuPinnedHeader = find.byType(SliverPersistentHeader);
     expect(menuPinnedHeader, findsOneWidget);
     expect(
@@ -692,10 +691,10 @@ void main() {
     Navigator.of(tester.element(find.text('Pilih Cabang'))).pop();
     await tester.pumpAndSettle();
 
-    // Switch to History tab (loaded lazily via LazyTabGate)
-    await tester.tap(find.text('History'));
+    // Switch to Riwayat tab (loaded lazily via LazyTabGate)
+    await tester.tap(find.text('Riwayat'));
     await tester.pumpAndSettle();
-    expect(find.text('History Pesanan'), findsOneWidget);
+    expect(find.text('Riwayat Pesanan'), findsOneWidget);
     expect(find.text('Riwayat Pesanan Belum Tersedia'), findsOneWidget);
 
     // Switch to Profil tab (loaded lazily via LazyTabGate)
@@ -1083,6 +1082,10 @@ void main() {
   testWidgets(
       'showCustomizeMenuSheet shows explicit free & paid add-ons without separate sugar/ice selectors',
       (tester) async {
+    tester.view.physicalSize = const Size(420, 840);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
     final cart = CartController();
     const coffee = MenuItemModel(
       menuId: 'm_c',
@@ -1329,7 +1332,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Lihat Struk →'));
+    final lihatStruk = find.text('Lihat Struk →');
+    await tester.ensureVisible(lihatStruk);
+    await tester.tap(lihatStruk);
     await tester.pumpAndSettle();
 
     expect(find.text('Struk Digital'), findsOneWidget);
@@ -1397,7 +1402,9 @@ void main() {
     expect((midCenter - leftCenter) - (rightCenter - midCenter),
         inInclusiveRange(-2.0, 2.0));
 
-    await tester.tap(find.text('Lihat Struk →'));
+    final lihatStruk = find.text('Lihat Struk →');
+    await tester.ensureVisible(lihatStruk);
+    await tester.tap(lihatStruk);
     await tester.pumpAndSettle();
 
     expect(find.text('Metode Bayar'), findsOneWidget);
@@ -1639,6 +1646,10 @@ void main() {
   testWidgets(
       'MenuTab blocks ordering, shows labels, greys card, and converts photo to grayscale when recipe missing or stock insufficient',
       (tester) async {
+    tester.view.physicalSize = const Size(420, 840);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
     const tinyPngDataUri =
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
     final cart = CartController();
@@ -2009,6 +2020,10 @@ void main() {
   });
 
   testWidgets('OrdersTab digital receipt renders custom header, Wi-Fi, promo, and footer', (tester) async {
+    tester.view.physicalSize = const Size(420, 840);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
     final order = OrderModel(
       orderId: 'ord_cust_rcpt',
       orderNumber: 'TRX-0612-2026-099',
@@ -2064,7 +2079,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Lihat Struk →'));
+    final lihatStruk = find.text('Lihat Struk →');
+    await tester.ensureVisible(lihatStruk);
+    await tester.tap(lihatStruk);
     await tester.pumpAndSettle();
 
     expect(find.text('Nikmati Hari Indah Bersama Kopi'), findsOneWidget);
@@ -2621,6 +2638,256 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(CustomerOnboardingPage), findsOneWidget);
   });
+
+  testWidgets(
+      'Customer Desktop layout renders top navbar, persistent cart sidebar, dialogs, master-detail history, 2-col profile, and split auth',
+      (tester) async {
+    tester.view.physicalSize = const Size(1366, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final user = AppUser(
+      uid: 'uid_desktop_1',
+      nama: 'Raja Desktop',
+      email: 'raja.desktop@cafemayra.com',
+      emailVerified: true,
+      role: UserRole.customer,
+      createdAt: DateTime(2026, 12, 1),
+    );
+    final authService = _FakeCustomerAuthService((e, p) async => user);
+    final cart = CartController();
+    addTearDown(cart.dispose);
+
+    final sampleOrder = OrderModel(
+      orderId: 'ord_desk_1',
+      orderNumber: 'CM-261230-0101',
+      customerId: user.uid,
+      customerName: user.nama,
+      kasirId: 'kasir_1',
+      tipeOrder: OrderType.appAndroid,
+      tipeLayanan: ServiceType.dineIn,
+      items: const [
+        OrderItem(
+          menuId: 'm1',
+          namaMenu: 'Iced Americano',
+          hargaSatuan: 19000,
+          qty: 1,
+          cupSize: 'Regular',
+        ),
+      ],
+      subtotal: 19000,
+      diskon: 0,
+      pajak: 0,
+      biayaLayanan: 0,
+      totalHarga: 19000,
+      metodeBayar: PaymentMethod.qris,
+      uangDiterima: 19000,
+      kembalian: 0,
+      statusBayar: PaymentStatus.lunas,
+      statusPesanan: OrderStatus.diproses,
+      createdAt: DateTime(2026, 12, 30, 9, 30),
+    );
+    final orderRepo = _FakeCustomerOrderRepository(
+      watchedOrders: [sampleOrder],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: CustomerShell(
+          user: user,
+          authService: authService,
+          cart: cart,
+          menuRepo: _FakeCustomerMenuRepository(const [
+            MenuItemModel(
+              menuId: 'm1',
+              nama: 'Iced Americano',
+              kategori: 'Kopi',
+              harga: 19000,
+              deskripsi: 'Espresso segar dengan es',
+              gambarUrl: '',
+              isAvailable: true,
+              requiredGroups: [
+                AddonGroupTemplate(
+                  groupId: 'size',
+                  judul: 'Ukuran',
+                  isRequired: true,
+                  options: [
+                    MenuAddonOption(
+                      nama: 'Regular',
+                      harga: 0,
+                      diskonTipe: PromoType.persen,
+                      diskonNilai: 15,
+                    ),
+                    MenuAddonOption(nama: 'Medium', harga: 2000),
+                  ],
+                ),
+              ],
+              resep: [
+                RecipeIngredient(
+                  inventoryItemId: 'inv_kopi',
+                  namaBahan: 'Biji Kopi',
+                  jumlahPakai: 18,
+                ),
+              ],
+            ),
+            MenuItemModel(
+              menuId: 'm2',
+              nama: 'Matcha Latte',
+              kategori: 'Non-Kopi',
+              harga: 24000,
+              deskripsi: 'Matcha susu lembut',
+              gambarUrl: '',
+              isAvailable: true,
+              resep: [
+                RecipeIngredient(
+                  inventoryItemId: 'inv_matcha',
+                  namaBahan: 'Bubuk Matcha',
+                  jumlahPakai: 12,
+                ),
+              ],
+            ),
+          ]),
+          inventoryRepo: _FakeCustomerInventoryRepository([
+            InventoryItem(
+              itemId: 'inv_kopi',
+              namaBahan: 'Biji Kopi',
+              stokSaatIni: 500,
+              satuan: 'gram',
+              batasMinimum: 50,
+              updatedAt: DateTime(2026, 12, 30),
+            ),
+            InventoryItem(
+              itemId: 'inv_matcha',
+              namaBahan: 'Bubuk Matcha',
+              stokSaatIni: 500,
+              satuan: 'gram',
+              batasMinimum: 50,
+              updatedAt: DateTime(2026, 12, 30),
+            ),
+          ]),
+          orderRepo: orderRepo,
+          settingsRepo: _FakeCustomerSettingsRepository(const CafeSettings()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Desktop Top Bar + 2-column Hero centered in full viewport + Top-bar Cart button
+    expect(find.byKey(const ValueKey('customer_desktop_topbar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('desktop_branch_selector')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('desktop_branch_selector')),
+        matching: find.text('Cabang Utama'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('desktop_cart_toggle_btn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('desktop_cart_sidebar')), findsNothing);
+    expect(find.byKey(const ValueKey('home_desktop_welcome_card')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Verify products & hero are truly centered horizontally in the full 1366px screen (maxWidth 1360)
+    final expectedMargin = (1366 - 1360) / 2 + 24;
+    final firstTileRect = tester.getRect(find.byType(MenuShowcaseTile).first);
+    final welcomeRect =
+        tester.getRect(find.byKey(const ValueKey('home_desktop_welcome_card')));
+    expect(firstTileRect.left, closeTo(expectedMargin, 2.0));
+    expect(1366 - welcomeRect.right, closeTo(expectedMargin, 2.0));
+
+    // Verify per-size discount shows both discounted price and crossed-out original price on card
+    expect(find.text('Rp 16.150'), findsAtLeastNWidgets(1));
+    final originalPriceText = tester.widget<Text>(find.text('Rp 19.000').first);
+    expect(originalPriceText.style?.decoration, TextDecoration.lineThrough);
+    expect(find.byKey(const ValueKey('quick_add_m1')), findsNothing);
+
+    // Clicking a menu card on Desktop opens a centered Dialog (not full-screen page)
+    await tester.tap(find.text('Iced Americano').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    await tester.tap(find.textContaining('Tambah •'));
+    await tester.pumpAndSettle();
+    expect(cart.totalCount, 1);
+    expect(cart.items.first.hargaSatuan, 16150);
+
+    // Clicking Keranjang button in Top Navbar opens slide-over Cart Drawer
+    await tester.tap(find.byKey(const ValueKey('desktop_cart_toggle_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('desktop_cart_sidebar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('desktop_checkout_btn')), findsOneWidget);
+    expect(find.text('Checkout Sekarang'), findsOneWidget);
+    Navigator.of(
+      tester.element(find.byKey(const ValueKey('desktop_cart_sidebar'))),
+    ).pop();
+    await tester.pumpAndSettle();
+
+    // Branch selector opens centered Dialog on Desktop
+    await tester.tap(find.byKey(const ValueKey('desktop_branch_selector')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.text('Pilih Cabang'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Pilih Cabang'))).pop();
+    await tester.pumpAndSettle();
+
+    // Menu tab shows desktop search input, left-aligned category tabs, and filters live
+    await tester.tap(find.text('Menu').first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('desktop_menu_search_field')), findsOneWidget);
+    final menuHeadingLeft = tester.getRect(find.text('Menu Kafe')).left;
+    final firstCategoryTabLeft = tester
+        .getRect(
+          find.descendant(
+            of: find.byType(SliverPersistentHeader),
+            matching: find.byType(KeyedSubtree),
+          ).first,
+        )
+        .left;
+    expect(firstCategoryTabLeft, closeTo(menuHeadingLeft, 2.0));
+
+    await tester.enterText(
+      find.byKey(const ValueKey('desktop_menu_search_field')),
+      'Matcha',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Matcha Latte'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Desktop navbar uses Bahasa Indonesia "Riwayat" -> History tab renders Master-Detail
+    expect(find.text('History'), findsNothing);
+    await tester.tap(find.text('Riwayat').first);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('orders_desktop_receipt_panel')),
+      findsOneWidget,
+    );
+    expect(find.text('Struk Digital'), findsOneWidget);
+    expect(find.text('Ditampilkan'), findsOneWidget);
+    expect(find.byKey(const ValueKey('orders_filter_aktif')), findsOneWidget);
+    expect(find.byKey(const ValueKey('orders_filter_selesai')), findsOneWidget);
+    expect(find.byKey(const ValueKey('desktop_cart_sidebar')), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // Profil tab renders 2-column Desktop layout with UID footer and Zona Bahaya
+    await tester.tap(find.text('Profil').first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('profile_desktop_layout')), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile_order_summary_card')), findsOneWidget);
+    expect(find.text('Zona Bahaya'), findsOneWidget);
+    expect(find.text('Raja Desktop'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    // Auth screen renders split Desktop card on wide screen
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: CustomerAuthScreen(authService: authService),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('auth_desktop_split_card')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _FakeCustomerInventoryRepository implements InventoryRepository {
@@ -2658,6 +2925,17 @@ class _FakeCustomerSettingsRepository implements SettingsRepository {
 }
 
 class _FakeCustomerOrderRepository implements OrderRepository {
+  _FakeCustomerOrderRepository({this.watchedOrders = const []});
+
+  final List<OrderModel> watchedOrders;
+
+  @override
+  Stream<List<OrderModel>> watchCustomerOrders(
+    String customerId, {
+    int limit = 40,
+  }) =>
+      Stream.value(watchedOrders);
+
   @override
   Future<String> generateNextOrderNumber([DateTime? now]) async =>
       'TRX-0312-2026-077';

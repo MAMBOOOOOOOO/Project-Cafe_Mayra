@@ -831,12 +831,12 @@ class CafeSettings {
   }
 
   /// Mengembalikan daftar Grup Add-On aktif untuk [menu] sesuai `addonGroupIds`
-  /// yang dinyalakan pada produk, menjaga urutan dari [addonGroups].
+  /// yang dinyalakan pada produk, menjaga urutan dari [addonGroups] dan
+  /// mengunci opsi temperatur jika nama menu secara eksplisit `Iced` atau `Hot`.
   List<AddonGroupTemplate> resolveAddonGroupsForMenu(MenuItemModel menu) {
     final resolved = <AddonGroupTemplate>[];
     for (final group in menu.requiredGroups ?? const <AddonGroupTemplate>[]) {
-      final validOptions =
-          group.options.where((o) => o.nama.trim().isNotEmpty).toList();
+      final validOptions = menu.filterOptionsForTemperature(group);
       if (group.judul.trim().isNotEmpty && validOptions.isNotEmpty) {
         resolved.add(
           group.copyWith(
@@ -854,11 +854,13 @@ class CafeSettings {
           .where((id) => id.isNotEmpty)
           .toSet();
       if (enabled.isNotEmpty) {
-        resolved.addAll(
-          addonGroups.where(
-            (g) => enabled.contains(g.groupId.trim()) && g.options.isNotEmpty,
-          ),
-        );
+        for (final g in addonGroups) {
+          if (!enabled.contains(g.groupId.trim())) continue;
+          final validOptions = menu.filterOptionsForTemperature(g);
+          if (validOptions.isNotEmpty) {
+            resolved.add(g.copyWith(options: validOptions));
+          }
+        }
       }
     }
     return resolved;
@@ -1129,6 +1131,96 @@ class CafeSettings {
   Color colorForCategory(String categoryName) {
     return configForCategory(categoryName)?.color ??
         const Color(CatalogCategoryConfig.defaultColorValue);
+  }
+
+  /// Menentukan ikon fallback placeholder yang akurat untuk [menu] berdasarkan
+  /// nama & tipe minuman/makanan (agar minuman cokelat tidak memakai ikon teh hijau).
+  IconData iconForMenu(MenuItemModel menu) {
+    final lower = menu.nama.trim().toLowerCase();
+    if (lower.contains('choco') ||
+        lower.contains('cokelat') ||
+        lower.contains('coklat') ||
+        lower.contains('cocoa') ||
+        lower.contains('milo')) {
+      return Icons.local_cafe_outlined;
+    }
+    if (lower.contains('matcha') ||
+        lower.contains('tea') ||
+        lower.contains('teh') ||
+        lower.contains('taro') ||
+        lower.contains('earl grey') ||
+        lower.contains('chamomile')) {
+      return Icons.emoji_food_beverage_outlined;
+    }
+    if (lower.contains('yuzu') ||
+        lower.contains('lemon') ||
+        lower.contains('lychee') ||
+        lower.contains('leci') ||
+        lower.contains('berry') ||
+        lower.contains('strawberry') ||
+        lower.contains('mango') ||
+        lower.contains('soda') ||
+        lower.contains('squash') ||
+        lower.contains('sparkling') ||
+        lower.contains('juice') ||
+        lower.contains('jus') ||
+        lower.contains('cold brew')) {
+      return Icons.local_drink_outlined;
+    }
+    if (lower.contains('espresso') ||
+        lower.contains('americano') ||
+        lower.contains('latte') ||
+        lower.contains('cappuccino') ||
+        lower.contains('macchiato') ||
+        lower.contains('mocha') ||
+        lower.contains('kopi') ||
+        lower.contains('coffee') ||
+        lower.contains('aren')) {
+      return Icons.coffee_outlined;
+    }
+    return iconForCategory(menu.kategori);
+  }
+
+  /// Menentukan aksen warna fallback placeholder yang sesuai dengan tipe [menu].
+  Color colorForMenu(MenuItemModel menu) {
+    final lower = menu.nama.trim().toLowerCase();
+    if (lower.contains('choco') ||
+        lower.contains('cokelat') ||
+        lower.contains('coklat') ||
+        lower.contains('cocoa') ||
+        lower.contains('milo')) {
+      return const Color(0xFF6B3E26);
+    }
+    if (lower.contains('matcha')) {
+      return const Color(0xFF3E7C59);
+    }
+    if (lower.contains('tea') || lower.contains('teh')) {
+      return const Color(0xFF4B7F52);
+    }
+    if (lower.contains('yuzu') ||
+        lower.contains('lemon') ||
+        lower.contains('mango')) {
+      return const Color(0xFFD47A2A);
+    }
+    if (lower.contains('berry') ||
+        lower.contains('strawberry') ||
+        lower.contains('lychee')) {
+      return const Color(0xFFC2546A);
+    }
+    if (lower.contains('cold brew')) {
+      return const Color(0xFF6E4328);
+    }
+    if (lower.contains('espresso') ||
+        lower.contains('americano') ||
+        lower.contains('latte') ||
+        lower.contains('cappuccino') ||
+        lower.contains('macchiato') ||
+        lower.contains('mocha') ||
+        lower.contains('kopi') ||
+        lower.contains('coffee')) {
+      return const Color(0xFFBA6E38);
+    }
+    return colorForCategory(menu.kategori);
   }
 
   bool categoryUsesDrinkOptions(String categoryName) {

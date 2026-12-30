@@ -179,6 +179,213 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
       );
     }
 
+    final authFormContent = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildModeSwitchBar(),
+        const SizedBox(height: 14),
+        Card(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: CustomerColors.border),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_isRegister) ...[
+                    TextFormField(
+                      key: const ValueKey('register_name'),
+                      controller: _nameCtrl,
+                      keyboardType: TextInputType.name,
+                      textCapitalization: TextCapitalization.words,
+                      inputFormatters: InputValidators.maxLength(80),
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.name],
+                      decoration: const InputDecoration(
+                        labelText: 'Nickname',
+                        hintText: 'Nama panggilan (mis. Budi)',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
+                      validator: (v) => InputValidators.validateText(
+                        v ?? '',
+                        label: 'Nickname',
+                        minLength: 2,
+                        maxLength: 80,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: const ValueKey('register_email'),
+                      controller: _emailCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      inputFormatters: InputValidators.maxLength(120),
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.email],
+                      decoration: const InputDecoration(
+                        labelText: 'Email',
+                        hintText: 'contoh@email.com',
+                        prefixIcon: Icon(Icons.email_outlined),
+                      ),
+                      validator: (v) => InputValidators.validateEmail(
+                        v ?? '',
+                        required: true,
+                        label: 'Email',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ] else ...[
+                    TextFormField(
+                      key: const ValueKey('login_identifier'),
+                      controller: _loginCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      inputFormatters: InputValidators.maxLength(120),
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.email],
+                      decoration: const InputDecoration(
+                        labelText: 'Email',
+                        hintText: 'contoh@email.com',
+                        prefixIcon: Icon(Icons.email_outlined),
+                      ),
+                      validator: (v) => InputValidators.validateEmail(
+                        v ?? '',
+                        required: true,
+                        label: 'Email',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  TextFormField(
+                    controller: _passwordCtrl,
+                    obscureText: _obscurePassword,
+                    textInputAction: TextInputAction.done,
+                    autofillHints: const [AutofillHints.password],
+                    onFieldSubmitted: (_) => _submitAuth(),
+                    decoration: InputDecoration(
+                      labelText: 'Kata Sandi',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(
+                        onPressed: () => setState(
+                          () => _obscurePassword = !_obscurePassword,
+                        ),
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                      ),
+                    ),
+                    validator: (v) => (v == null || v.length < 6)
+                        ? 'Minimal 6 karakter'
+                        : null,
+                  ),
+                  if (_isRegister) ...[
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Link verifikasi email akan dikirim otomatis ke kotak masuk Anda setelah mendaftar.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: CustomerColors.mutedText,
+                      ),
+                    ),
+                  ],
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: CustomerColors.danger.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        _error!,
+                        style: const TextStyle(
+                          color: CustomerColors.danger,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
+                  FilledButton.icon(
+                    onPressed: _loading ? null : _submitAuth,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 50),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: _loading
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Icon(
+                            _isRegister
+                                ? Icons.person_add_alt_1_rounded
+                                : Icons.login_rounded,
+                            size: 20,
+                          ),
+                    label: Text(
+                      _isRegister ? 'Daftar Akun Customer' : 'Masuk Sekarang',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Row(
+          children: [
+            Expanded(child: Divider()),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                'atau lanjut cepat',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: CustomerColors.mutedText,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Expanded(child: Divider()),
+          ],
+        ),
+        const SizedBox(height: 14),
+        OutlinedButton.icon(
+          onPressed: _loading ? null : _quickLoginCustomer,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 48),
+            backgroundColor: CustomerColors.surface,
+            side: const BorderSide(color: CustomerColors.espresso),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+          icon: const Icon(
+            Icons.person_outline_rounded,
+            color: CustomerColors.espresso,
+          ),
+          label: const Text(
+            'Masuk Otomatis Akun Customer',
+            style: TextStyle(
+              color: CustomerColors.espresso,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    );
+
     return Scaffold(
       appBar: widget.popOnSuccess
           ? AppBar(
@@ -186,173 +393,125 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
             )
           : null,
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildHeaderBanner(),
-                  const SizedBox(height: 16),
-                  _buildModeSwitchBar(),
-                  const SizedBox(height: 14),
-                  Card(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      side: const BorderSide(color: CustomerColors.border),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
-                      child: Form(
-                        key: _formKey,
-                        child: Column(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isDesktop = constraints.maxWidth >= 860;
+            if (isDesktop) {
+              return Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(28),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 940),
+                    child: Container(
+                      key: const ValueKey('auth_desktop_split_card'),
+                      decoration: BoxDecoration(
+                        color: CustomerColors.surface,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: CustomerColors.border),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: IntrinsicHeight(
+                        child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (_isRegister) ...[
-                              TextFormField(
-                                key: const ValueKey('register_name'),
-                                controller: _nameCtrl,
-                                keyboardType: TextInputType.name,
-                                textCapitalization: TextCapitalization.words,
-                                inputFormatters: InputValidators.maxLength(80),
-                                textInputAction: TextInputAction.next,
-                                autofillHints: const [AutofillHints.name],
-                                decoration: const InputDecoration(
-                                  labelText: 'Nickname',
-                                  hintText: 'Nama panggilan (mis. Budi)',
-                                  prefixIcon: Icon(Icons.person_outline),
-                                ),
-                                validator: (v) => InputValidators.validateText(
-                                  v ?? '',
-                                  label: 'Nickname',
-                                  minLength: 2,
-                                  maxLength: 80,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              TextFormField(
-                                key: const ValueKey('register_email'),
-                                controller: _emailCtrl,
-                                keyboardType: TextInputType.emailAddress,
-                                inputFormatters: InputValidators.maxLength(120),
-                                textInputAction: TextInputAction.next,
-                                autofillHints: const [AutofillHints.email],
-                                decoration: const InputDecoration(
-                                  labelText: 'Email',
-                                  hintText: 'contoh@email.com',
-                                  prefixIcon: Icon(Icons.email_outlined),
-                                ),
-                                validator: (v) => InputValidators.validateEmail(
-                                  v ?? '',
-                                  required: true,
-                                  label: 'Email',
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                            ] else ...[
-                              TextFormField(
-                                key: const ValueKey('login_identifier'),
-                                controller: _loginCtrl,
-                                keyboardType: TextInputType.emailAddress,
-                                inputFormatters: InputValidators.maxLength(120),
-                                textInputAction: TextInputAction.next,
-                                autofillHints: const [AutofillHints.email],
-                                decoration: const InputDecoration(
-                                  labelText: 'Email',
-                                  hintText: 'contoh@email.com',
-                                  prefixIcon: Icon(Icons.email_outlined),
-                                ),
-                                validator: (v) => InputValidators.validateEmail(
-                                  v ?? '',
-                                  required: true,
-                                  label: 'Email',
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                            ],
-                            TextFormField(
-                              controller: _passwordCtrl,
-                              obscureText: _obscurePassword,
-                              textInputAction: TextInputAction.done,
-                              autofillHints: const [AutofillHints.password],
-                              onFieldSubmitted: (_) => _submitAuth(),
-                              decoration: InputDecoration(
-                                labelText: 'Kata Sandi',
-                                prefixIcon: const Icon(Icons.lock_outline),
-                                suffixIcon: IconButton(
-                                  onPressed: () => setState(
-                                    () => _obscurePassword = !_obscurePassword,
-                                  ),
-                                  icon: Icon(
-                                    _obscurePassword
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
-                                  ),
-                                ),
-                              ),
-                              validator: (v) => (v == null || v.length < 6)
-                                  ? 'Minimal 6 karakter'
-                                  : null,
-                            ),
-                            if (_isRegister) ...[
-                              const SizedBox(height: 10),
-                              const Text(
-                                'Link verifikasi email akan dikirim otomatis ke kotak masuk Anda setelah mendaftar.',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: CustomerColors.mutedText,
-                                ),
-                              ),
-                            ],
-                            if (_error != null) ...[
-                              const SizedBox(height: 12),
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: CustomerColors.danger
-                                      .withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  _error!,
-                                  style: const TextStyle(
-                                    color: CustomerColors.danger,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 18),
-                            FilledButton.icon(
-                              onPressed: _loading ? null : _submitAuth,
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(0, 50),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
-                              icon: _loading
-                                  ? const SizedBox(
-                                      height: 18,
-                                      width: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : Icon(
-                                      _isRegister
-                                          ? Icons.person_add_alt_1_rounded
-                                          : Icons.login_rounded,
-                                      size: 20,
+                            Expanded(
+                              flex: 5,
+                              child: Container(
+                                color: CustomerColors.cream,
+                                padding: const EdgeInsets.all(32),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Row(
+                                      children: [
+                                        CafeMayraLogo.customer(size: 38),
+                                        SizedBox(width: 10),
+                                        Text(
+                                          'Cafe Mayra',
+                                          style: TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w700,
+                                            color: CustomerColors.espresso,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                              label: Text(
-                                _isRegister
-                                    ? 'Daftar Akun Customer'
-                                    : 'Masuk Sekarang',
+                                    const Spacer(),
+                                    Center(
+                                      child: Container(
+                                        width: 170,
+                                        height: 170,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: CustomerColors.surface,
+                                          border: Border.all(
+                                            color: CustomerColors.border,
+                                          ),
+                                        ),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: Image.asset(
+                                          'assets/mascot/mayra_fox_mascot.jpg',
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, _, _) =>
+                                              const Center(
+                                            child: CafeMayraFoxMascot(
+                                              size: 112,
+                                              showMedallion: false,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 20),
+                                    Text(
+                                      _isRegister
+                                          ? 'Mulai racik kopi favoritmu'
+                                          : 'Pesan cepat tanpa antre',
+                                      style: const TextStyle(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w700,
+                                        color: CustomerColors.espresso,
+                                        height: 1.25,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    const Text(
+                                      'Pilih cabang terdekat, bayar via QRIS atau kasir, dan pantau progres racikan Barista langsung dari browser.',
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        height: 1.5,
+                                        color: CustomerColors.mutedText,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const VerticalDivider(width: 1),
+                            Expanded(
+                              flex: 6,
+                              child: Padding(
+                                padding: const EdgeInsets.all(32),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      _isRegister
+                                          ? 'Buat Akun Customer'
+                                          : 'Masuk ke Akun Anda',
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w700,
+                                        color: CustomerColors.espresso,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    authFormContent,
+                                  ],
+                                ),
                               ),
                             ),
                           ],
@@ -360,51 +519,29 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  const Row(
+                ),
+              );
+            }
+
+            return Center(
+              child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(child: Divider()),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 12),
-                        child: Text(
-                          'atau lanjut cepat',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: CustomerColors.mutedText,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      Expanded(child: Divider()),
+                      _buildHeaderBanner(),
+                      const SizedBox(height: 16),
+                      authFormContent,
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  OutlinedButton.icon(
-                    onPressed: _loading ? null : _quickLoginCustomer,
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, 48),
-                      backgroundColor: CustomerColors.surface,
-                      side: const BorderSide(color: CustomerColors.espresso),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    icon: const Icon(
-                      Icons.person_outline_rounded,
-                      color: CustomerColors.espresso,
-                    ),
-                    label: const Text(
-                      'Masuk Otomatis Akun Customer',
-                      style: TextStyle(
-                        color: CustomerColors.espresso,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );

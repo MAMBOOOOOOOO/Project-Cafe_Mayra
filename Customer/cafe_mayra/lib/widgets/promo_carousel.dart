@@ -62,9 +62,11 @@ class _PromoCarouselState extends State<PromoCarousel> {
     if (configured.isNotEmpty) return configured;
     return [
       ShowcaseSlideItem(
-        badge: 'SIGNATURE',
-        title: 'Signature Coffee ${widget.settings.namaKafe}',
-        subtitle: widget.settings.slogan.trim(),
+        badge: 'Promo Spesial',
+        title: 'Ngopi Santai, Cerita Panjang',
+        subtitle: widget.settings.slogan.trim().isNotEmpty
+            ? widget.settings.slogan.trim()
+            : 'Racikan kopi segar dari cabang terdekat ${widget.settings.namaKafe}.',
         imageUrl: _fallbackBannerUrl,
       ),
     ];
