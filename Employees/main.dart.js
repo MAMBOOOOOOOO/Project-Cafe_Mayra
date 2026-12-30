@@ -11683,7 +11683,7 @@ n=$.c7
 m=(n==null?$.c7=$.ew():n).e1("[DEFAULT]")
 A.cv(m,$.ec(),!0)
 s=7
-return A.n(A.bYx(new A.dw(m)).ga5S().ts(B.a1g,B.a1h,new A.HC("6Lc2DFUuAAAAAJMNMeZQtByKBseO4O0cyX6UGZA2"),B.a2q),$async$apt)
+return A.n(A.bYx(new A.dw(m)).ga5S().ts(B.a1g,B.a1h,new A.HC("6LfCDVUuAAAAAGMmlyDMH2Shdfdk-4X_L9zVQKpR"),B.a2q),$async$apt)
 case 7:q=1
 s=6
 break
@@ -18165,8 +18165,8 @@ az2:function az2(){},
 az3:function az3(a){this.a=a},
 az4:function az4(){},
 aWH:function aWH(){},
-HC:function HC(a){this.a=a},
 Rl:function Rl(a){this.a=a},
+HC:function HC(a){this.a=a},
 Uk:function Uk(a,b){this.b=a
 this.a=b},
 aWP:function aWP(){},
@@ -92714,8 +92714,8 @@ var $async$m=A.t(function(a,b){if(a===1)return A.w(b,r)
 for(;;)switch(s){case 0:return A.x(null,r)}})
 return A.y($async$m,r)}}
 A.aWH.prototype={}
-A.HC.prototype={}
 A.Rl.prototype={}
+A.HC.prototype={}
 A.Uk.prototype={}
 A.aWP.prototype={}
 A.aWQ.prototype={}
@@ -92732,8 +92732,8 @@ var $async$ts=A.t(function(e,f){if(e===1)return A.w(f,r)
 for(;;)switch(s){case 0:l=null
 k=c instanceof A.Uk
 if(k)l="debug"
-else if(c instanceof A.HC)l="recaptcha-v3"
-else if(c instanceof A.Rl)l="enterprise"
+else if(c instanceof A.Rl)l="recaptcha-v3"
+else if(c instanceof A.HC)l="enterprise"
 else throw A.d(A.dN("Invalid web provider: "+c.l(0)))
 try{o=v.G
 o.window.localStorage.setItem("FlutterFire-"+p.gdT().a.a+"-recaptchaType",l)
@@ -92793,8 +92793,8 @@ o=null}s=p!=null?3:4
 break
 case 3:if(p==="debug"){k=o
 k=k==null?null:J.bu(k)!==0
-l=new A.Uk(k===!0?o:null,"")}else if(o!=null)if(p==="recaptcha-v3")l=new A.HC(o)
-else if(p==="enterprise")l=new A.Rl(o)
+l=new A.Uk(k===!0?o:null,"")}else if(o!=null)if(p==="recaptcha-v3")l=new A.Rl(o)
+else if(p==="enterprise")l=new A.HC(o)
 else throw A.d(A.dN("Invalid recaptcha type: "+p))
 else{s=1
 break}s=5
@@ -92810,8 +92810,8 @@ if(k.b==null){p=A.a0e(k.gdT().a.a)
 o=q.b
 n=null
 if(!(o==null))if(o instanceof A.Uk){A.c8W(o.b)
-n=new v.G.firebase_app_check.ReCaptchaV3Provider("debug")}else if(o instanceof A.HC)n=new v.G.firebase_app_check.ReCaptchaV3Provider(o.a)
-else if(o instanceof A.Rl)n=new v.G.firebase_app_check.ReCaptchaEnterpriseProvider(o.a)
+n=new v.G.firebase_app_check.ReCaptchaV3Provider("debug")}else if(o instanceof A.Rl)n=new v.G.firebase_app_check.ReCaptchaV3Provider(o.a)
+else if(o instanceof A.HC)n=new v.G.firebase_app_check.ReCaptchaEnterpriseProvider(o.a)
 else A.a6(A.bz("A `WebProvider` is required for `activate()` to initialise App Check on the web platform",null))
 m=t.e.a({provider:n})
 o=v.G.firebase_app_check
@@ -167192,7 +167192,7 @@ q(A.aqv,A.aqu)
 q(A.aqO,A.aqN)
 q(A.KX,A.az2)
 p(A.az4,[A.B7,A.a45])
-p(A.aWH,[A.HC,A.Rl,A.Uk])
+p(A.aWH,[A.Rl,A.HC,A.Uk])
 q(A.aWQ,A.aWP)
 q(A.FX,A.zS)
 p(A.FX,[A.a47,A.NX])
