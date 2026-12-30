@@ -15,6 +15,7 @@ import 'customer_accounts_page.dart';
 import 'customer_app_config_page.dart';
 import 'customer_display_window_page.dart';
 import 'inventory_page.dart';
+import 'manager_ai_chat_page.dart';
 import 'media_gallery_page.dart';
 import 'menu_management_page.dart';
 import 'pos_cashier_page.dart';
@@ -28,6 +29,7 @@ enum _NavId {
   baristaQueue,
   transactions,
   reports,
+  aiAssistant,
   staff,
   customers,
   menuCatalog,
@@ -214,6 +216,7 @@ class _PosShellState extends State<PosShell> {
               _NavId.baristaQueue,
               _NavId.transactions,
               _NavId.reports,
+              _NavId.aiAssistant,
               _NavId.staff,
               _NavId.menuCatalog,
               _NavId.addonTemplates,
@@ -239,6 +242,7 @@ class _PosShellState extends State<PosShell> {
           _NavId.baristaQueue,
           _NavId.transactions,
           _NavId.reports,
+          _NavId.aiAssistant,
           _NavId.menuCatalog,
           _NavId.addonTemplates,
           _NavId.customerAppConfig,
@@ -273,6 +277,7 @@ class _PosShellState extends State<PosShell> {
               _NavId.baristaQueue,
               _NavId.transactions,
               _NavId.reports,
+              _NavId.aiAssistant,
               _NavId.customers,
             })) {
           setState(() {});
@@ -292,6 +297,7 @@ class _PosShellState extends State<PosShell> {
               _NavId.posCashier,
               _NavId.baristaQueue,
               _NavId.reports,
+              _NavId.aiAssistant,
               _NavId.menuCatalog,
               _NavId.addonTemplates,
               _NavId.inventory,
@@ -510,7 +516,8 @@ class _PosShellState extends State<PosShell> {
     if (!_usersBound &&
         (nav == _NavId.posCashier ||
             nav == _NavId.customers ||
-            nav == _NavId.reports)) {
+            nav == _NavId.reports ||
+            nav == _NavId.aiAssistant)) {
       _usersBound = true;
       _subs.add(
         widget.authService.watchAllUsers().listen((users) {
@@ -523,6 +530,7 @@ class _PosShellState extends State<PosShell> {
             _NavId.posCashier,
             _NavId.customers,
             _NavId.reports,
+            _NavId.aiAssistant,
           })) {
             setState(() {});
           }
@@ -1178,6 +1186,8 @@ class _PosShellState extends State<PosShell> {
         return 'Riwayat Transaksi';
       case _NavId.reports:
         return 'Laporan & HPP';
+      case _NavId.aiAssistant:
+        return 'Asisten AI';
       case _NavId.staff:
         return 'Staff';
       case _NavId.customers:
@@ -1242,6 +1252,16 @@ class _PosShellState extends State<PosShell> {
           menus: _menus,
           inventory: _inventory,
           users: _allUsers,
+          activeBranchId: _activeBranchId,
+        );
+      case _NavId.aiAssistant:
+        return ManagerAiChatPage(
+          currentUser: widget.currentUser,
+          orders: _orders,
+          menus: _menus,
+          inventory: _inventory,
+          users: _allUsers,
+          settings: _settings,
           activeBranchId: _activeBranchId,
         );
       case _NavId.staff:
@@ -1880,6 +1900,8 @@ class _CompactNavRail extends StatelessWidget {
         return 'Transaksi';
       case _NavId.reports:
         return 'Laporan';
+      case _NavId.aiAssistant:
+        return 'AI Chat';
       case _NavId.menuCatalog:
         return 'Menu';
       case _NavId.addonTemplates:
@@ -2259,6 +2281,12 @@ List<_NavGroup> _buildNavGroupsForRole(
         id: _NavId.reports,
         label: 'Laporan & HPP',
         icon: Icons.bar_chart_rounded,
+      ),
+    if (can(PosFeatureKey.aiAssistant))
+      const _NavItem(
+        id: _NavId.aiAssistant,
+        label: 'Asisten AI',
+        icon: Icons.auto_awesome_outlined,
       ),
   ];
   if (financeChildren.isNotEmpty) {

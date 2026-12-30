@@ -7,6 +7,7 @@ import 'package:cafe_mayra_pos/screens/customer_accounts_page.dart';
 import 'package:cafe_mayra_pos/screens/customer_app_config_page.dart';
 import 'package:cafe_mayra_pos/screens/customer_display_window_page.dart';
 import 'package:cafe_mayra_pos/screens/inventory_page.dart';
+import 'package:cafe_mayra_pos/screens/manager_ai_chat_page.dart';
 import 'package:cafe_mayra_pos/screens/media_gallery_page.dart';
 import 'package:cafe_mayra_pos/screens/menu_management_page.dart';
 import 'package:cafe_mayra_pos/screens/pos_cashier_page.dart';
@@ -16,6 +17,7 @@ import 'package:cafe_mayra_pos/screens/second_display_config_page.dart';
 import 'package:cafe_mayra_pos/screens/staff_auth_screen.dart';
 import 'package:cafe_mayra_pos/screens/staff_management_page.dart';
 import 'package:cafe_mayra_pos/screens/transactions_page.dart';
+import 'package:cafe_mayra_pos/services/manager_ai_service.dart';
 import 'package:cafe_mayra_pos/services/report_exporter.dart';
 import 'package:cafe_mayra_pos/services/thermal_printer_service.dart';
 import 'package:cafe_mayra_pos/theme/pos_theme.dart';
@@ -7003,6 +7005,165 @@ void main() {
 
     expect(completedIds, ['ord_quick_check']);
   });
+
+  testWidgets(
+      'ManagerAiChatPage is visible for Manager/Admin only, injects live cafe context, streams answers, and handles errors with retry',
+      (tester) async {
+    tester.view.physicalSize = const Size(1360, 860);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    // 1) RBAC sidebar visibility: Manager & Admin see Asisten AI, Barista does not
+    expect(posNavItemLabelsForRole(UserRole.manager), contains('Asisten AI'));
+    expect(posNavItemLabelsForRole(UserRole.admin), contains('Asisten AI'));
+    expect(
+      posNavItemLabelsForRole(UserRole.barista),
+      isNot(contains('Asisten AI')),
+    );
+
+    final manager = AppUser(
+      uid: 'mgr_ai',
+      nama: 'Manager Mayra',
+      email: 'manager@cafemayra.com',
+      role: UserRole.manager,
+      createdAt: DateTime(2026, 12, 1),
+    );
+    final now = DateTime.now();
+    final stock = [
+      InventoryItem(
+        itemId: 'inv_beans',
+        namaBahan: 'Beans Espresso Arabica',
+        stokSaatIni: 200,
+        satuan: 'gram',
+        batasMinimum: 500,
+        hargaPerSatuan: 270,
+        updatedAt: now,
+      ),
+      InventoryItem(
+        itemId: 'inv_oat',
+        namaBahan: 'Oat Milk Barista',
+        stokSaatIni: 0,
+        satuan: 'ml',
+        batasMinimum: 1000,
+        hargaPerSatuan: 38,
+        updatedAt: now,
+      ),
+    ];
+    const menus = [
+      MenuItemModel(
+        menuId: 'm_ame',
+        nama: 'Iced Americano',
+        kategori: 'Kopi Klasik',
+        harga: 19000,
+        deskripsi: 'Espresso + Air',
+        gambarUrl: '',
+        isAvailable: true,
+        resep: [
+          RecipeIngredient(
+            inventoryItemId: 'inv_beans',
+            namaBahan: 'Beans Espresso Arabica',
+            jumlahPakai: 16,
+          ),
+        ],
+      ),
+    ];
+    final orders = [
+      _buildSampleTestOrder(idx: 1, createdAt: now, customerName: 'Raja'),
+      _buildSampleTestOrder(idx: 2, createdAt: now, customerName: 'Sari'),
+    ];
+    final fakeBackend = _FakeManagerAiBackend();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ManagerAiChatPage(
+            currentUser: manager,
+            orders: orders,
+            menus: menus,
+            inventory: stock,
+            users: [manager],
+            settings: const CafeSettings(),
+            backend: fakeBackend,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Asisten AI Manager'), findsOneWidget);
+    expect(find.text('2 item'), findsOneWidget); // 1 habis + 1 menipis
+    expect(find.text('Iced Americano'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_quick_prompt_0')), findsOneWidget);
+
+    // 2) Tap quick prompt -> streams reply and receives real cafe context
+    await tester.tap(find.byKey(const ValueKey('ai_quick_prompt_0')));
+    await tester.pumpAndSettle();
+
+    expect(fakeBackend.lastModelName, ManagerAiModelOption.defaultModelId);
+    expect(fakeBackend.lastSystemInstruction, contains('Beans Espresso Arabica'));
+    expect(fakeBackend.lastSystemInstruction, contains('Oat Milk Barista'));
+    expect(fakeBackend.lastSystemInstruction, contains('Iced Americano'));
+    expect(find.textContaining('Ringkasan cabang'), findsOneWidget);
+
+    // 3) Simulate Firebase AI Logic not enabled error -> shows error + retry works
+    fakeBackend.failNext = true;
+    await tester.enterText(
+      find.byKey(const ValueKey('ai_chat_input')),
+      'Cek stok kritis',
+    );
+    await tester.tap(find.byKey(const ValueKey('ai_chat_send_btn')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kendala Koneksi AI'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_retry_btn')), findsOneWidget);
+
+    fakeBackend.failNext = false;
+    await tester.tap(find.byKey(const ValueKey('ai_retry_btn')));
+    await tester.pumpAndSettle();
+
+    expect(fakeBackend.callCount, 3);
+
+    // 4) Chat Baru resets conversation back to welcome screen
+    await tester.tap(find.byKey(const ValueKey('ai_new_chat_btn')));
+    await tester.pumpAndSettle();
+    expect(fakeBackend.resetCount, 1);
+    expect(find.byKey(const ValueKey('ai_quick_prompt_0')), findsOneWidget);
+  });
+}
+
+class _FakeManagerAiBackend implements ManagerAiChatBackend {
+  int callCount = 0;
+  int resetCount = 0;
+  bool failNext = false;
+  String lastPrompt = '';
+  String lastSystemInstruction = '';
+  String lastModelName = '';
+
+  @override
+  Stream<String> sendMessageStream({
+    required String prompt,
+    required String systemInstruction,
+    required String modelName,
+  }) async* {
+    callCount++;
+    lastPrompt = prompt;
+    lastSystemInstruction = systemInstruction;
+    lastModelName = modelName;
+    if (failNext) {
+      throw const ManagerAiException(
+        'Firebase AI Logic belum diaktifkan di Firebase Console.',
+      );
+    }
+    yield '### Ringkasan cabang\n';
+    yield '- **Omzet hari ini** terpantau stabil.\n';
+    yield '- Segera restock **Oat Milk Barista**.';
+  }
+
+  @override
+  void resetSession() {
+    resetCount++;
+  }
 }
 
 OrderModel _buildSampleTestOrder({

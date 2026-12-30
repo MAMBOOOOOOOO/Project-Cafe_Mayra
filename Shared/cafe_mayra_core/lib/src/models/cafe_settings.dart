@@ -14,6 +14,7 @@ class PosFeatureKey {
   static const String mediaGallery = 'media_gallery';
   static const String transactions = 'transactions';
   static const String reports = 'reports';
+  static const String aiAssistant = 'ai_assistant';
   static const String staff = 'staff';
   static const String customers = 'customers';
   static const String customerAppConfig = 'customer_app_config';
@@ -29,6 +30,7 @@ class PosFeatureKey {
     mediaGallery,
     transactions,
     reports,
+    aiAssistant,
     staff,
     customers,
     customerAppConfig,
@@ -117,6 +119,13 @@ class PosFeatureDefinition {
       label: 'Laporan & HPP',
       description: 'Lihat omzet, HPP, laba kotor, grafik tren, dan export PDF/Excel.',
       icon: Icons.bar_chart_rounded,
+    ),
+    PosFeatureDefinition(
+      key: PosFeatureKey.aiAssistant,
+      group: 'Keuangan',
+      label: 'Asisten AI',
+      description: 'Chat AI Manager (Firebase AI Logic) untuk analisis omzet, HPP, stok & strategi kafe.',
+      icon: Icons.auto_awesome_outlined,
     ),
     PosFeatureDefinition(
       key: PosFeatureKey.staff,

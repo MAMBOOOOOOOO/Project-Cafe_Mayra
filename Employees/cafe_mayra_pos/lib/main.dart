@@ -1,17 +1,35 @@
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'screens/customer_display_window_page.dart';
 import 'screens/pos_shell.dart';
 import 'screens/staff_auth_screen.dart';
 import 'theme/pos_theme.dart';
 
+const String _kRecaptchaV3SiteKey =
+    '6Lc2DFUuAAAAAJMNMeZQtByKBseO4O0cyX6UGZA2';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
+  try {
+    await FirebaseAppCheck.instance.activate(
+      providerWeb: ReCaptchaV3Provider(_kRecaptchaV3SiteKey),
+      providerAndroid: kDebugMode
+          ? const AndroidDebugProvider()
+          : const AndroidPlayIntegrityProvider(),
+      providerApple: kDebugMode
+          ? const AppleDebugProvider()
+          : const AppleDeviceCheckProvider(),
+    );
+  } catch (e) {
+    debugPrint('Firebase App Check activation skipped: $e');
+  }
   runApp(const CafeMayraPosApp());
 }
 
