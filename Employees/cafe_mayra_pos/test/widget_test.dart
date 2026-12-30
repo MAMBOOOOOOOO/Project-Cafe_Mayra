@@ -7121,7 +7121,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('ai_chat_send_btn')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Kendala Koneksi AI'), findsOneWidget);
+    expect(find.text('Kendala AI'), findsOneWidget);
     expect(find.byKey(const ValueKey('ai_retry_btn')), findsOneWidget);
 
     fakeBackend.failNext = false;
@@ -7156,6 +7156,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Riwayat Chat (0)'), findsOneWidget);
     expect(fakeHistoryStore.loadThreads(manager.uid), isEmpty);
+
+    // 7) Mobile layout (390x844) renders compact top bar, horizontal KPI strip, prompts, and composer without overflow
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_mobile_header')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_mobile_kpi_strip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_history_sidebar')), findsNothing);
+    expect(find.byKey(const ValueKey('ai_quick_prompt_0')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Tapping quick prompt on mobile collapses KPI strip into slim summary & opens history bottom sheet cleanly
+    await tester.tap(find.byKey(const ValueKey('ai_quick_prompt_0')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Data live: Omzet'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ai_toggle_history_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Riwayat Chat (1)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 
