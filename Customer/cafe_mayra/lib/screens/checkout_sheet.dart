@@ -120,6 +120,36 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
 
     setState(() => _submitting = true);
     try {
+      // Anti-spam check for "Bayar di Kasir" (unpaid cash orders):
+      // 1) Max 1 active unpaid cash order per customer account.
+      // 2) 3-minute cooldown after a recently canceled/voided unpaid order.
+      if (!_payWithQris) {
+        final eligibility =
+            await widget.orderRepo.checkCashAtCashierEligibility(
+          widget.user.uid,
+        );
+        if (!mounted) return;
+        if (!eligibility.isAllowed) {
+          final String msg;
+          if (eligibility.activeUnpaidOrder != null) {
+            msg =
+                'Anda masih memiliki pesanan Bayar di Kasir yang belum dibayar (${eligibility.activeUnpaidOrder!.orderNumber}). Selesaikan pembayaran di kasir terlebih dahulu atau gunakan QRIS.';
+          } else {
+            final mins = (eligibility.cooldownSecondsRemaining / 60).ceil();
+            msg =
+                'Pesanan Bayar di Kasir sebelumnya baru saja dibatalkan. Tunggu sekitar $mins menit lagi atau bayar langsung via QRIS.';
+          }
+          messenger.showSnackBar(
+            SnackBar(
+              backgroundColor: CustomerColors.danger,
+              duration: const Duration(seconds: 5),
+              content: Text(msg),
+            ),
+          );
+          return;
+        }
+      }
+
       final orderNumber = await widget.orderRepo.generateNextOrderNumber();
       if (!mounted) return;
 
@@ -543,7 +573,7 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
                                     value: false,
                                     title: Text('Bayar di Kasir'),
                                     subtitle: Text(
-                                      'Bayar tunai / QRIS / debit langsung di counter kasir',
+                                      'Maks. 1 pesanan aktif belum dibayar • harap segera bayar di kasir dalam 15 menit',
                                     ),
                                   ),
                                 ],

@@ -312,12 +312,6 @@ Future<void> showCustomizeMenuSheet({
 
   void handleAdd(OrderItem orderItem) {
     cart.addItem(orderItem);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${orderItem.namaMenu} ditambahkan ke keranjang'),
-        duration: const Duration(seconds: 1),
-      ),
-    );
   }
 
   if (isDesktopDialog) {

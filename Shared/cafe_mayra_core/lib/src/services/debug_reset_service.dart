@@ -777,11 +777,23 @@ class DebugResetService {
       ('Whipping Cream & Foam Cheese', "Rich's", InventoryCategory.bahanBaku, 2400, 'ml', 500, 1000, 85000),
       ('Es Batu Kristal Food Grade', 'Kristal Ice', InventoryCategory.bahanBaku, 20000, 'gram', 4000, 10000, 30000),
       ('Air Mineral Galon (Panas/Dingin)', 'Aqua', InventoryCategory.bahanBaku, 38000, 'ml', 5000, 19000, 19000),
+      ('Beras Jepang & Nasi Pulen', 'Sumo Rice', InventoryCategory.bahanBaku, 10000, 'gram', 2000, 10000, 160000),
+      ('Fillet Ayam Crispy & Karage', 'So Good', InventoryCategory.bahanBaku, 5000, 'gram', 1000, 1000, 85000),
+      ('Telur Ayam Omega', 'Indofarm', InventoryCategory.bahanBaku, 60, 'butir', 15, 12, 36000),
+      ('Saus Mentai & Teriyaki', 'Kewpie', InventoryCategory.bahanBaku, 2000, 'ml', 400, 500, 65000),
+      ('Pasta Spaghetti & Fettuccine', 'La Fonte', InventoryCategory.bahanBaku, 4000, 'gram', 800, 1000, 32000),
+      ('Beef Slice & Smoked Beef', 'Bernardi', InventoryCategory.bahanBaku, 2500, 'gram', 500, 1000, 145000),
+      ('Butter Croissant & Pastry Dough', 'Anchor Bakery', InventoryCategory.bahanBaku, 40, 'pcs', 10, 20, 160000),
+      ('Kentang French Fries Shoestring', 'McCain', InventoryCategory.bahanBaku, 5000, 'gram', 1000, 2000, 78000),
+      ('Keju Cheddar & Mozzarella', 'Anchor', InventoryCategory.bahanBaku, 2000, 'gram', 400, 1000, 125000),
+      ('Saus Sambal & Truffle Mayo', 'Heinz', InventoryCategory.bahanBaku, 2000, 'ml', 400, 500, 52000),
       ('Cup Iced PET 16oz + Lid', 'Starindo Pack', InventoryCategory.kemasan, 350, 'pcs', 75, 50, 57500),
       ('Cup Iced PET 18oz Medium + Lid', 'Starindo Pack', InventoryCategory.kemasan, 300, 'pcs', 60, 50, 65000),
       ('Cup Iced PET 22oz Large + Lid', 'Starindo Pack', InventoryCategory.kemasan, 250, 'pcs', 50, 50, 72500),
       ('Cup Hot Paper 12oz + Sleeve', 'Starindo Pack', InventoryCategory.kemasan, 250, 'pcs', 50, 50, 65000),
       ('Cup Hot Paper 16oz Large + Sleeve', 'Starindo Pack', InventoryCategory.kemasan, 220, 'pcs', 45, 50, 75000),
+      ('Paper Bowl 650ml + Lid', 'Starindo Pack', InventoryCategory.kemasan, 200, 'pcs', 40, 50, 65000),
+      ('Paper Box Pastry & Snack', 'Starindo Pack', InventoryCategory.kemasan, 200, 'pcs', 40, 50, 55000),
     ];
 
     return [
@@ -869,6 +881,8 @@ class DebugResetService {
     final cupIced22 = findInv(const ['22oz', 'iced pet 22']);
     final cupHot12 = findInv(const ['12oz', 'hot paper 12']);
     final cupHot16 = findInv(const ['hot paper 16', '16oz large']);
+    final paperBowl = findInv(const ['paper bowl', 'bowl']);
+    final paperBox = findInv(const ['paper box', 'box pastry']);
     final esBatu = findInv(const ['es batu']);
     final airMineral = findInv(const ['air mineral', 'air']);
 
@@ -1205,29 +1219,111 @@ class DebugResetService {
         'asset:assets/debug_menus/butterscotch_cheese.jpg',
         [(['teh'], 10), (['susu'], 150)],
       ),
+      (
+        'Chicken Katsu Mentai Rice Bowl',
+        ['Makanan Berat'],
+        38000,
+        'Best Seller',
+        false,
+        0,
+        0,
+        'Nasi pulen hangat dengan ayam katsu renyah, saus mentai bakar, dan nori.',
+        'asset:assets/debug_menus/chicken_katsu_mentai.jpg',
+        [(['beras', 'nasi'], 180), (['ayam', 'katsu'], 130), (['mentai', 'teriyaki'], 35), (['telur'], 1)],
+      ),
+      (
+        'Beef Teriyaki Donburi',
+        ['Makanan Berat'],
+        42000,
+        'Favorit',
+        false,
+        0,
+        0,
+        'Irisan daging sapi saus teriyaki manis gurih dengan telur omega di atas nasi hangat.',
+        'asset:assets/debug_menus/beef_teriyaki_bowl.jpg',
+        [(['beras', 'nasi'], 180), (['beef', 'sapi'], 110), (['mentai', 'teriyaki'], 35), (['telur'], 1)],
+      ),
+      (
+        'Creamy Smoked Beef Carbonara',
+        ['Makanan Berat'],
+        39000,
+        'Baru',
+        false,
+        0,
+        10,
+        'Pasta creamy lembut dengan smoked beef gurih dan taburan keju pilihan.',
+        'asset:assets/debug_menus/beef_carbonara.jpg',
+        [(['pasta', 'spaghetti'], 150), (['beef', 'sapi'], 70), (['cream', 'cheese'], 60), (['keju'], 30)],
+      ),
+      (
+        'Butter Croissant Classic',
+        ['Snack & Pastry'],
+        24000,
+        'Best Seller',
+        false,
+        0,
+        0,
+        'Croissant mentega renyah berlapis dan lembut di dalam, dipanggang hangat.',
+        'asset:assets/debug_menus/butter_croissant.jpg',
+        [(['croissant', 'pastry'], 1)],
+      ),
+      (
+        'Truffle Parmesan French Fries',
+        ['Snack & Pastry'],
+        26000,
+        'Favorit',
+        false,
+        0,
+        0,
+        'Kentang goreng shoestring renyah dengan taburan keju dan cocolan truffle mayo.',
+        'asset:assets/debug_menus/truffle_fries.jpg',
+        [(['kentang', 'fries'], 180), (['keju'], 20), (['truffle', 'sambal'], 30)],
+      ),
+      (
+        'Grilled Cheese Toast Smoked Beef',
+        ['Snack & Pastry'],
+        30000,
+        'Baru',
+        false,
+        0,
+        0,
+        'Roti panggang mentega isi smoked beef dan lelehan keju cheddar mozzarella.',
+        'asset:assets/debug_menus/butter_croissant.jpg',
+        [(['croissant', 'pastry'], 1), (['beef', 'sapi'], 60), (['keju'], 45), (['truffle', 'sambal'], 20)],
+      ),
     ];
 
     return [
       for (int i = 0; i < defs.length; i++)
         () {
+          final isDrink = defs[i].$5;
+          final primaryCat = defs[i].$2.first;
+          final isHeavyFood = primaryCat == 'Makanan Berat';
+          final isFood = !isDrink;
+          final foodPack = isFood
+              ? (isHeavyFood ? paperBowl : (paperBox ?? paperBowl))
+              : null;
           final builtRecipe = buildRecipe(defs[i].$10);
           final requiredGroups = buildUnifiedRequiredGroups(
             name: defs[i].$1,
-            hasSize: defs[i].$5,
+            hasSize: isDrink,
             upcharge: defs[i].$6,
             baseRecipe: builtRecipe,
           );
           final cupComboRules = buildUnifiedCupRules(
             name: defs[i].$1,
-            hasSize: defs[i].$5,
+            hasSize: isDrink,
           );
-          final addonGroupIds = defs[i].$5
+          final addonGroupIds = isDrink
               ? const ['grp_gula', 'grp_topping_minuman']
-              : const <String>[];
+              : (defs[i].$1.toLowerCase().contains('croissant') ||
+                      defs[i].$1.toLowerCase().contains('carbonara')
+                  ? const ['grp_topping_makanan']
+                  : const ['grp_level_pedas', 'grp_topping_makanan']);
           return MenuItemModel(
             menuId: 'sample_menu_${seedOffset + i + 1}',
             nama: defs[i].$1,
-            kategori: defs[i].$2.first,
+            kategori: primaryCat,
             kategoriList: defs[i].$2,
             harga: defs[i].$3,
             labelVisual: defs[i].$4,
@@ -1244,8 +1340,8 @@ class DebugResetService {
             gambarUrl: defs[i].$9,
             isAvailable: true,
             resep: builtRecipe,
-            takeawayPackagingInventoryItemId: '',
-            takeawayPackagingNamaBahan: '',
+            takeawayPackagingInventoryItemId: foodPack?.itemId ?? '',
+            takeawayPackagingNamaBahan: foodPack?.namaBahan ?? '',
             takeawayPackagingQty: 1,
             updatedAt: now,
           );
@@ -1253,8 +1349,9 @@ class DebugResetService {
     ];
   }
 
-  /// Builds reusable drink Add-On Group Templates (`Level Gula`, `Level Es`,
-  /// `Topping Minuman`) linked to [inventory].
+  /// Builds reusable drink & food Add-On Group Templates (`Level Gula`,
+  /// `Level Es`, `Topping Minuman`, `Level Pedas`, `Topping Makanan`)
+  /// linked to [inventory].
   static List<AddonGroupTemplate> buildLinkedAddonGroups(
     List<InventoryItem> inventory,
   ) {
@@ -1273,6 +1370,10 @@ class DebugResetService {
     final oat = findInv(const ['oat']);
     final cream = findInv(const ['cheese', 'cream']);
     final caramel = findInv(const ['caramel']);
+    final sambal = findInv(const ['sambal', 'truffle']);
+    final telur = findInv(const ['telur']);
+    final keju = findInv(const ['keju']);
+    final mentai = findInv(const ['mentai', 'teriyaki']);
 
     return [
       AddonGroupTemplate(
@@ -1361,6 +1462,65 @@ class DebugResetService {
             inventoryItemId: caramel?.itemId ?? '',
             namaBahan: caramel?.namaBahan ?? '',
             jumlahPakai: caramel != null ? 20 : 0,
+          ),
+        ],
+      ),
+      AddonGroupTemplate(
+        groupId: 'grp_level_pedas',
+        judul: 'Level Pedas',
+        allowMultiple: false,
+        isRequired: false,
+        options: [
+          const MenuAddonOption(nama: 'Tidak Pedas', harga: 0),
+          MenuAddonOption(
+            nama: 'Sedang',
+            harga: 0,
+            inventoryItemId: sambal?.itemId ?? '',
+            namaBahan: sambal?.namaBahan ?? '',
+            jumlahPakai: sambal != null ? 15 : 0,
+          ),
+          MenuAddonOption(
+            nama: 'Pedas',
+            harga: 0,
+            inventoryItemId: sambal?.itemId ?? '',
+            namaBahan: sambal?.namaBahan ?? '',
+            jumlahPakai: sambal != null ? 25 : 0,
+          ),
+          MenuAddonOption(
+            nama: 'Extra Pedas',
+            harga: 2000,
+            inventoryItemId: sambal?.itemId ?? '',
+            namaBahan: sambal?.namaBahan ?? '',
+            jumlahPakai: sambal != null ? 40 : 0,
+          ),
+        ],
+      ),
+      AddonGroupTemplate(
+        groupId: 'grp_topping_makanan',
+        judul: 'Topping Makanan',
+        allowMultiple: true,
+        isRequired: false,
+        options: [
+          MenuAddonOption(
+            nama: 'Extra Telur Mata Sapi',
+            harga: 6000,
+            inventoryItemId: telur?.itemId ?? '',
+            namaBahan: telur?.namaBahan ?? '',
+            jumlahPakai: telur != null ? 1 : 0,
+          ),
+          MenuAddonOption(
+            nama: 'Extra Keju Leleh',
+            harga: 7000,
+            inventoryItemId: keju?.itemId ?? '',
+            namaBahan: keju?.namaBahan ?? '',
+            jumlahPakai: keju != null ? 30 : 0,
+          ),
+          MenuAddonOption(
+            nama: 'Extra Saus Mentai',
+            harga: 5000,
+            inventoryItemId: mentai?.itemId ?? '',
+            namaBahan: mentai?.namaBahan ?? '',
+            jumlahPakai: mentai != null ? 25 : 0,
           ),
         ],
       ),

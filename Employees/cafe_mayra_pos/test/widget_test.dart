@@ -174,9 +174,9 @@ void main() {
     expect(find.text('0/2 siap'), findsOneWidget);
     expect(find.text('Belum Dibuat (2)'), findsOneWidget);
     expect(find.text('Sudah Dibuat (0)'), findsNothing);
-    expect(find.text('Ceklis Semua (0%)'), findsOneWidget);
+    expect(find.text('Belum Semua Siap (0%)'), findsOneWidget);
 
-    await tester.tap(find.text('Ceklis Semua (0%)'));
+    await tester.tap(find.text('Belum Semua Siap (0%)'));
     await tester.pumpAndSettle();
     expect(completedIds, isEmpty);
 
@@ -187,9 +187,9 @@ void main() {
     expect(find.text('1/2 siap'), findsOneWidget);
     expect(find.text('Belum Dibuat (1)'), findsNWidgets(2));
     expect(find.text('Sudah Dibuat (1)'), findsOneWidget);
-    expect(find.text('Ceklis Semua (50%)'), findsOneWidget);
+    expect(find.text('Belum Semua Siap (50%)'), findsOneWidget);
 
-    await tester.tap(find.text('Ceklis Semua (50%)'));
+    await tester.tap(find.text('Belum Semua Siap (50%)'));
     await tester.pumpAndSettle();
     expect(completedIds, isEmpty);
 
@@ -199,9 +199,9 @@ void main() {
     expect(find.text('100%'), findsOneWidget);
     expect(find.text('2/2 siap'), findsOneWidget);
     expect(find.text('Sudah Dibuat (2)'), findsOneWidget);
-    expect(find.text('Siap Diambil (100%)'), findsOneWidget);
+    expect(find.text('Konfirmasi Siap Diambil'), findsOneWidget);
 
-    await tester.tap(find.text('Siap Diambil (100%)'));
+    await tester.tap(find.text('Konfirmasi Siap Diambil'));
     await tester.pumpAndSettle();
     expect(completedIds, ['ord_checklist']);
   });
@@ -3128,6 +3128,59 @@ void main() {
     await tester.tap(find.byKey(const Key('chart_mode_bar')));
     await tester.pumpAndSettle();
     expect(find.text('Per Jam'), findsOneWidget);
+  });
+
+  testWidgets(
+      'ReportsPage detail table hands off overscroll at top to parent page on tablet touch drag',
+      (tester) async {
+    tester.view.physicalSize = const Size(820, 1180);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final now = DateTime.now();
+    final orders = List.generate(
+      30,
+      (i) => _buildSampleTestOrder(
+        idx: i + 1,
+        createdAt: DateTime(now.year, now.month, now.day, 10, i % 60),
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReportsPage(
+            orders: orders,
+            settings: const CafeSettings(),
+            menus: const [],
+            inventory: const [],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final outerList = tester.widget<ListView>(find.byType(ListView).first);
+    final outerCtrl = outerList.controller!;
+
+    // Scroll parent page all the way down so Detail Penjualan table fills the tablet viewport
+    outerCtrl.jumpTo(outerCtrl.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final bottomOuterOffset = outerCtrl.offset;
+    expect(bottomOuterOffset, greaterThan(100));
+
+    // Inner table is currently at top (pixels == 0)
+    final tableFinder = find.byKey(const ValueKey('report_detail_table_list'));
+    expect(tableFinder, findsOneWidget);
+    final innerCtrl = tester.widget<ListView>(tableFinder).controller!;
+    expect(innerCtrl.offset, 0);
+
+    // Swipe downward (scroll UP) directly on the inner table -> hands off cleanly to parent page!
+    await tester.drag(tableFinder, const Offset(0, 320));
+    await tester.pumpAndSettle();
+
+    expect(innerCtrl.offset, 0);
+    expect(outerCtrl.offset, lessThan(bottomOuterOffset - 100));
   });
 
   testWidgets('LazyMenuGate shows loading placeholder on open then lazily builds menu body',
@@ -6616,6 +6669,340 @@ void main() {
     expect(pdfBytes.length, greaterThan(500));
     expect(String.fromCharCodes(pdfBytes.take(5)), '%PDF-');
   });
+
+  testWidgets(
+      'PosShell shows bottom-left mobile order notification beside sidebar and navigates to Bayar di Kasir',
+      (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final orderRepo = _FakeShellOrderRepository(orders: const []);
+    final settingsRepo = _FakeShellSettingsRepository(const CafeSettings());
+    addTearDown(orderRepo.dispose);
+    addTearDown(settingsRepo.dispose);
+
+    final staff = AppUser(
+      uid: 'admin_notif',
+      nama: 'Admin Mayra',
+      email: 'admin@cafemayra.com',
+      role: UserRole.admin,
+      createdAt: DateTime(2026, 12, 1),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PosShell(
+          currentUser: staff,
+          authService: _FakeStaffAuthService((_, _) async => staff),
+          menuRepo: _FakeShellMenuRepository(const []),
+          orderRepo: orderRepo,
+          inventoryRepo: _FakeShellInventoryRepository(const []),
+          settingsRepo: settingsRepo,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pesanan Baru dari HP'), findsNothing);
+
+    // Emit a new mobile Bayar di Kasir order
+    final hpOrder = OrderModel(
+      orderId: 'ord_hp_1',
+      orderNumber: 'TRX-3012-2026-088',
+      customerId: 'cust_hp_1',
+      customerName: 'Rina Mobile',
+      kasirId: '',
+      tipeOrder: OrderType.appAndroid,
+      tipeLayanan: ServiceType.takeaway,
+      items: const [
+        OrderItem(
+          menuId: 'm1',
+          namaMenu: 'Iced Americano',
+          hargaSatuan: 19000,
+          qty: 2,
+        ),
+      ],
+      subtotal: 38000,
+      diskon: 0,
+      pajak: 3800,
+      biayaLayanan: 0,
+      totalHarga: 41800,
+      metodeBayar: PaymentMethod.tunai,
+      uangDiterima: 0,
+      kembalian: 0,
+      statusBayar: PaymentStatus.belumBayar,
+      statusPesanan: OrderStatus.menunggu,
+      createdAt: DateTime.now(),
+    );
+    orderRepo.emitOrders([hpOrder]);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('Pesanan Baru dari HP'), findsOneWidget);
+    expect(find.text('Rina Mobile'), findsOneWidget);
+    expect(find.text('Bayar di Kasir'), findsWidgets);
+    expect(find.text('Buka Kasir'), findsNothing);
+    expect(find.byTooltip('Tutup notifikasi'), findsNothing);
+    final timerLineFinder =
+        find.byKey(const ValueKey('mobile_order_alert_timer_line'));
+    expect(timerLineFinder, findsOneWidget);
+    final initialProgress =
+        tester.widget<LinearProgressIndicator>(timerLineFinder).value!;
+    expect(initialProgress, greaterThan(0.5));
+    expect(initialProgress, lessThan(1.0));
+
+    // Verify notification is placed at the bottom-left right beside the 256px sidebar
+    final cardRect = tester.getRect(
+      find.byKey(const ValueKey('mobile_order_alert_ord_hp_1')),
+    );
+    expect(cardRect.left, closeTo(256 + 16, 4));
+    expect(cardRect.bottom, closeTo(900 - 16, 4));
+
+    // Timer line shrinks further after 2 more seconds
+    await tester.pump(const Duration(seconds: 2));
+    final midProgress =
+        tester.widget<LinearProgressIndicator>(timerLineFinder).value!;
+    expect(midProgress, lessThan(initialProgress));
+
+    // Auto-dismisses automatically after 5 seconds total
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Pesanan Baru dari HP'), findsNothing);
+  });
+
+  testWidgets(
+      'PosCashierPage supports quick Buat Akun customer creation and Bayar di Kasir Cancel with stale badge',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final orderRepo = _FakePosOrderRepository();
+    final createdUsers = <AppUser>[];
+    final staleOrder = OrderModel(
+      orderId: 'ord_wait_spam',
+      orderNumber: 'TRX-3012-2026-091',
+      customerId: 'cust_prank',
+      customerName: 'Akun Iseng',
+      kasirId: '',
+      tipeOrder: OrderType.appAndroid,
+      tipeLayanan: ServiceType.takeaway,
+      items: const [
+        OrderItem(
+          menuId: 'm1',
+          namaMenu: 'Iced Americano',
+          hargaSatuan: 19000,
+          qty: 1,
+        ),
+      ],
+      subtotal: 19000,
+      diskon: 0,
+      pajak: 1900,
+      biayaLayanan: 0,
+      totalHarga: 20900,
+      metodeBayar: PaymentMethod.tunai,
+      uangDiterima: 0,
+      kembalian: 0,
+      statusBayar: PaymentStatus.belumBayar,
+      statusPesanan: OrderStatus.menunggu,
+      createdAt: DateTime.now().subtract(const Duration(minutes: 22)),
+    );
+
+    final staff = AppUser(
+      uid: 'barista_1',
+      nama: 'Barista Mayra',
+      email: 'barista@cafemayra.com',
+      role: UserRole.barista,
+      createdAt: DateTime(2026, 12, 1),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PosCashierPage(
+            currentUser: staff,
+            menus: const [
+              MenuItemModel(
+                menuId: 'm1',
+                nama: 'Iced Americano',
+                kategori: 'Kopi Klasik',
+                harga: 19000,
+                deskripsi: 'Espresso + Air',
+                gambarUrl: '',
+                isAvailable: true,
+              ),
+            ],
+            waitingOrders: [staleOrder],
+            paidOrders: const [],
+            settings: const CafeSettings(),
+            orderRepo: orderRepo,
+            displayRepo: _FakeDisplayRepository(),
+            onCreateCustomer: ({
+              required String nama,
+              required String whatsapp,
+              required String email,
+            }) async {
+              final user = AppUser(
+                uid: 'cust_quick_1',
+                nama: nama,
+                whatsapp: whatsapp,
+                email: email,
+                role: UserRole.customer,
+                createdAt: DateTime.now(),
+              );
+              createdUsers.add(user);
+              return user;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1) Quick Buat Akun button in Kasir POS toolbar
+    expect(
+      find.byKey(const ValueKey('pos_quick_create_customer_btn')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('pos_quick_create_customer_btn')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('quick_create_customer_name')),
+      'Budi WalkIn',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('quick_create_customer_whatsapp')),
+      '081234567890',
+    );
+    await tester.tap(find.byKey(const ValueKey('quick_create_customer_submit')));
+    await tester.pumpAndSettle();
+
+    expect(createdUsers.length, 1);
+    expect(createdUsers.first.nama, 'Budi WalkIn');
+    expect(find.text('Customer: Budi WalkIn'), findsOneWidget);
+
+    // 2) Switch to Bayar di Kasir tab -> see stale badge & Cancel button
+    await tester.tap(find.text('Bayar di Kasir'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Potensi Batal'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('cancel_waiting_ord_wait_spam')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('cancel_waiting_ord_wait_spam')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('confirm_cancel_waiting_order_btn')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(orderRepo.canceledOrderIds, ['ord_wait_spam']);
+    expect(orderRepo.lastCancelAuthorizedBy, 'Barista Mayra');
+    expect(orderRepo.lastCancelReason, isNotEmpty);
+  });
+
+  testWidgets(
+      'BaristaQueuePage Ceklis Semua checks all items in 1 click without auto-completing until Konfirmasi Siap Diambil',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final order = OrderModel(
+      orderId: 'ord_quick_check',
+      orderNumber: 'TRX-3012-2026-099',
+      customerId: 'c1',
+      customerName: 'Dina',
+      kasirId: 'k1',
+      tipeOrder: OrderType.appAndroid,
+      tipeLayanan: ServiceType.takeaway,
+      items: const [
+        OrderItem(
+          menuId: 'm1',
+          namaMenu: 'Iced Americano',
+          hargaSatuan: 19000,
+          qty: 2,
+          doneQty: 0,
+        ),
+        OrderItem(
+          menuId: 'm2',
+          namaMenu: 'Matcha Latte',
+          hargaSatuan: 27000,
+          qty: 1,
+          doneQty: 0,
+        ),
+      ],
+      subtotal: 65000,
+      diskon: 0,
+      pajak: 6500,
+      biayaLayanan: 0,
+      totalHarga: 71500,
+      metodeBayar: PaymentMethod.qris,
+      uangDiterima: 71500,
+      kembalian: 0,
+      statusBayar: PaymentStatus.lunas,
+      statusPesanan: OrderStatus.diproses,
+      createdAt: DateTime.now(),
+    );
+
+    final savedChecklists = <List<OrderItem>>[];
+    final completedIds = <String>[];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: BaristaQueuePage(
+            paidOrders: [order],
+            settings: const CafeSettings(),
+            onChecklistSave: (_, items) async => savedChecklists.add(items),
+            onStatusChange: (o, next) async {
+              if (next == OrderStatus.selesai) completedIds.add(o.orderId);
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('0/3 siap'), findsOneWidget);
+    expect(find.text('Belum Semua Siap (0%)'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('check_all_items_ord_quick_check')),
+      findsOneWidget,
+    );
+
+    // Tap quick Ceklis Semua button -> marks all 3 units done, does NOT finish yet
+    await tester.tap(
+      find.byKey(const ValueKey('check_all_items_ord_quick_check')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(savedChecklists.length, 1);
+    expect(savedChecklists.single.every((i) => i.remainingQty == 0), isTrue);
+    expect(find.text('3/3 siap'), findsOneWidget);
+    expect(find.text('100%'), findsOneWidget);
+    expect(completedIds, isEmpty);
+    expect(find.text('Konfirmasi Siap Diambil'), findsOneWidget);
+
+    // Tap Konfirmasi Siap Diambil -> completes order
+    await tester.tap(find.text('Konfirmasi Siap Diambil'));
+    await tester.pumpAndSettle();
+
+    expect(completedIds, ['ord_quick_check']);
+  });
 }
 
 OrderModel _buildSampleTestOrder({
@@ -6663,10 +7050,25 @@ class _DummyOrderRepository implements OrderRepository {
 
 class _FakePosOrderRepository implements OrderRepository {
   OrderModel? createdOrder;
+  final List<String> canceledOrderIds = [];
+  String lastCancelAuthorizedBy = '';
+  String lastCancelReason = '';
 
   @override
   Future<String> generateNextOrderNumber([DateTime? now]) async =>
       'TRX-2911-2026-001';
+
+  @override
+  Future<bool> cancelWaitingOrder({
+    required OrderModel order,
+    required String authorizedBy,
+    required String reason,
+  }) async {
+    canceledOrderIds.add(order.orderId);
+    lastCancelAuthorizedBy = authorizedBy;
+    lastCancelReason = reason;
+    return true;
+  }
 
   @override
   Future<OrderModel> createOrder(
@@ -6779,14 +7181,25 @@ class _FakeShellInventoryRepository implements InventoryRepository {
 }
 
 class _FakeShellOrderRepository implements OrderRepository {
-  _FakeShellOrderRepository({this.orders = const []});
+  _FakeShellOrderRepository({List<OrderModel> orders = const []})
+      : _currentOrders = orders;
 
-  final List<OrderModel> orders;
+  List<OrderModel> _currentOrders;
+  final _ctrl = StreamController<List<OrderModel>>.broadcast();
   final List<String> deductedOrderIds = [];
 
+  void emitOrders(List<OrderModel> next) {
+    _currentOrders = next;
+    if (!_ctrl.isClosed) _ctrl.add(next);
+  }
+
+  void dispose() => _ctrl.close();
+
   @override
-  Stream<List<OrderModel>> watchAllOrders({int? limit}) =>
-      Stream.value(orders);
+  Stream<List<OrderModel>> watchAllOrders({int? limit}) async* {
+    yield _currentOrders;
+    yield* _ctrl.stream;
+  }
 
   @override
   Future<bool> deductInventoryForOrderIfNeeded(

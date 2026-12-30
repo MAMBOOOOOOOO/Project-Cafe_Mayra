@@ -38,15 +38,45 @@ service cloud.firestore {
       return isStaffActive() && userRole() in ['barista', 'manager', 'admin'];
     }
 
+    function isValidManualCustomerCreate(uid, data) {
+      return data.keys().hasAll(['uid', 'nama', 'role', 'is_active', 'is_guest']) &&
+        data.keys().hasOnly([
+          'uid',
+          'nama',
+          'email',
+          'role',
+          'whatsapp',
+          'customer_segment',
+          'photo_url',
+          'email_verified',
+          'is_active',
+          'is_guest',
+          'created_at'
+        ]) &&
+        data.uid is string && data.uid == uid &&
+        data.nama is string && data.nama.size() > 0 && data.nama.size() <= 120 &&
+        data.role == 'customer' &&
+        data.is_active == true &&
+        data.is_guest == false &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+        (!('whatsapp' in data) || (data.whatsapp is string && data.whatsapp.size() <= 32)) &&
+        (!('customer_segment' in data) || (data.customer_segment is string && data.customer_segment.size() <= 60)) &&
+        (!('photo_url' in data) || (data.photo_url is string && data.photo_url.size() <= 2048)) &&
+        (!('email_verified' in data) || data.email_verified == false) &&
+        (!('created_at' in data) || data.created_at is timestamp);
+    }
+
     // Users collection: RBAC & profile protection
     match /users/{uid} {
       allow read: if isSignedIn() && (request.auth.uid == uid || isStaff());
 
       // Self-registration is strictly limited to customer role;
+      // Active Barista/POS staff may create walk-in customer profiles only (no role elevation);
       // Manager may register customer/barista profiles (no role elevation to manager/admin);
       // Admin can create any user role.
       allow create: if isSignedIn() && (
         (request.auth.uid == uid && request.resource.data.role == 'customer') ||
+        (isBarista() && isValidManualCustomerCreate(uid, request.resource.data)) ||
         (isManager() && request.resource.data.role in ['customer', 'barista']) ||
         isAdmin()
       );

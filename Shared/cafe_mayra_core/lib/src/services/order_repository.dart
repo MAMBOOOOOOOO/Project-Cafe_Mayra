@@ -7,9 +7,25 @@ import '../models/order_model.dart';
 import '../utils/order_calculator.dart';
 import '../utils/relation_guards.dart';
 
+class CashAtCashierEligibility {
+  const CashAtCashierEligibility({
+    this.activeUnpaidOrder,
+    this.cooldownSecondsRemaining = 0,
+  });
+
+  final OrderModel? activeUnpaidOrder;
+  final int cooldownSecondsRemaining;
+
+  bool get isAllowed =>
+      activeUnpaidOrder == null && cooldownSecondsRemaining <= 0;
+}
+
 class OrderRepository {
   OrderRepository({FirebaseFirestore? firestore})
       : _firestore = firestore ?? FirebaseFirestore.instance;
+
+  static const Duration unpaidCashCancelCooldown = Duration(minutes: 3);
+  static const Duration unpaidCashExpiryWarning = Duration(minutes: 15);
 
   final FirebaseFirestore _firestore;
 
@@ -243,6 +259,107 @@ class OrderRepository {
     await _ordersRef.doc(orderId).update({
       'items': updatedItems.map((e) => e.toMap()).toList(),
       'updated_at': Timestamp.fromDate(DateTime.now()),
+    });
+  }
+
+  /// Checks whether [customerId] is allowed to submit a new unpaid
+  /// "Bayar di Kasir" order:
+  /// 1) Blocks if there is already an active unpaid (`belumBayar`) mobile order.
+  /// 2) Blocks during [cancelCooldown] after a recently canceled/voided
+  ///    "Bayar di Kasir" order to deter prank/spam retries.
+  Future<CashAtCashierEligibility> checkCashAtCashierEligibility(
+    String customerId, {
+    Duration cancelCooldown = unpaidCashCancelCooldown,
+    DateTime? now,
+  }) async {
+    final cleanId = customerId.trim();
+    if (cleanId.isEmpty) {
+      return const CashAtCashierEligibility();
+    }
+    final snap = await _ordersRef
+        .where('customer_id', isEqualTo: cleanId)
+        .limit(40)
+        .get();
+    final orders = snap.docs
+        .map((d) => OrderModel.fromMap(d.data(), id: d.id))
+        .toList();
+    return evaluateCashAtCashierEligibility(
+      orders,
+      cancelCooldown: cancelCooldown,
+      now: now,
+    );
+  }
+
+  /// Pure helper for evaluating anti-spam rules on a customer's recent orders.
+  static CashAtCashierEligibility evaluateCashAtCashierEligibility(
+    Iterable<OrderModel> customerOrders, {
+    Duration cancelCooldown = unpaidCashCancelCooldown,
+    DateTime? now,
+  }) {
+    final refNow = now ?? DateTime.now();
+    OrderModel? latestUnpaid;
+    DateTime? latestVoidedAt;
+
+    for (final o in customerOrders) {
+      if (o.tipeOrder != OrderType.appAndroid) continue;
+      if (o.statusBayar == PaymentStatus.belumBayar) {
+        if (latestUnpaid == null || o.createdAt.isAfter(latestUnpaid.createdAt)) {
+          latestUnpaid = o;
+        }
+      } else if (o.statusBayar == PaymentStatus.voided &&
+          o.uangDiterima <= 0) {
+        final ts = o.updatedAt ?? o.createdAt;
+        if (latestVoidedAt == null || ts.isAfter(latestVoidedAt)) {
+          latestVoidedAt = ts;
+        }
+      }
+    }
+
+    if (latestUnpaid != null) {
+      return CashAtCashierEligibility(activeUnpaidOrder: latestUnpaid);
+    }
+
+    if (latestVoidedAt != null && cancelCooldown > Duration.zero) {
+      final elapsed = refNow.difference(latestVoidedAt);
+      if (elapsed < cancelCooldown) {
+        final remaining = (cancelCooldown - elapsed).inSeconds.clamp(1, 3600);
+        return CashAtCashierEligibility(cooldownSecondsRemaining: remaining);
+      }
+    }
+
+    return const CashAtCashierEligibility();
+  }
+
+  /// Cancels (voids) an unpaid "Bayar di Kasir" order so it leaves the cashier
+  /// queue without deducting or mutating inventory.
+  Future<bool> cancelWaitingOrder({
+    required OrderModel order,
+    required String authorizedBy,
+    required String reason,
+  }) async {
+    final orderRef = _ordersRef.doc(order.orderId);
+    final cleanReason = reason.trim().isEmpty
+        ? 'Dibatalkan di kasir'
+        : reason.trim();
+    final cleanAuthor = authorizedBy.trim().isEmpty
+        ? 'kasir'
+        : authorizedBy.trim();
+
+    return _firestore.runTransaction<bool>((tx) async {
+      final snap = await tx.get(orderRef);
+      if (!snap.exists) return false;
+      final data = snap.data();
+      if (data == null ||
+          data['status_bayar'] != PaymentStatus.belumBayar.value) {
+        return false;
+      }
+      tx.update(orderRef, {
+        'status_bayar': PaymentStatus.voided.value,
+        'void_reason': cleanReason,
+        'void_authorized_by': cleanAuthor,
+        'updated_at': Timestamp.fromDate(DateTime.now()),
+      });
+      return true;
     });
   }
 

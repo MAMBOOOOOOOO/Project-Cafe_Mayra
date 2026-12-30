@@ -3017,27 +3017,36 @@ class _ReportsPageState extends State<ReportsPage> {
                       ),
                     ),
                     const Divider(height: 1),
-                    // Independently Scrollable Table Body (Lazy Row Builder + Auto Lazy Load)
+                    // Independently Scrollable Table Body (Lazy Row Builder + Auto Lazy Load
+                    // + Seamless Overscroll Handoff to Parent Page on Tablet/Touch & Wheel)
                     Expanded(
-                      child: NotificationListener<ScrollNotification>(
-                        onNotification: (notification) {
-                          if (hasMore &&
-                              !_tableLazyLoading &&
-                              notification.metrics.axis == Axis.vertical &&
-                              notification.metrics.maxScrollExtent > 0 &&
-                              notification.metrics.extentAfter <= 120) {
-                            _scheduleTableLazyLoad();
-                          }
-                          return false;
-                        },
-                        child: Scrollbar(
-                          controller: _tableVertCtrl,
-                          thumbVisibility: true,
-                          interactive: true,
-                          child: ListView.separated(
+                      child: Listener(
+                        onPointerSignal: _handleTablePointerSignal,
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: (notification) {
+                            if (notification is OverscrollNotification) {
+                              _forwardTableOverscrollToParent(notification);
+                              return true;
+                            }
+                            if (hasMore &&
+                                !_tableLazyLoading &&
+                                notification.metrics.axis == Axis.vertical &&
+                                notification.metrics.maxScrollExtent > 0 &&
+                                notification.metrics.extentAfter <= 120) {
+                              _scheduleTableLazyLoad();
+                            }
+                            return false;
+                          },
+                          child: Scrollbar(
                             controller: _tableVertCtrl,
-                            scrollCacheExtent:
-                                const ScrollCacheExtent.pixels(200),
+                            thumbVisibility: true,
+                            interactive: true,
+                            child: ListView.separated(
+                              key: const ValueKey('report_detail_table_list'),
+                              controller: _tableVertCtrl,
+                              physics: const ClampingScrollPhysics(),
+                              scrollCacheExtent:
+                                  const ScrollCacheExtent.pixels(200),
                             padding: EdgeInsets.zero,
                             itemCount: visibleCount + (hasMore ? 1 : 0),
                             separatorBuilder: (_, _) => const Divider(height: 1),
@@ -3137,7 +3146,8 @@ class _ReportsPageState extends State<ReportsPage> {
                         ),
                       ),
                     ),
-                  ],
+                  ),
+                ],
                 ),
               ),
             ),
@@ -3149,6 +3159,55 @@ class _ReportsPageState extends State<ReportsPage> {
 
   Set<String> get _guestUserIds =>
       widget.users.where((u) => u.isGuest).map((u) => u.uid).toSet();
+
+  void _forwardTableOverscrollToParent(OverscrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical ||
+        notification.overscroll == 0 ||
+        !_pageFallbackCtrl.hasClients) {
+      return;
+    }
+    final outer = _pageFallbackCtrl.position;
+    if (notification.dragDetails != null) {
+      final target = (outer.pixels + notification.overscroll)
+          .clamp(outer.minScrollExtent, outer.maxScrollExtent);
+      if ((target - outer.pixels).abs() > 0.1) {
+        outer.jumpTo(target);
+      }
+      return;
+    }
+    if (notification.velocity.abs() > 120) {
+      final target = (outer.pixels + notification.velocity * 0.22)
+          .clamp(outer.minScrollExtent, outer.maxScrollExtent);
+      if ((target - outer.pixels).abs() > 1.0) {
+        outer.animateTo(
+          target,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.decelerate,
+        );
+      }
+    }
+  }
+
+  void _handleTablePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent ||
+        !_tableVertCtrl.hasClients ||
+        !_pageFallbackCtrl.hasClients) {
+      return;
+    }
+    final dy = event.scrollDelta.dy;
+    if (dy == 0) return;
+    final inner = _tableVertCtrl.position;
+    final atTop = inner.pixels <= inner.minScrollExtent + 0.5 && dy < 0;
+    final atBottom = inner.pixels >= inner.maxScrollExtent - 0.5 && dy > 0;
+    if (!atTop && !atBottom) return;
+
+    final outer = _pageFallbackCtrl.position;
+    final target = (outer.pixels + dy)
+        .clamp(outer.minScrollExtent, outer.maxScrollExtent);
+    if ((target - outer.pixels).abs() > 0.1) {
+      outer.jumpTo(target);
+    }
+  }
 
   Widget _buildDetailSalesTable(List<OrderModel> orders) {
     const columns = [

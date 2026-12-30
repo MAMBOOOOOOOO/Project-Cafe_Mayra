@@ -2888,6 +2888,96 @@ void main() {
     expect(find.byKey(const ValueKey('auth_desktop_split_card')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+      'CheckoutSheet blocks duplicate unpaid Bayar di Kasir order via anti-spam check',
+      (tester) async {
+    final user = AppUser(
+      uid: 'cust_antispam',
+      nama: 'Raka',
+      email: 'raka@test.com',
+      role: UserRole.customer,
+      emailVerified: true,
+      createdAt: DateTime(2026, 12, 1),
+    );
+    const menu = MenuItemModel(
+      menuId: 'm_ame',
+      nama: 'Iced Americano',
+      kategori: 'Kopi Klasik',
+      harga: 19000,
+      deskripsi: 'Kopi hitam dingin',
+      gambarUrl: '',
+      isAvailable: true,
+    );
+    final cart = CartController()
+      ..addItem(
+        const OrderItem(
+          menuId: 'm_ame',
+          namaMenu: 'Iced Americano',
+          hargaSatuan: 19000,
+          qty: 1,
+        ),
+      );
+    final existingUnpaid = OrderModel(
+      orderId: 'ord_unpaid_1',
+      orderNumber: 'TRX-3012-2026-055',
+      customerId: 'cust_antispam',
+      customerName: 'Raka',
+      kasirId: '',
+      tipeOrder: OrderType.appAndroid,
+      tipeLayanan: ServiceType.takeaway,
+      items: const [
+        OrderItem(
+          menuId: 'm_ame',
+          namaMenu: 'Iced Americano',
+          hargaSatuan: 19000,
+          qty: 1,
+        ),
+      ],
+      subtotal: 19000,
+      diskon: 0,
+      pajak: 1900,
+      biayaLayanan: 0,
+      totalHarga: 20900,
+      metodeBayar: PaymentMethod.tunai,
+      uangDiterima: 0,
+      kembalian: 0,
+      statusBayar: PaymentStatus.belumBayar,
+      statusPesanan: OrderStatus.menunggu,
+      createdAt: DateTime.now().subtract(const Duration(minutes: 2)),
+    );
+    final orderRepo = _FakeCustomerOrderRepository(
+      watchedOrders: [existingUnpaid],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: CheckoutSheet(
+            user: user,
+            cart: cart,
+            orderRepo: orderRepo,
+            settings: const CafeSettings(qrisEnabled: true),
+            menuCatalog: const [menu],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Switch payment method to Bayar di Kasir
+    await tester.ensureVisible(find.text('Bayar di Kasir'));
+    await tester.tap(find.text('Bayar di Kasir'));
+    await tester.pumpAndSettle();
+
+    // Tap Kirim ke Kasir -> should be blocked by anti-spam check
+    await tester.tap(find.textContaining('Kirim ke Kasir'));
+    await tester.pumpAndSettle();
+
+    expect(orderRepo.createdOrders, isEmpty);
+    expect(find.textContaining('TRX-3012-2026-055'), findsOneWidget);
+  });
 }
 
 class _FakeCustomerInventoryRepository implements InventoryRepository {
@@ -2928,6 +3018,7 @@ class _FakeCustomerOrderRepository implements OrderRepository {
   _FakeCustomerOrderRepository({this.watchedOrders = const []});
 
   final List<OrderModel> watchedOrders;
+  final List<OrderModel> createdOrders = [];
 
   @override
   Stream<List<OrderModel>> watchCustomerOrders(
@@ -2935,6 +3026,18 @@ class _FakeCustomerOrderRepository implements OrderRepository {
     int limit = 40,
   }) =>
       Stream.value(watchedOrders);
+
+  @override
+  Future<CashAtCashierEligibility> checkCashAtCashierEligibility(
+    String customerId, {
+    Duration cancelCooldown = OrderRepository.unpaidCashCancelCooldown,
+    DateTime? now,
+  }) async =>
+      OrderRepository.evaluateCashAtCashierEligibility(
+        watchedOrders,
+        cancelCooldown: cancelCooldown,
+        now: now,
+      );
 
   @override
   Future<String> generateNextOrderNumber([DateTime? now]) async =>
@@ -2947,8 +3050,10 @@ class _FakeCustomerOrderRepository implements OrderRepository {
     List<InventoryItem> inventoryCatalog = const [],
     CafeSettings? settings,
     bool deductInventory = true,
-  }) async =>
-      order;
+  }) async {
+    createdOrders.add(order);
+    return order;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

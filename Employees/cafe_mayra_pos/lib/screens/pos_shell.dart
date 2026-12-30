@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
+import '../services/sound_alert_service.dart';
 import '../services/window_launcher.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/debug_reset_dialog.dart';
@@ -102,10 +103,15 @@ class _PosShellState extends State<PosShell> {
   late _NavId _selectedNav;
   final Set<_NavId> _loadedNavs = {};
   int _resetVersion = 0;
+  int _posCashierTabNonce = 0;
   String _selectedBranchId = '';
   bool _syncingGlobalInventory = false;
   String _lastSyncedGlobalInventorySig = '';
   final Set<String> _deductingOrderIds = {};
+  bool _ordersInitialized = false;
+  final Set<String> _knownMobileOrderIds = {};
+  final Set<String> _dismissedMobileOrderIds = {};
+  final List<OrderModel> _mobileOrderAlerts = [];
 
   CafeSettings _settings = const CafeSettings();
   bool _settingsLoaded = false;
@@ -249,10 +255,18 @@ class _PosShellState extends State<PosShell> {
         if (!mounted) return;
         final prevWaitingCount = _waitingOrders.length;
         final prevBaristaCount = _baristaWaitingCount;
+        final prevAlertSig = _mobileOrderAlerts
+            .map((e) => '${e.orderId}:${e.statusBayar.value}:${e.statusPesanan.value}')
+            .join('|');
         _orders = orders;
         _recomputeBranchBadges();
+        _syncMobileOrderAlerts(orders);
+        final nextAlertSig = _mobileOrderAlerts
+            .map((e) => '${e.orderId}:${e.statusBayar.value}:${e.statusPesanan.value}')
+            .join('|');
         final badgeChanged = _waitingOrders.length != prevWaitingCount ||
-            _baristaWaitingCount != prevBaristaCount;
+            _baristaWaitingCount != prevBaristaCount ||
+            prevAlertSig != nextAlertSig;
         if (badgeChanged ||
             _navUses(const {
               _NavId.posCashier,
@@ -288,6 +302,109 @@ class _PosShellState extends State<PosShell> {
         _schedulePendingCustomerStockDeductions();
       }),
     );
+  }
+
+  bool _isActionableMobileOrder(OrderModel order) {
+    if (order.tipeOrder != OrderType.appAndroid) return false;
+    if (order.statusBayar == PaymentStatus.voided) return false;
+    if (order.statusPesanan == OrderStatus.selesai) return false;
+    return order.belongsToBranch(
+      _activeBranchId,
+      defaultBranchId: _settings.primaryBranchId,
+    );
+  }
+
+  void _syncMobileOrderAlerts(List<OrderModel> orders) {
+    final byId = {for (final o in orders) o.orderId: o};
+    final refreshed = <OrderModel>[];
+    for (final existing in _mobileOrderAlerts) {
+      final latest = byId[existing.orderId];
+      if (latest == null) continue;
+      if (!_isActionableMobileOrder(latest)) continue;
+      // If a Bayar di Kasir order has since been paid, clear the cashier alert.
+      if (existing.statusBayar == PaymentStatus.belumBayar &&
+          latest.statusBayar == PaymentStatus.lunas) {
+        continue;
+      }
+      refreshed.add(latest);
+    }
+    _mobileOrderAlerts
+      ..clear()
+      ..addAll(refreshed);
+
+    final mobileOrders = orders.where(_isActionableMobileOrder).toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+    if (!_ordersInitialized) {
+      _ordersInitialized = true;
+      for (final o in orders) {
+        if (o.tipeOrder == OrderType.appAndroid) {
+          _knownMobileOrderIds.add(o.orderId);
+        }
+      }
+      final now = DateTime.now();
+      for (final o in mobileOrders) {
+        if (o.statusBayar == PaymentStatus.belumBayar &&
+            !_dismissedMobileOrderIds.contains(o.orderId) &&
+            now.difference(o.createdAt) <=
+                OrderRepository.unpaidCashExpiryWarning) {
+          _mobileOrderAlerts.add(o);
+        }
+      }
+      return;
+    }
+
+    final newlyArrived = <OrderModel>[];
+    for (final o in mobileOrders) {
+      if (!_knownMobileOrderIds.contains(o.orderId) &&
+          !_dismissedMobileOrderIds.contains(o.orderId)) {
+        newlyArrived.add(o);
+      }
+    }
+    for (final o in orders) {
+      if (o.tipeOrder == OrderType.appAndroid) {
+        _knownMobileOrderIds.add(o.orderId);
+      }
+    }
+    if (newlyArrived.isEmpty) return;
+
+    for (final o in newlyArrived.reversed) {
+      _mobileOrderAlerts.removeWhere((e) => e.orderId == o.orderId);
+      _mobileOrderAlerts.insert(0, o);
+    }
+    SoundAlertService.playNewOrderChime();
+  }
+
+  void _dismissMobileOrderAlert(String orderId) {
+    setState(() {
+      _dismissedMobileOrderIds.add(orderId);
+      _mobileOrderAlerts.removeWhere((o) => o.orderId == orderId);
+    });
+  }
+
+  void _openMobileOrderAlert(OrderModel order) {
+    final role = widget.currentUser.role;
+    final canCashier =
+        _settings.roleCanAccessFeature(role, PosFeatureKey.posCashier);
+    final canQueue =
+        _settings.roleCanAccessFeature(role, PosFeatureKey.baristaQueue);
+
+    setState(() {
+      _dismissedMobileOrderIds.add(order.orderId);
+      _mobileOrderAlerts.removeWhere((o) => o.orderId == order.orderId);
+      if (order.statusBayar == PaymentStatus.belumBayar && canCashier) {
+        _posDraft.activeTabIndex = 1;
+        _posCashierTabNonce++;
+        _ensureStreamsForNav(_NavId.posCashier);
+        _selectedNav = _NavId.posCashier;
+      } else if (canQueue) {
+        _ensureStreamsForNav(_NavId.baristaQueue);
+        _selectedNav = _NavId.baristaQueue;
+      } else if (canCashier) {
+        _ensureStreamsForNav(_NavId.posCashier);
+        _selectedNav = _NavId.posCashier;
+      }
+    });
   }
 
   /// Automatically deducts raw materials & packaging (cups/bowls) for paid
@@ -1096,7 +1213,9 @@ class _PosShellState extends State<PosShell> {
           settings: _settings,
           activeBranchId: _activeBranchId,
           orderRepo: _orderRepo,
+          authService: widget.authService,
           draft: _posDraft,
+          requestedTabNonce: _posCashierTabNonce,
         );
       case _NavId.baristaQueue:
         return BaristaQueuePage(
@@ -1266,7 +1385,29 @@ class _PosShellState extends State<PosShell> {
       onLogout: () => widget.authService.signOut(),
     );
 
-    final themedBody = ColoredBox(color: PosColors.canvas, child: body);
+    final themedBody = ColoredBox(
+      color: PosColors.canvas,
+      child: Stack(
+        children: [
+          Positioned.fill(child: body),
+          if (_mobileOrderAlerts.isNotEmpty)
+            Positioned(
+              left: 16,
+              bottom: 16,
+              child: _MobileOrderNotificationCard(
+                key: ValueKey(
+                  'mobile_order_alert_${_mobileOrderAlerts.first.orderId}',
+                ),
+                order: _mobileOrderAlerts.first,
+                extraCount: _mobileOrderAlerts.length - 1,
+                onTap: () => _openMobileOrderAlert(_mobileOrderAlerts.first),
+                onTimeout: () =>
+                    _dismissMobileOrderAlert(_mobileOrderAlerts.first.orderId),
+              ),
+            ),
+        ],
+      ),
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -2188,4 +2329,284 @@ List<_NavGroup> _buildNavGroupsForRole(
   }
 
   return groups;
+}
+
+class _MobileOrderNotificationCard extends StatefulWidget {
+  const _MobileOrderNotificationCard({
+    super.key,
+    required this.order,
+    required this.extraCount,
+    required this.onTap,
+    required this.onTimeout,
+  });
+
+  static const Duration autoDismissDuration = Duration(seconds: 5);
+
+  final OrderModel order;
+  final int extraCount;
+  final VoidCallback onTap;
+  final VoidCallback onTimeout;
+
+  @override
+  State<_MobileOrderNotificationCard> createState() =>
+      _MobileOrderNotificationCardState();
+}
+
+class _MobileOrderNotificationCardState
+    extends State<_MobileOrderNotificationCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _timerCtrl;
+  bool _timedOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timerCtrl = AnimationController(
+      vsync: this,
+      duration: _MobileOrderNotificationCard.autoDismissDuration,
+    )
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed && !_timedOut && mounted) {
+          _timedOut = true;
+          widget.onTimeout();
+        }
+      })
+      ..forward();
+  }
+
+  @override
+  void dispose() {
+    _timerCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final order = widget.order;
+    final isCashAtCashier = order.statusBayar == PaymentStatus.belumBayar;
+    final statusColor = isCashAtCashier ? PosColors.amber : PosColors.sage;
+    final statusLabel = isCashAtCashier ? 'Bayar di Kasir' : 'QRIS Lunas';
+    final itemsPreview = order.items
+        .take(2)
+        .map((i) => '${i.qty}x ${i.namaMenu}')
+        .join(', ');
+    final moreItemsCount = order.items.length > 2 ? order.items.length - 2 : 0;
+    final maxWidth =
+        (MediaQuery.sizeOf(context).width - 48).clamp(240.0, 340.0);
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(
+          offset: Offset(0, (1 - t) * 16),
+          child: child,
+        ),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Material(
+          color: Colors.white,
+          elevation: 10,
+          shadowColor: PosColors.espresso.withValues(alpha: 0.22),
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onTap,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: statusColor.withValues(alpha: 0.55),
+                  width: 1.4,
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(width: 5, color: statusColor),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 30,
+                                      height: 30,
+                                      decoration: BoxDecoration(
+                                        color:
+                                            statusColor.withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(9),
+                                      ),
+                                      child: Icon(
+                                        Icons.phone_android_rounded,
+                                        size: 17,
+                                        color: statusColor,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              const Flexible(
+                                                child: Text(
+                                                  'Pesanan Baru dari HP',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: PosColors.espresso,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (widget.extraCount > 0) ...[
+                                                const SizedBox(width: 5),
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 1.5,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: PosColors.espresso,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            999),
+                                                  ),
+                                                  child: Text(
+                                                    '+${widget.extraCount} lagi',
+                                                    style: const TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: Colors.white,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                          const SizedBox(height: 1),
+                                          Text(
+                                            '${order.orderNumber} • ${DateFormatter.timeOnly(order.createdAt)}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: PosColors.mutedText,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            statusColor.withValues(alpha: 0.14),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        statusLabel,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: statusColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        order.customerName.trim().isNotEmpty
+                                            ? order.customerName.trim()
+                                            : 'Pelanggan Aplikasi',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: PosColors.espresso,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      CurrencyFormatter.formatIdr(
+                                          order.totalHarga),
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: PosColors.caramel,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  moreItemsCount > 0
+                                      ? '$itemsPreview +$moreItemsCount item lainnya'
+                                      : itemsPreview,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: PosColors.mutedText,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  AnimatedBuilder(
+                    animation: _timerCtrl,
+                    builder: (context, _) {
+                      final remaining =
+                          (1.0 - _timerCtrl.value).clamp(0.0, 1.0);
+                      return LinearProgressIndicator(
+                        key: const ValueKey('mobile_order_alert_timer_line'),
+                        value: remaining,
+                        minHeight: 4,
+                        backgroundColor: statusColor.withValues(alpha: 0.14),
+                        valueColor: AlwaysStoppedAnimation<Color>(statusColor),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

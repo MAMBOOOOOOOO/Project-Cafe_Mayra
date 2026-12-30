@@ -7,6 +7,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../services/thermal_printer_service.dart';
 import '../theme/pos_theme.dart';
 import '../widgets/pos_action_button.dart';
+import '../widgets/quick_create_customer_dialog.dart';
 import '../widgets/staggered_entrance.dart';
 
 /// Represents an unfinished walk-in bill parked temporarily at POS.
@@ -38,6 +39,7 @@ class PosWalkInDraft {
   final List<OrderItem> cart = [];
   final List<ParkedOrder> parkedOrders = [];
   ServiceType serviceType = ServiceType.takeaway;
+  String selectedCustomerId = '';
   String customerName = '';
   String orderNote = '';
   String search = '';
@@ -47,6 +49,7 @@ class PosWalkInDraft {
   void clearOrder() {
     cart.clear();
     serviceType = ServiceType.takeaway;
+    selectedCustomerId = '';
     customerName = '';
     orderNote = '';
   }
@@ -72,8 +75,11 @@ class PosCashierPage extends StatefulWidget {
     required this.settings,
     this.activeBranchId = '',
     required this.orderRepo,
+    this.authService,
+    this.onCreateCustomer,
     this.displayRepo,
     this.draft,
+    this.requestedTabNonce = 0,
   });
 
   final AppUser currentUser;
@@ -85,8 +91,15 @@ class PosCashierPage extends StatefulWidget {
   final CafeSettings settings;
   final String activeBranchId;
   final OrderRepository orderRepo;
+  final AuthService? authService;
+  final Future<AppUser> Function({
+    required String nama,
+    required String whatsapp,
+    required String email,
+  })? onCreateCustomer;
   final CustomerDisplayRepository? displayRepo;
   final PosWalkInDraft? draft;
+  final int requestedTabNonce;
 
   @override
   State<PosCashierPage> createState() => _PosCashierPageState();
@@ -106,7 +119,26 @@ class _PosCashierPageState extends State<PosCashierPage>
   late final TextEditingController _customerNameCtrl;
   late final TextEditingController _noteCtrl;
   Timer? _paidDisplayResetTimer;
+  Timer? _waitingAgeTimer;
   bool _processingPayment = false;
+  final Set<String> _cancelingOrderIds = {};
+  final List<AppUser> _locallyCreatedCustomers = [];
+
+  List<AppUser> get _allCustomers {
+    if (_locallyCreatedCustomers.isEmpty) return widget.customers;
+    final seen = <String>{};
+    final merged = <AppUser>[];
+    for (final c in _locallyCreatedCustomers) {
+      if (seen.add(c.uid)) merged.add(c);
+    }
+    for (final c in widget.customers) {
+      if (seen.add(c.uid)) merged.add(c);
+    }
+    return merged;
+  }
+
+  bool get _canQuickCreateCustomer =>
+      widget.authService != null || widget.onCreateCustomer != null;
 
   List<OrderItem> get _cart => _draft.cart;
   String get _search => _draft.search;
@@ -130,11 +162,28 @@ class _PosCashierPageState extends State<PosCashierPage>
     _searchCtrl = TextEditingController(text: _draft.search);
     _customerNameCtrl = TextEditingController(text: _draft.customerName);
     _noteCtrl = TextEditingController(text: _draft.orderNote);
+    _waitingAgeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && _tabCtrl.index == 1 && _branchWaitingOrders.isNotEmpty) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant PosCashierPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.requestedTabNonce != oldWidget.requestedTabNonce) {
+      final target = _draft.activeTabIndex.clamp(0, 1);
+      if (_tabCtrl.index != target) {
+        _tabCtrl.animateTo(target);
+      }
+    }
   }
 
   @override
   void dispose() {
     _paidDisplayResetTimer?.cancel();
+    _waitingAgeTimer?.cancel();
     _tabCtrl.dispose();
     _searchFocusNode.dispose();
     _catalogScrollCtrl.dispose();
@@ -1891,6 +1940,40 @@ class _PosCashierPageState extends State<PosCashierPage>
     }
   }
 
+  Future<AppUser?> _openQuickCreateCustomer({
+    String initialName = '',
+    bool assignToDraft = true,
+  }) async {
+    final created = await showQuickCreateCustomerDialog(
+      context: context,
+      existingUsers: _allCustomers,
+      authService: widget.authService,
+      onCreateCustomer: widget.onCreateCustomer,
+      initialName: initialName,
+    );
+    if (created == null || !mounted) return null;
+    setState(() {
+      _locallyCreatedCustomers.removeWhere((u) => u.uid == created.uid);
+      _locallyCreatedCustomers.insert(0, created);
+      if (assignToDraft) {
+        _draft.selectedCustomerId = created.uid;
+        _draft.customerName = created.nama;
+        _customerNameCtrl.text = created.nama;
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: PosColors.sage,
+        content: Text(
+          assignToDraft
+              ? 'Akun customer "${created.nama}" berhasil dibuat & dipilih untuk transaksi.'
+              : 'Akun customer "${created.nama}" berhasil dibuat.',
+        ),
+      ),
+    );
+    return created;
+  }
+
   Future<void> _processWalkInPayment({PaymentMethod? initialMethod}) async {
     if (_cart.isEmpty || _processingPayment) return;
     _processingPayment = true;
@@ -1910,6 +1993,7 @@ class _PosCashierPageState extends State<PosCashierPage>
         biayaLayanan: totals.biayaLayanan,
         totalHarga: totals.totalHarga,
         itemCount: itemCount,
+        initialCustomerId: _draft.selectedCustomerId,
         initialCustomerName: _customerNameCtrl.text.trim(),
         initialNote: _noteCtrl.text.trim(),
         initialMethod: initialMethod,
@@ -2190,7 +2274,8 @@ class _PosCashierPageState extends State<PosCashierPage>
                   OrderCalculator.smartCashSuggestions(payableTotal);
 
               final qCust = customerCtrl.text.trim().toLowerCase();
-              final matchedCustomers = widget.customers.where((c) {
+              final allCustomers = _allCustomers;
+              final matchedCustomers = allCustomers.where((c) {
                 if (c.isGuest) return false;
                 if (qCust.isEmpty) return true;
                 return c.nama.toLowerCase().contains(qCust) ||
@@ -2199,7 +2284,7 @@ class _PosCashierPageState extends State<PosCashierPage>
               }).take(8).toList();
               AppUser? selectedCustomerObj;
               if (selectedCustomerId.isNotEmpty) {
-                for (final c in widget.customers) {
+                for (final c in allCustomers) {
                   if (c.uid == selectedCustomerId) {
                     selectedCustomerObj = c;
                     break;
@@ -2386,7 +2471,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         ),
                                       ),
                                     )
-                                  : (widget.customers.isNotEmpty
+                                  : (allCustomers.isNotEmpty
                                       ? IconButton(
                                           icon: Icon(
                                             showCustomerSuggestions
@@ -2400,6 +2485,49 @@ class _PosCashierPageState extends State<PosCashierPage>
                                       : null),
                             ),
                           ),
+                          if (_canQuickCreateCustomer) ...[
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton.icon(
+                                key: const ValueKey(
+                                  'payment_quick_create_customer_btn',
+                                ),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  foregroundColor: PosColors.caramel,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                ),
+                                onPressed: () async {
+                                  final created =
+                                      await _openQuickCreateCustomer(
+                                    initialName: customerCtrl.text.trim(),
+                                    assignToDraft: false,
+                                  );
+                                  if (created == null || !ctx.mounted) return;
+                                  setDialogState(() {
+                                    selectedCustomerId = created.uid;
+                                    customerCtrl.text = created.nama;
+                                    showCustomerSuggestions = false;
+                                  });
+                                },
+                                icon: const Icon(
+                                  Icons.person_add_alt_1_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text(
+                                  '+ Buat Akun Customer Baru',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                           if (showCustomerSuggestions) ...[
                             const SizedBox(height: 6),
                             Material(
@@ -2416,7 +2544,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                                         vertical: 12,
                                       ),
                                       child: Text(
-                                        widget.customers.isEmpty
+                                        allCustomers.isEmpty
                                             ? 'Belum ada akun customer terdaftar.'
                                             : 'Akun customer tidak ditemukan.',
                                         style: const TextStyle(
@@ -3255,6 +3383,40 @@ class _PosCashierPageState extends State<PosCashierPage>
                   ),
                 ),
               ),
+              if (_canQuickCreateCustomer) ...[
+                const SizedBox(width: 10),
+                Tooltip(
+                  message: 'Buat Akun Customer Cepat',
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('pos_quick_create_customer_btn'),
+                    onPressed: () => _openQuickCreateCustomer(),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: PosColors.espresso,
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: PosColors.border),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: compactPane ? 10 : 14,
+                        vertical: 14,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(
+                      Icons.person_add_alt_1_rounded,
+                      size: 18,
+                      color: PosColors.caramel,
+                    ),
+                    label: Text(
+                      compactPane ? 'Akun' : 'Buat Akun',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 10),
@@ -3740,6 +3902,57 @@ class _PosCashierPageState extends State<PosCashierPage>
             ],
           ),
           const SizedBox(height: 6),
+          if (_draft.selectedCustomerId.isNotEmpty) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: PosColors.sage.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: PosColors.sage.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.badge_outlined,
+                    size: 16,
+                    color: PosColors.sage,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      'Customer: ${_draft.customerName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: PosColors.espresso,
+                      ),
+                    ),
+                  ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => setState(() {
+                      _draft.selectedCustomerId = '';
+                      _draft.customerName = '';
+                      _customerNameCtrl.clear();
+                    }),
+                    child: const Padding(
+                      padding: EdgeInsets.all(2),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 15,
+                        color: PosColors.mutedText,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
           Expanded(
             child: _cart.isEmpty
                 ? Center(
@@ -3865,6 +4078,176 @@ class _PosCashierPageState extends State<PosCashierPage>
     );
   }
 
+  Future<void> _cancelAndroidWaitingOrder(OrderModel order) async {
+    if (_cancelingOrderIds.contains(order.orderId)) return;
+
+    const presetReasons = [
+      'Pelanggan batal / tidak datang ke kasir',
+      'Pesanan terindikasi spam / iseng',
+      'Pesanan duplikat / salah pesan',
+    ];
+    String selectedReason = presetReasons.first;
+    final customNoteCtrl = TextEditingController();
+
+    final confirmedReason = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _OwnedControllersHost(
+        controllers: [customNoteCtrl],
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.cancel_outlined, color: PosColors.danger),
+                SizedBox(width: 8),
+                Expanded(child: Text('Batalkan Pesanan Bayar di Kasir?')),
+              ],
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: PosColors.softCream,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: PosColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${order.orderNumber} • ${order.customerName}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                              color: PosColors.espresso,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${order.items.map((i) => '${i.qty}x ${i.namaMenu}').join(', ')} • ${CurrencyFormatter.formatIdr(order.totalHarga)}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: PosColors.mutedText,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Pilih alasan pembatalan:',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: PosColors.espresso,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: presetReasons.map((reason) {
+                        final isSelected = selectedReason == reason;
+                        return ChoiceChip(
+                          label: Text(
+                            reason,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          selected: isSelected,
+                          onSelected: (_) =>
+                              setDlg(() => selectedReason = reason),
+                        );
+                      }).toList(),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: customNoteCtrl,
+                      inputFormatters: InputValidators.maxLength(120),
+                      decoration: const InputDecoration(
+                        labelText: 'Catatan tambahan (opsional)',
+                        hintText: 'Contoh: sudah ditunggu >15 menit',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Stok bahan baku tidak terpotong karena pesanan belum dibayar. Akun pelanggan akan dikenai jeda 3 menit sebelum bisa memesan "Bayar di Kasir" lagi.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: PosColors.mutedText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Kembali'),
+              ),
+              FilledButton.icon(
+                key: const ValueKey('confirm_cancel_waiting_order_btn'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: PosColors.danger,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () {
+                  final extra = customNoteCtrl.text.trim();
+                  final finalReason =
+                      extra.isEmpty ? selectedReason : '$selectedReason ($extra)';
+                  Navigator.pop(ctx, finalReason);
+                },
+                icon: const Icon(Icons.cancel_outlined, size: 17),
+                label: const Text('Ya, Batalkan Pesanan'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || confirmedReason == null) return;
+
+    setState(() => _cancelingOrderIds.add(order.orderId));
+    try {
+      final canceled = await widget.orderRepo.cancelWaitingOrder(
+        order: order,
+        authorizedBy: widget.currentUser.nama.trim().isNotEmpty
+            ? widget.currentUser.nama.trim()
+            : widget.currentUser.uid,
+        reason: confirmedReason,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: canceled ? PosColors.espresso : PosColors.amber,
+          content: Text(
+            canceled
+                ? 'Pesanan ${order.orderNumber} berhasil dibatalkan.'
+                : 'Pesanan ${order.orderNumber} sudah diproses atau dibatalkan sebelumnya.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PosColors.danger,
+          content: Text('Gagal membatalkan pesanan: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _cancelingOrderIds.remove(order.orderId));
+      }
+    }
+  }
+
   Widget _buildWaitingAndroidOrdersTab() {
     final waitingOrders = _branchWaitingOrders;
     if (waitingOrders.isEmpty) {
@@ -3880,6 +4263,7 @@ class _PosCashierPageState extends State<PosCashierPage>
         final cmp = a.createdAt.compareTo(b.createdAt);
         return cmp != 0 ? cmp : a.orderNumber.compareTo(b.orderNumber);
       });
+    final now = DateTime.now();
     return ListView.separated(
       padding: const EdgeInsets.all(16),
       itemCount: fifoWaiting.length,
@@ -3887,78 +4271,137 @@ class _PosCashierPageState extends State<PosCashierPage>
       itemBuilder: (_, idx) {
         final order = fifoWaiting[idx];
         final queuePos = idx + 1;
+        final waitMinutes =
+            now.difference(order.createdAt).inMinutes.clamp(0, 9999);
+        final isStale = waitMinutes >=
+            OrderRepository.unpaidCashExpiryWarning.inMinutes;
+        final isCanceling = _cancelingOrderIds.contains(order.orderId);
         return Card(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: isStale
+                  ? PosColors.danger.withValues(alpha: 0.5)
+                  : PosColors.border,
+              width: isStale ? 1.4 : 1,
+            ),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: queuePos == 1
-                                  ? PosColors.caramel
-                                  : PosColors.softCream,
-                              borderRadius: BorderRadius.circular(12),
-                              border: queuePos == 1
-                                  ? null
-                                  : Border.all(color: PosColors.border),
-                            ),
-                            child: Text(
-                              queuePos == 1 ? '#1 FIFO' : '#$queuePos',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: queuePos == 1
-                                    ? Colors.white
-                                    : PosColors.mutedText,
-                              ),
-                            ),
+            child: LayoutBuilder(
+              builder: (context, cardConstraints) {
+                final stacked = cardConstraints.maxWidth < 560;
+                final details = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
                           ),
-                          Text(
-                            order.orderNumber,
-                            style: const TextStyle(
+                          decoration: BoxDecoration(
+                            color: queuePos == 1
+                                ? PosColors.caramel
+                                : PosColors.softCream,
+                            borderRadius: BorderRadius.circular(12),
+                            border: queuePos == 1
+                                ? null
+                                : Border.all(color: PosColors.border),
+                          ),
+                          child: Text(
+                            queuePos == 1 ? '#1 FIFO' : '#$queuePos',
+                            style: TextStyle(
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              fontSize: 16,
+                              color: queuePos == 1
+                                  ? Colors.white
+                                  : PosColors.mutedText,
                             ),
                           ),
-                          Chip(
-                            label: Text(order.tipeLayanan.label),
-                            visualDensity: VisualDensity.compact,
+                        ),
+                        Text(
+                          order.orderNumber,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16,
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Pelanggan: ${order.customerName} • ${DateFormatter.timeOnly(order.createdAt)}',
-                        style: const TextStyle(color: PosColors.mutedText),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        order.items
-                            .map((i) => '${i.qty}x ${i.namaMenu}')
-                            .join(', '),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                        ),
+                        Chip(
+                          label: Text(order.tipeLayanan.label),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: (isStale ? PosColors.danger : PosColors.amber)
+                                .withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: (isStale
+                                      ? PosColors.danger
+                                      : PosColors.amber)
+                                  .withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isStale
+                                    ? Icons.warning_amber_rounded
+                                    : Icons.schedule_rounded,
+                                size: 12,
+                                color: isStale
+                                    ? PosColors.danger
+                                    : PosColors.amber,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                isStale
+                                    ? 'Lewat $waitMinutes mnt • Potensi Batal'
+                                    : 'Menunggu $waitMinutes mnt',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: isStale
+                                      ? PosColors.danger
+                                      : PosColors.amber,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'Pelanggan: ${order.customerName} • ${DateFormatter.timeOnly(order.createdAt)}',
+                      style: const TextStyle(color: PosColors.mutedText),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      order.items
+                          .map((i) => '${i.qty}x ${i.namaMenu}')
+                          .join(', '),
+                    ),
+                  ],
+                );
+                final actions = Column(
+                  crossAxisAlignment: stacked
+                      ? CrossAxisAlignment.stretch
+                      : CrossAxisAlignment.end,
                   children: [
                     Text(
                       CurrencyFormatter.formatIdr(order.totalHarga),
+                      textAlign: stacked ? TextAlign.left : TextAlign.right,
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w700,
@@ -3966,14 +4409,64 @@ class _PosCashierPageState extends State<PosCashierPage>
                       ),
                     ),
                     const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: () => _confirmAndroidWaitingOrder(order),
-                      icon: const Icon(Icons.check_circle_outline),
-                      label: const Text('Proses Pembayaran'),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment:
+                          stacked ? WrapAlignment.start : WrapAlignment.end,
+                      children: [
+                        OutlinedButton.icon(
+                          key: ValueKey('cancel_waiting_${order.orderId}'),
+                          onPressed: isCanceling
+                              ? null
+                              : () => _cancelAndroidWaitingOrder(order),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: PosColors.danger,
+                            side: BorderSide(
+                              color: PosColors.danger.withValues(alpha: 0.55),
+                            ),
+                          ),
+                          icon: isCanceling
+                              ? const SizedBox(
+                                  width: 15,
+                                  height: 15,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: PosColors.danger,
+                                  ),
+                                )
+                              : const Icon(Icons.cancel_outlined, size: 17),
+                          label: const Text('Cancel'),
+                        ),
+                        FilledButton.icon(
+                          onPressed: isCanceling
+                              ? null
+                              : () => _confirmAndroidWaitingOrder(order),
+                          icon: const Icon(Icons.check_circle_outline),
+                          label: const Text('Proses Pembayaran'),
+                        ),
+                      ],
                     ),
                   ],
-                ),
-              ],
+                );
+                if (stacked) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      details,
+                      const SizedBox(height: 12),
+                      actions,
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: details),
+                    const SizedBox(width: 12),
+                    actions,
+                  ],
+                );
+              },
             ),
           ),
         );

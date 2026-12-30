@@ -146,6 +146,40 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
     }
   }
 
+  Future<void> _checkAllItems(OrderModel order) async {
+    if (order.statusPesanan != OrderStatus.diproses) return;
+    final baseItems = _optimisticItems[order.orderId] ?? order.items;
+    if (baseItems.every((item) => item.remainingQty == 0)) return;
+
+    final updated = baseItems
+        .map((item) => item.copyWith(doneQty: item.qty))
+        .toList();
+
+    setState(() {
+      _optimisticItems[order.orderId] = updated;
+    });
+
+    try {
+      if (widget.onChecklistSave != null) {
+        await widget.onChecklistSave!(order, updated);
+      } else {
+        await widget.orderRepo?.updateOrderItemsChecklist(
+          order.orderId,
+          updated,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _optimisticItems.remove(order.orderId));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PosColors.danger,
+          content: Text('Gagal menceklis semua item: $e'),
+        ),
+      );
+    }
+  }
+
   Future<void> _advanceOrderStatus(
     OrderModel order,
     OrderStatus nextStatus,
@@ -338,6 +372,7 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                           showFifoBadges: true,
                           enforceFifoStart: true,
                           onUpdateItemDone: _updateItemDoneQty,
+                          onCheckAllItems: _checkAllItems,
                           onAdvanceStatus: _advanceOrderStatus,
                         ),
                       ),
@@ -358,6 +393,7 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                           showFifoBadges: true,
                           enforceFifoStart: false,
                           onUpdateItemDone: _updateItemDoneQty,
+                          onCheckAllItems: _checkAllItems,
                           onAdvanceStatus: _advanceOrderStatus,
                         ),
                       ),
@@ -378,6 +414,7 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                           showFifoBadges: false,
                           enforceFifoStart: false,
                           onUpdateItemDone: _updateItemDoneQty,
+                          onCheckAllItems: _checkAllItems,
                           onAdvanceStatus: _advanceOrderStatus,
                         ),
                       ),
@@ -414,6 +451,7 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                               showFifoBadges: true,
                               enforceFifoStart: true,
                               onUpdateItemDone: _updateItemDoneQty,
+                              onCheckAllItems: _checkAllItems,
                               onAdvanceStatus: _advanceOrderStatus,
                             ),
                             _QueueColumn(
@@ -431,6 +469,7 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                               showFifoBadges: true,
                               enforceFifoStart: false,
                               onUpdateItemDone: _updateItemDoneQty,
+                              onCheckAllItems: _checkAllItems,
                               onAdvanceStatus: _advanceOrderStatus,
                             ),
                             _QueueColumn(
@@ -448,6 +487,7 @@ class _BaristaQueuePageState extends State<BaristaQueuePage> {
                               showFifoBadges: false,
                               enforceFifoStart: false,
                               onUpdateItemDone: _updateItemDoneQty,
+                              onCheckAllItems: _checkAllItems,
                               onAdvanceStatus: _advanceOrderStatus,
                             ),
                           ],
@@ -481,6 +521,7 @@ class _QueueColumn extends StatelessWidget {
     required this.showFifoBadges,
     required this.enforceFifoStart,
     required this.onUpdateItemDone,
+    required this.onCheckAllItems,
     required this.onAdvanceStatus,
   });
 
@@ -499,6 +540,7 @@ class _QueueColumn extends StatelessWidget {
   final bool enforceFifoStart;
   final Future<void> Function(OrderModel order, int itemIndex, int nextDoneQty)
       onUpdateItemDone;
+  final Future<void> Function(OrderModel order) onCheckAllItems;
   final Future<void> Function(OrderModel order, OrderStatus nextStatus)
       onAdvanceStatus;
 
@@ -558,6 +600,7 @@ class _QueueColumn extends StatelessWidget {
                         queuePosition: queuePos,
                         enforceFifoStart: enforceFifoStart,
                         onUpdateItemDone: onUpdateItemDone,
+                        onCheckAllItems: onCheckAllItems,
                         onAdvanceStatus: onAdvanceStatus,
                       );
                     },
@@ -584,6 +627,7 @@ class _BaristaOrderCard extends StatelessWidget {
     required this.queuePosition,
     required this.enforceFifoStart,
     required this.onUpdateItemDone,
+    required this.onCheckAllItems,
     required this.onAdvanceStatus,
   });
 
@@ -601,6 +645,7 @@ class _BaristaOrderCard extends StatelessWidget {
   final bool enforceFifoStart;
   final Future<void> Function(OrderModel order, int itemIndex, int nextDoneQty)
       onUpdateItemDone;
+  final Future<void> Function(OrderModel order) onCheckAllItems;
   final Future<void> Function(OrderModel order, OrderStatus nextStatus)
       onAdvanceStatus;
 
@@ -900,14 +945,47 @@ class _BaristaOrderCard extends StatelessWidget {
                     color: PosColors.amber,
                   ),
                   const SizedBox(width: 5),
-                  Text(
-                    'Belum Dibuat (${order.remainingUnitsCount})',
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: PosColors.espresso,
+                  Expanded(
+                    child: Text(
+                      'Belum Dibuat (${order.remainingUnitsCount})',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: PosColors.espresso,
+                      ),
                     ),
                   ),
+                  if (interactiveChecklist)
+                    TextButton.icon(
+                      key: ValueKey('check_all_items_${order.orderId}'),
+                      onPressed: () => onCheckAllItems(order),
+                      style: TextButton.styleFrom(
+                        foregroundColor: PosColors.caramel,
+                        backgroundColor:
+                            PosColors.caramel.withValues(alpha: 0.1),
+                        side: BorderSide(
+                          color: PosColors.caramel.withValues(alpha: 0.35),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                      icon: const Icon(Icons.done_all_rounded, size: 13.5),
+                      label: const Text(
+                        'Ceklis Semua',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
                 ],
               ),
               const SizedBox(height: 6),
@@ -971,29 +1049,50 @@ class _BaristaOrderCard extends StatelessWidget {
                                 ],
                               ),
                             ),
-                            if (interactiveChecklist && rem > 1)
-                              TextButton(
-                                style: TextButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
+                            if (interactiveChecklist && rem > 1) ...[
+                              const SizedBox(width: 8),
+                              Tooltip(
+                                message: 'Tandai semua $rem porsi selesai',
+                                child: TextButton.icon(
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: PosColors.espresso,
+                                    backgroundColor: PosColors.softCream,
+                                    side: BorderSide(
+                                      color: PosColors.caramel
+                                          .withValues(alpha: 0.45),
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
                                   ),
-                                  minimumSize: Size.zero,
-                                ),
-                                onPressed: () => onUpdateItemDone(
-                                  order,
-                                  entry.index,
-                                  item.qty,
-                                ),
-                                child: const Text(
-                                  'Semua',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
+                                  onPressed: () => onUpdateItemDone(
+                                    order,
+                                    entry.index,
+                                    item.qty,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.done_all_rounded,
+                                    size: 13,
+                                    color: PosColors.caramel,
+                                  ),
+                                  label: const Text(
+                                    'Semua',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                               ),
+                            ],
                           ],
                         ),
                       ),
@@ -1160,16 +1259,19 @@ class _BaristaOrderCard extends StatelessWidget {
                           final lockedByChecklist =
                               nextStatus == OrderStatus.selesai && !isComplete;
                           final isDisabled = lockedByFifo || lockedByChecklist;
+                          final showConfirmReady =
+                              isComplete && nextStatus == OrderStatus.selesai;
                           return Tooltip(
                             message: lockedByFifo
                                 ? 'Antrean FIFO: proses #1 terlebih dahulu'
                                 : lockedByChecklist
-                                    ? 'Centang semua item hingga 100% sebelum melanjutkan ke Siap Diambil'
+                                    ? 'Centang semua item (atau tekan Ceklis Semua) sebelum konfirmasi selesai'
                                     : '',
-                            child: FilledButton(
+                            child: FilledButton.icon(
+                              key: ValueKey('advance_order_${order.orderId}'),
                               style: FilledButton.styleFrom(
                                 backgroundColor:
-                                    isComplete ? PosColors.sage : accent,
+                                    showConfirmReady ? PosColors.sage : accent,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 14,
                                   vertical: 10,
@@ -1178,17 +1280,23 @@ class _BaristaOrderCard extends StatelessWidget {
                               onPressed: isDisabled
                                   ? null
                                   : () => onAdvanceStatus(order, nextStatus!),
-                              child: FittedBox(
+                              icon: Icon(
+                                showConfirmReady
+                                    ? Icons.check_circle_rounded
+                                    : lockedByChecklist
+                                        ? Icons.hourglass_bottom_rounded
+                                        : Icons.play_arrow_rounded,
+                                size: 16,
+                              ),
+                              label: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: Text(
                                   lockedByFifo
                                       ? 'Antre (#$queuePosition)'
                                       : lockedByChecklist
-                                          ? 'Ceklis Semua ($pct%)'
-                                          : isComplete &&
-                                                  nextStatus ==
-                                                      OrderStatus.selesai
-                                              ? '$actionLabel (100%)'
+                                          ? 'Belum Semua Siap ($pct%)'
+                                          : showConfirmReady
+                                              ? 'Konfirmasi Siap Diambil'
                                               : actionLabel!,
                                 ),
                               ),

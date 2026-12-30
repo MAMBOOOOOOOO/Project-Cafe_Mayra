@@ -468,13 +468,32 @@ void main() {
         integrated.menus.every((m) => m.branchId == 'cabang_utama'),
         isTrue,
       );
-      // Debug catalog is beverages-only with Kopi Kenangan-style plastic cup assets
+      // Debug catalog includes beverages (with Kopi Kenangan-style cup assets) and food/pastry items
       expect(
         integrated.menus.every(
+          (m) => m.gambarUrl.startsWith('asset:assets/debug_menus/'),
+        ),
+        isTrue,
+      );
+      expect(
+        integrated.menus.any((m) => m.hasCategory('Makanan Berat')),
+        isTrue,
+      );
+      expect(
+        integrated.menus.any((m) => m.hasCategory('Snack & Pastry')),
+        isTrue,
+      );
+      // Food items carry takeaway packaging (Paper Bowl / Paper Box) and no drink Ukuran/Temperatur
+      final foodMenus = integrated.menus.where(
+        (m) => m.hasCategory('Makanan Berat') || m.hasCategory('Snack & Pastry'),
+      );
+      expect(foodMenus.length, 6);
+      expect(
+        foodMenus.every(
           (m) =>
-              !m.hasCategory('Makanan Berat') &&
-              !m.hasCategory('Pastry & Snack') &&
-              m.gambarUrl.startsWith('asset:assets/debug_menus/'),
+              (m.requiredGroups == null || m.requiredGroups!.isEmpty) &&
+              m.hasTakeawayPackaging &&
+              m.resep.isNotEmpty,
         ),
         isTrue,
       );
@@ -2240,13 +2259,14 @@ void main() {
         isTrue,
       );
 
-      // Debug bundle contains beverages only (no Makanan Berat or Pastry & Snack)
+      // Debug bundle includes both beverages and food/pastry items with local debug assets
       expect(
-        bundle.menus.any(
-          (m) =>
-              m.hasCategory('Makanan Berat') || m.hasCategory('Pastry & Snack'),
-        ),
-        isFalse,
+        bundle.menus.any((m) => m.hasCategory('Makanan Berat')),
+        isTrue,
+      );
+      expect(
+        bundle.menus.any((m) => m.hasCategory('Snack & Pastry')),
+        isTrue,
       );
       expect(
         bundle.menus.every(
@@ -2254,6 +2274,73 @@ void main() {
         ),
         isTrue,
       );
+
+      // Verify food menu deducts base recipe + food add-on + Takeaway Paper Bowl (and NOT on Dine-In)
+      final katsu = bundle.menus.firstWhere(
+        (m) => m.nama.contains('Chicken Katsu Mentai'),
+      );
+      final katsuTakeawayOrder = OrderModel(
+        orderId: 'ord_katsu_ta',
+        orderNumber: 'TRX-3012-2026-888',
+        customerId: 'c1',
+        customerName: 'Tester',
+        kasirId: 'k1',
+        tipeOrder: OrderType.posWeb,
+        tipeLayanan: ServiceType.takeaway,
+        items: [
+          OrderItem(
+            menuId: katsu.menuId,
+            namaMenu: katsu.nama,
+            hargaSatuan: katsu.harga,
+            qty: 1,
+            selectedAddons: const ['Level Pedas: Pedas', 'Topping Makanan: Extra Keju Leleh'],
+          ),
+        ],
+        subtotal: katsu.harga,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: katsu.harga,
+        metodeBayar: PaymentMethod.qris,
+        uangDiterima: katsu.harga,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.menunggu,
+        createdAt: DateTime(2026, 12, 30),
+      );
+      final katsuTakeawayUsage = OrderRepository.computeInventoryUsage(
+        katsuTakeawayOrder,
+        bundle.menus,
+        settings: seededSettings,
+      );
+      final katsuDineInOrder = OrderModel(
+        orderId: 'ord_katsu_di',
+        orderNumber: 'TRX-3012-2026-889',
+        customerId: 'c1',
+        customerName: 'Tester',
+        kasirId: 'k1',
+        tipeOrder: OrderType.posWeb,
+        tipeLayanan: ServiceType.dineIn,
+        items: katsuTakeawayOrder.items,
+        subtotal: katsu.harga,
+        diskon: 0,
+        pajak: 0,
+        biayaLayanan: 0,
+        totalHarga: katsu.harga,
+        metodeBayar: PaymentMethod.qris,
+        uangDiterima: katsu.harga,
+        kembalian: 0,
+        statusBayar: PaymentStatus.lunas,
+        statusPesanan: OrderStatus.menunggu,
+        createdAt: DateTime(2026, 12, 30),
+      );
+      final katsuDineInUsage = OrderRepository.computeInventoryUsage(
+        katsuDineInOrder,
+        bundle.menus,
+        settings: seededSettings,
+      );
+      expect(katsuTakeawayUsage[katsu.takeawayPackagingInventoryItemId], 1);
+      expect(katsuDineInUsage[katsu.takeawayPackagingInventoryItemId], isNull);
 
       // Verify full stock deduction on a debug drink (base recipe + Medium extra + cup + Ice + Level Gula + Topping)
       final kopiSusu = bundle.menus.firstWhere(
@@ -2401,11 +2488,11 @@ void main() {
       final samples = DebugResetService.buildSampleInventory(nowOverride: now);
       expect(
         samples.where((i) => i.kategori == InventoryCategory.kemasan).length,
-        5,
+        7,
       );
       expect(
         samples.where((i) => i.kategori == InventoryCategory.bahanBaku).length,
-        greaterThan(15),
+        greaterThan(25),
       );
     });
 
@@ -3855,6 +3942,105 @@ void main() {
 
       // Chocolate menu uses local_cafe_outlined (not tea bag emoji_food_beverage_outlined)
       expect(settings.iconForMenu(icedChoco), Icons.local_cafe_outlined);
+    });
+
+    test('OrderRepository.evaluateCashAtCashierEligibility enforces 1 active unpaid limit & post-cancel cooldown', () {
+      final now = DateTime(2026, 12, 30, 14, 0, 0);
+
+      OrderModel makeMobileOrder({
+        required String id,
+        required PaymentStatus statusBayar,
+        required DateTime createdAt,
+        DateTime? updatedAt,
+        double uangDiterima = 0,
+      }) =>
+          OrderModel(
+            orderId: id,
+            orderNumber: 'TRX-3012-2026-$id',
+            customerId: 'cust_1',
+            customerName: 'Test',
+            kasirId: '',
+            tipeOrder: OrderType.appAndroid,
+            tipeLayanan: ServiceType.takeaway,
+            items: const [
+              OrderItem(
+                menuId: 'm1',
+                namaMenu: 'Iced Americano',
+                hargaSatuan: 19000,
+                qty: 1,
+              ),
+            ],
+            subtotal: 19000,
+            diskon: 0,
+            pajak: 1900,
+            biayaLayanan: 0,
+            totalHarga: 20900,
+            metodeBayar: PaymentMethod.tunai,
+            uangDiterima: uangDiterima,
+            kembalian: 0,
+            statusBayar: statusBayar,
+            statusPesanan: OrderStatus.menunggu,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+          );
+
+      // 1) Clean history -> allowed
+      final clean = OrderRepository.evaluateCashAtCashierEligibility(
+        [
+          makeMobileOrder(
+            id: '001',
+            statusBayar: PaymentStatus.lunas,
+            uangDiterima: 20900,
+            createdAt: now.subtract(const Duration(minutes: 5)),
+          ),
+        ],
+        now: now,
+      );
+      expect(clean.isAllowed, isTrue);
+
+      // 2) Active unpaid Bayar di Kasir -> blocked
+      final withUnpaid = OrderRepository.evaluateCashAtCashierEligibility(
+        [
+          makeMobileOrder(
+            id: '002',
+            statusBayar: PaymentStatus.belumBayar,
+            createdAt: now.subtract(const Duration(minutes: 1)),
+          ),
+        ],
+        now: now,
+      );
+      expect(withUnpaid.isAllowed, isFalse);
+      expect(withUnpaid.activeUnpaidOrder?.orderId, '002');
+
+      // 3) Recently canceled/voided unpaid order (90s ago) -> cooldown remaining ~90s
+      final recentVoid = OrderRepository.evaluateCashAtCashierEligibility(
+        [
+          makeMobileOrder(
+            id: '003',
+            statusBayar: PaymentStatus.voided,
+            createdAt: now.subtract(const Duration(minutes: 5)),
+            updatedAt: now.subtract(const Duration(seconds: 90)),
+          ),
+        ],
+        now: now,
+      );
+      expect(recentVoid.isAllowed, isFalse);
+      expect(recentVoid.activeUnpaidOrder, isNull);
+      expect(recentVoid.cooldownSecondsRemaining, 90);
+
+      // 4) Older canceled unpaid order (4 min ago > 3 min cooldown) -> allowed again
+      final oldVoid = OrderRepository.evaluateCashAtCashierEligibility(
+        [
+          makeMobileOrder(
+            id: '004',
+            statusBayar: PaymentStatus.voided,
+            createdAt: now.subtract(const Duration(minutes: 10)),
+            updatedAt: now.subtract(const Duration(minutes: 4)),
+          ),
+        ],
+        now: now,
+      );
+      expect(oldVoid.isAllowed, isTrue);
     });
   });
 }
