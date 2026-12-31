@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,16 +7,24 @@ import 'package:intl/intl.dart';
 import '../services/manager_ai_service.dart';
 import '../theme/pos_theme.dart';
 
+enum _AiSidebarSection { chat, koleksi, gambar }
+
 class _QuickPromptItem {
   const _QuickPromptItem({
     required this.title,
+    required this.subtitle,
+    required this.category,
     required this.prompt,
     required this.icon,
+    this.toolMode = ManagerAiToolMode.none,
   });
 
   final String title;
+  final String subtitle;
+  final String category;
   final String prompt;
   final IconData icon;
+  final ManagerAiToolMode toolMode;
 }
 
 class ManagerAiChatPage extends StatefulWidget {
@@ -30,6 +39,7 @@ class ManagerAiChatPage extends StatefulWidget {
     this.activeBranchId = '',
     this.backend,
     this.historyStore,
+    this.onPickFile,
   });
 
   final AppUser currentUser;
@@ -41,6 +51,7 @@ class ManagerAiChatPage extends StatefulWidget {
   final String activeBranchId;
   final ManagerAiChatBackend? backend;
   final ManagerAiHistoryStore? historyStore;
+  final Future<PickedAiFile?> Function(String accept)? onPickFile;
 
   @override
   State<ManagerAiChatPage> createState() => _ManagerAiChatPageState();
@@ -48,42 +59,76 @@ class ManagerAiChatPage extends StatefulWidget {
 
 class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
   static final DateFormat _shortDateFmt = DateFormat('dd MMM, HH:mm');
-  static const List<_QuickPromptItem> _quickPrompts = [
+
+  static const List<_QuickPromptItem> _promptLibrary = [
     _QuickPromptItem(
       title: 'Ringkasan omzet & laba',
+      subtitle: 'Bandingkan hari ini vs 7 hari & 30 hari + 3 aksi cepat',
+      category: 'Keuangan & HPP',
       prompt:
           'Berikan ringkasan performa omzet, estimasi HPP, laba kotor, dan margin hari ini dibanding 7 hari dan 30 hari terakhir. Berikan 3 saran konkret untuk meningkatkan penjualan.',
       icon: Icons.trending_up_rounded,
+      toolMode: ManagerAiToolMode.businessAnalysis,
     ),
     _QuickPromptItem(
       title: 'Prioritas restock kritis',
+      subtitle: 'Urutkan bahan baku & kemasan yang hampir habis',
+      category: 'Stok & Operasional',
       prompt:
           'Cek daftar bahan baku dan kemasan yang habis atau menipis saat ini. Urutkan prioritas belanja restock dan sebutkan menu apa yang terdampak.',
       icon: Icons.inventory_2_outlined,
     ),
     _QuickPromptItem(
       title: 'Ide promo menu sepi',
+      subtitle: 'Strategi bundling & diskon untuk mendongkrak menu lambat',
+      category: 'Marketing & Promo',
       prompt:
           'Bandingkan menu paling laris dan paling sepi dalam 30 hari terakhir. Rekomendasikan strategi promo atau bundling yang pas untuk mendongkrak menu yang kurang laku.',
       icon: Icons.local_offer_outlined,
+      toolMode: ManagerAiToolMode.promoCreator,
     ),
     _QuickPromptItem(
       title: 'Audit margin & HPP',
+      subtitle: 'Temukan menu bermargin tipis & efisiensi resep',
+      category: 'Keuangan & HPP',
       prompt:
           'Analisis daftar menu dengan margin HPP terendah vs tertinggi. Menu mana yang perlu penyesuaian harga jual atau efisiensi resep?',
       icon: Icons.calculate_outlined,
+      toolMode: ManagerAiToolMode.businessAnalysis,
     ),
     _QuickPromptItem(
       title: 'Strategi repeat order',
+      subtitle: 'Konversi pengunjung Walk-in ke member aplikasi aktif',
+      category: 'Marketing & Promo',
       prompt:
           'Lihat data member aplikasi dan perbandingan order Walk-in vs Aplikasi HP. Buat strategi retensi praktis untuk meningkatkan repeat order minggu ini.',
       icon: Icons.people_outline_rounded,
     ),
     _QuickPromptItem(
       title: 'Briefing shift hari ini',
+      subtitle: 'Poin arahan singkat kasir & barista sebelum buka',
+      category: 'Stok & Operasional',
       prompt:
           'Buatkan poin briefing singkat untuk tim kasir dan barista hari ini berdasarkan kondisi stok, antrean, dan menu unggulan cabang saat ini.',
       icon: Icons.assignment_outlined,
+    ),
+    _QuickPromptItem(
+      title: 'Tren minuman kopi terbaru',
+      subtitle: 'Cari tren kafe populer di Indonesia lewat Google Search',
+      category: 'Riset Pasar',
+      prompt:
+          'Cari tren minuman kopi dan pastry kafe yang sedang viral di Indonesia tahun ini, lalu sarankan 2 menu baru yang cocok untuk Cafe Mayra.',
+      icon: Icons.travel_explore_rounded,
+      toolMode: ManagerAiToolMode.googleSearch,
+    ),
+    _QuickPromptItem(
+      title: 'Poster promo akhir pekan',
+      subtitle: 'Generate visual poster minuman signature Cafe Mayra',
+      category: 'Visual & Konten',
+      prompt:
+          'Poster promosi kopi signature Iced Aren Latte Cafe Mayra bergaya editorial hangat, cangkir es kopi dengan tetesan embun, latar kayu krem estetik, pencahayaan pagi alami.',
+      icon: Icons.image_outlined,
+      toolMode: ManagerAiToolMode.generateImage,
     ),
   ];
 
@@ -93,18 +138,34 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
       widget.historyStore ?? const LocalManagerAiHistoryStore();
 
   final TextEditingController _inputCtrl = TextEditingController();
+  final TextEditingController _sidebarSearchCtrl = TextEditingController();
+  final FocusNode _inputFocus = FocusNode();
   final ScrollController _scrollCtrl = SmoothScrollController();
+
   final List<ManagerAiMessageRecord> _messages = [];
   List<ManagerAiChatThread> _threads = [];
   String? _activeThreadId;
-  bool _showHistoryPanel = true;
+
+  // Sidebar & navigation state
+  bool _sidebarExpanded = true;
+  bool _mobileDrawerOpen = false;
+  bool _showSidebarSearch = false;
+  String _sidebarSearchQuery = '';
+  _AiSidebarSection _activeSection = _AiSidebarSection.chat;
   bool _showLiveDataBar = false;
+
+  // Composer "+" menu, tool modes & attachments
+  bool _showPlusMenu = false;
+  bool _showReportSubmenu = false;
+  bool _showMoreToolsSubmenu = false;
+  ManagerAiToolMode _activeToolMode = ManagerAiToolMode.none;
+  final List<ManagerAiAttachment> _pendingAttachments = [];
   List<String> _typingSuggestions = const [];
 
   late ManagerCafeContextSnapshot _snapshot;
   String _selectedModelId = ManagerAiModelOption.defaultModelId;
   bool _isSending = false;
-  StreamSubscription<String>? _activeSub;
+  StreamSubscription<ManagerAiStreamEvent>? _activeSub;
 
   @override
   void initState() {
@@ -114,6 +175,12 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
       _historyStore.loadThreads(widget.currentUser.uid),
     );
     _inputCtrl.addListener(_onInputChanged);
+    _sidebarSearchCtrl.addListener(() {
+      final q = _sidebarSearchCtrl.text.trim();
+      if (q != _sidebarSearchQuery) {
+        setState(() => _sidebarSearchQuery = q);
+      }
+    });
   }
 
   void _onInputChanged() {
@@ -123,8 +190,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
             _inputCtrl.text,
             _snapshot,
           );
-    if (_listEquals(next, _typingSuggestions) &&
-        _inputCtrl.text.isNotEmpty) {
+    if (_listEquals(next, _typingSuggestions) && _inputCtrl.text.isNotEmpty) {
       setState(() {});
       return;
     }
@@ -158,6 +224,8 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
       _isSending = false;
       _activeThreadId = null;
       _messages.clear();
+      _pendingAttachments.clear();
+      _activeToolMode = ManagerAiToolMode.none;
       _threads = List<ManagerAiChatThread>.from(
         _historyStore.loadThreads(widget.currentUser.uid),
       );
@@ -175,6 +243,8 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     _activeSub?.cancel();
     _inputCtrl.removeListener(_onInputChanged);
     _inputCtrl.dispose();
+    _sidebarSearchCtrl.dispose();
+    _inputFocus.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -198,6 +268,34 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     return ManagerAiModelOption.options.first;
   }
 
+  List<ManagerAiChatThread> get _filteredThreads {
+    final q = _sidebarSearchQuery.toLowerCase();
+    if (q.isEmpty) return _threads;
+    return _threads.where((t) {
+      if (t.title.toLowerCase().contains(q)) return true;
+      return t.messages.any((m) => m.text.toLowerCase().contains(q));
+    }).toList();
+  }
+
+  List<ManagerAiGeneratedImage> get _allGeneratedImages {
+    final imgs = <ManagerAiGeneratedImage>[];
+    final seen = <String>{};
+    void collect(List<ManagerAiMessageRecord> list) {
+      for (final m in list.reversed) {
+        for (final img in m.generatedImages) {
+          final key = '${img.createdAt.toIso8601String()}_${img.bytes.length}';
+          if (seen.add(key)) imgs.add(img);
+        }
+      }
+    }
+
+    collect(_messages);
+    for (final t in _threads) {
+      collect(t.messages);
+    }
+    return imgs;
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scrollCtrl.hasClients) return;
@@ -206,6 +304,15 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
       );
+    });
+  }
+
+  void _closePlusMenu() {
+    if (!_showPlusMenu && !_showReportSubmenu && !_showMoreToolsSubmenu) return;
+    setState(() {
+      _showPlusMenu = false;
+      _showReportSubmenu = false;
+      _showMoreToolsSubmenu = false;
     });
   }
 
@@ -257,6 +364,9 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     _activeSub = null;
     _backend.resetSession();
     setState(() {
+      _activeSection = _AiSidebarSection.chat;
+      _mobileDrawerOpen = false;
+      _showPlusMenu = false;
       _activeThreadId = thread.threadId;
       _messages
         ..clear()
@@ -294,13 +404,20 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     _historyStore.clearThreads(widget.currentUser.uid);
   }
 
-  void _startNewChat() {
+  void _startNewChat({ManagerAiToolMode toolMode = ManagerAiToolMode.none}) {
     _activeSub?.cancel();
     _activeSub = null;
     _backend.resetSession();
     setState(() {
       _isSending = false;
+      _activeSection = _AiSidebarSection.chat;
+      _mobileDrawerOpen = false;
+      _showPlusMenu = false;
+      _showReportSubmenu = false;
+      _showMoreToolsSubmenu = false;
       _activeThreadId = null;
+      _activeToolMode = toolMode;
+      _pendingAttachments.clear();
       _messages.clear();
       _typingSuggestions = const [];
       _snapshot = _buildSnapshot();
@@ -311,6 +428,8 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     _backend.resetSession();
     setState(() {
       _snapshot = _buildSnapshot();
+      _showPlusMenu = false;
+      _showMoreToolsSubmenu = false;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -322,53 +441,98 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     );
   }
 
+  Future<void> _pickAttachment({required String accept}) async {
+    _closePlusMenu();
+    try {
+      final picker = widget.onPickFile ??
+          (String a) => pickManagerAiFile(accept: a);
+      final picked = await picker(accept);
+      if (picked == null || !mounted) return;
+      if (_pendingAttachments.length >= 4) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: PosColors.espresso,
+            content: Text('Maksimal 4 lampiran per pesan.'),
+          ),
+        );
+        return;
+      }
+      setState(() {
+        _activeSection = _AiSidebarSection.chat;
+        _pendingAttachments.add(
+          ManagerAiAttachment(
+            name: picked.name,
+            mimeType: picked.mimeType,
+            bytes: picked.bytes,
+          ),
+        );
+      });
+      _inputFocus.requestFocus();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PosColors.danger,
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+        ),
+      );
+    }
+  }
+
+  void _attachCafeReportSnapshot(String title, String content) {
+    _closePlusMenu();
+    final bytes = Uint8List.fromList(utf8.encode(content));
+    setState(() {
+      _activeSection = _AiSidebarSection.chat;
+      if (_pendingAttachments.length < 4) {
+        _pendingAttachments.add(
+          ManagerAiAttachment(
+            name: '$title.txt',
+            mimeType: 'text/plain',
+            bytes: bytes,
+          ),
+        );
+      }
+    });
+    if (_inputCtrl.text.trim().isEmpty) {
+      _inputCtrl.text = 'Analisis lampiran $title ini dan berikan 3 rekomendasi aksi.';
+    }
+    _inputFocus.requestFocus();
+  }
+
+  void _setToolMode(ManagerAiToolMode mode) {
+    setState(() {
+      _activeToolMode = _activeToolMode == mode ? ManagerAiToolMode.none : mode;
+      _activeSection = _AiSidebarSection.chat;
+      _showPlusMenu = false;
+      _showReportSubmenu = false;
+      _showMoreToolsSubmenu = false;
+    });
+    _inputFocus.requestFocus();
+  }
+
   String _formatThreadTime(DateTime dt) {
     final now = DateTime.now();
     if (dt.year == now.year && dt.month == now.month && dt.day == now.day) {
-      return 'Hari ini, ${DateFormatter.timeOnly(dt)}';
+      return DateFormatter.timeOnly(dt);
     }
     return _shortDateFmt.format(dt);
   }
 
-  Future<void> _openMobileHistorySheet() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => SafeArea(
-          child: SizedBox(
-            height: MediaQuery.sizeOf(ctx).height * 0.72,
-            child: _buildHistoryPanelContent(
-              onSelectThread: (thread) {
-                Navigator.pop(ctx);
-                _selectThread(thread);
-              },
-              onNewChat: () {
-                Navigator.pop(ctx);
-                _startNewChat();
-              },
-              onDeleteThread: (id) {
-                _deleteThread(id);
-                setSheetState(() {});
-              },
-              onClearAll: () {
-                _clearAllThreads();
-                setSheetState(() {});
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _sendPrompt(String rawPrompt) async {
+  Future<void> _sendPrompt(
+    String rawPrompt, {
+    ManagerAiToolMode? overrideToolMode,
+  }) async {
     final prompt = rawPrompt.trim();
-    if (prompt.isEmpty || _isSending) return;
+    if ((prompt.isEmpty && _pendingAttachments.isEmpty) || _isSending) return;
+
+    final effectivePrompt = prompt.isNotEmpty
+        ? prompt
+        : 'Tolong analisis file lampiran ini untuk operasional ${_snapshot.branchName}.';
+    final effectiveTool = overrideToolMode ?? _activeToolMode;
+    final attachmentsToSend = List<ManagerAiAttachment>.from(
+      _pendingAttachments,
+    );
 
     _inputCtrl.clear();
     _snapshot = _buildSnapshot();
@@ -378,8 +542,10 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     final userMsg = ManagerAiMessageRecord(
       id: 'u_${now.microsecondsSinceEpoch}',
       isUser: true,
-      text: prompt,
+      text: effectivePrompt,
       createdAt: now,
+      attachmentNames: attachmentsToSend.map((a) => a.name).toList(),
+      toolMode: effectiveTool,
     );
     final aiMsgId = 'a_${now.microsecondsSinceEpoch + 1}';
     final aiPlaceholder = ManagerAiMessageRecord(
@@ -388,11 +554,19 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
       text: '',
       createdAt: now,
       isStreaming: true,
-      modelLabel: _activeModelOption.label,
+      modelLabel: effectiveTool == ManagerAiToolMode.generateImage
+          ? 'Nano Banana Image'
+          : _activeModelOption.label,
+      toolMode: effectiveTool,
     );
 
     setState(() {
+      _activeSection = _AiSidebarSection.chat;
+      _showPlusMenu = false;
+      _showReportSubmenu = false;
+      _showMoreToolsSubmenu = false;
       _isSending = true;
+      _pendingAttachments.clear();
       _typingSuggestions = const [];
       _messages
         ..add(userMsg)
@@ -401,6 +575,9 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     _scrollToBottom();
 
     final buffer = StringBuffer();
+    final collectedImages = <ManagerAiGeneratedImage>[];
+    final collectedSources = <ManagerAiGroundingSource>[];
+    final seenSourceUris = <String>{};
     final completer = Completer<void>();
 
     void finishWithError(Object err) {
@@ -416,7 +593,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
             text: err.toString(),
             isStreaming: false,
             isError: true,
-            failedPrompt: prompt,
+            failedPrompt: effectivePrompt,
             followUpSuggestions: const [],
           );
         }
@@ -427,15 +604,27 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     }
 
     try {
-      final stream = _backend.sendMessageStream(
-        prompt: prompt,
+      final stream = _backend.sendRichStream(
+        prompt: effectivePrompt,
         systemInstruction: _snapshot.systemPrompt,
         modelName: _selectedModelId,
         history: priorHistory,
+        attachments: attachmentsToSend,
+        toolMode: effectiveTool,
       );
       _activeSub = stream.listen(
-        (chunk) {
-          buffer.write(chunk);
+        (event) {
+          if (event.textDelta.isNotEmpty) {
+            buffer.write(event.textDelta);
+          }
+          if (event.generatedImages.isNotEmpty) {
+            collectedImages.addAll(event.generatedImages);
+          }
+          for (final s in event.sources) {
+            if (seenSourceUris.add(s.uri)) {
+              collectedSources.add(s);
+            }
+          }
           if (!mounted) return;
           final parsed = ManagerAiSuggestionHelper.parseResponse(
             buffer.toString(),
@@ -446,6 +635,10 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
               _messages[idx] = _messages[idx].copyWith(
                 text: parsed.body,
                 isStreaming: true,
+                generatedImages: List<ManagerAiGeneratedImage>.from(
+                  collectedImages,
+                ),
+                sources: List<ManagerAiGroundingSource>.from(collectedSources),
               );
             });
             _scrollToBottom();
@@ -462,7 +655,8 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
             buffer.toString(),
           );
           final finalText = parsed.body.trim();
-          final followUps = finalText.isEmpty
+          final hasOutput = finalText.isNotEmpty || collectedImages.isNotEmpty;
+          final followUps = !hasOutput
               ? const <String>[]
               : (parsed.suggestions.isNotEmpty
                   ? parsed.suggestions
@@ -474,13 +668,17 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
             _isSending = false;
             if (idx >= 0) {
               _messages[idx] = _messages[idx].copyWith(
-                text: finalText.isEmpty
-                    ? 'AI tidak mengembalikan teks jawaban. Coba ulangi pertanyaan dengan lebih spesifik.'
-                    : finalText,
+                text: hasOutput
+                    ? finalText
+                    : 'AI tidak mengembalikan teks jawaban. Coba ulangi pertanyaan dengan lebih spesifik.',
                 isStreaming: false,
-                isError: finalText.isEmpty,
-                failedPrompt: finalText.isEmpty ? prompt : null,
+                isError: !hasOutput,
+                failedPrompt: hasOutput ? null : effectivePrompt,
                 followUpSuggestions: followUps,
+                generatedImages: List<ManagerAiGeneratedImage>.from(
+                  collectedImages,
+                ),
+                sources: List<ManagerAiGroundingSource>.from(collectedSources),
               );
             }
             _persistActiveThread();
@@ -497,312 +695,661 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     await completer.future;
   }
 
-  Widget _buildHistoryPanelContent({
-    required ValueChanged<ManagerAiChatThread> onSelectThread,
-    required VoidCallback onNewChat,
-    required ValueChanged<String> onDeleteThread,
-    required VoidCallback onClearAll,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 10, 10),
-          child: Row(
-            children: [
-              const Icon(
-                Icons.history_rounded,
-                size: 18,
-                color: PosColors.caramel,
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  'Riwayat Chat (${_threads.length})',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: PosColors.espresso,
-                  ),
-                ),
-              ),
-              if (_threads.isNotEmpty)
-                Tooltip(
-                  message: 'Hapus semua riwayat',
-                  child: IconButton(
-                    key: const ValueKey('ai_clear_all_history_btn'),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: _isSending ? null : onClearAll,
-                    icon: const Icon(
-                      Icons.delete_sweep_outlined,
-                      size: 18,
-                      color: PosColors.mutedText,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-          child: OutlinedButton.icon(
-            onPressed: _isSending ? null : onNewChat,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: PosColors.espresso,
-              backgroundColor: PosColors.softCream,
-              side: const BorderSide(color: PosColors.border),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-            icon: const Icon(Icons.edit_outlined, size: 16),
-            label: const Text(
-              'Percakapan Baru',
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-            ),
-          ),
-        ),
-        const Divider(height: 1, color: PosColors.border),
-        Expanded(
-          child: _threads.isEmpty
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(18),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.chat_bubble_outline_rounded,
-                          size: 28,
-                          color: PosColors.mutedText,
-                        ),
-                        SizedBox(height: 8),
-                        Text(
-                          'Belum ada riwayat chat',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: PosColors.espresso,
-                          ),
-                        ),
-                        SizedBox(height: 3),
-                        Text(
-                          'Percakapan otomatis tersimpan di sini.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: PosColors.mutedText,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(10),
-                  itemCount: _threads.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 6),
-                  itemBuilder: (_, idx) {
-                    final thread = _threads[idx];
-                    final isSelected = thread.threadId == _activeThreadId;
-                    final userTurnCount =
-                        thread.messages.where((m) => m.isUser).length;
-                    return Material(
-                      color: isSelected ? PosColors.softCream : Colors.transparent,
-                      borderRadius: BorderRadius.circular(12),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        key: ValueKey('ai_history_item_${thread.threadId}'),
-                        onTap: _isSending ? null : () => onSelectThread(thread),
-                        child: Container(
-                          padding: const EdgeInsets.fromLTRB(11, 9, 6, 9),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: isSelected
-                                  ? PosColors.caramel
-                                  : Colors.transparent,
-                              width: isSelected ? 1.3 : 1,
-                            ),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      thread.title,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: isSelected
-                                            ? FontWeight.w800
-                                            : FontWeight.w600,
-                                        color: PosColors.espresso,
-                                        height: 1.25,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      '${_formatThreadTime(thread.updatedAt)} • $userTurnCount pesan',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 10.5,
-                                        color: PosColors.mutedText,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                key: ValueKey(
-                                  'ai_history_delete_${thread.threadId}',
-                                ),
-                                tooltip: 'Hapus riwayat ini',
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.all(4),
-                                constraints: const BoxConstraints(
-                                  minWidth: 28,
-                                  minHeight: 28,
-                                ),
-                                onPressed: _isSending
-                                    ? null
-                                    : () => onDeleteThread(thread.threadId),
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 16,
-                                  color: PosColors.mutedText,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildGeminiTopBar({
-    required bool isWide,
-    required bool isCompactMobile,
-    required int stockIssueCount,
-  }) {
-    return Container(
-      key: isCompactMobile ? const ValueKey('ai_mobile_header') : null,
-      padding: EdgeInsets.symmetric(
-        horizontal: isCompactMobile ? 10 : 18,
-        vertical: isCompactMobile ? 8 : 10,
-      ),
-      decoration: const BoxDecoration(
-        color: PosColors.canvas,
-        border: Border(bottom: BorderSide(color: PosColors.border)),
-      ),
-      child: Row(
-        children: [
-          Tooltip(
-            message: 'Riwayat Chat (${_threads.length})',
-            child: InkWell(
-              key: const ValueKey('ai_toggle_history_btn'),
-              borderRadius: BorderRadius.circular(999),
-              onTap: isWide
-                  ? () => setState(() => _showHistoryPanel = !_showHistoryPanel)
-                  : _openMobileHistorySheet,
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: isCompactMobile ? 10 : 12,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: (isWide && _showHistoryPanel)
-                      ? PosColors.softCream
-                      : Colors.white,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: (isWide && _showHistoryPanel)
-                        ? PosColors.caramel
-                        : PosColors.border,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+  void _openImagePreviewDialog(ManagerAiGeneratedImage img) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
                     const Icon(
-                      Icons.history_rounded,
-                      size: 17,
-                      color: PosColors.espresso,
+                      Icons.auto_awesome_rounded,
+                      size: 18,
+                      color: PosColors.caramel,
                     ),
-                    if (!isCompactMobile || _threads.isNotEmpty) ...[
-                      const SizedBox(width: 5),
-                      Text(
-                        isCompactMobile
-                            ? '${_threads.length}'
-                            : 'Riwayat (${_threads.length})',
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        img.prompt.isNotEmpty ? img.prompt : 'Gambar Mayra AI',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
                           color: PosColors.espresso,
                         ),
                       ),
-                    ],
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
                   ],
                 ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 18,
-                  color: PosColors.caramel,
-                ),
-                const SizedBox(width: 6),
+                const SizedBox(height: 10),
                 Flexible(
-                  child: Text(
-                    isCompactMobile ? 'Mayra AI' : 'Asisten AI Manager',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: isCompactMobile ? 15.5 : 16.5,
-                      fontWeight: FontWeight.w800,
-                      color: PosColors.espresso,
-                    ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.memory(img.bytes, fit: BoxFit.contain),
                   ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: () {
+                        downloadManagerAiImage(
+                          bytes: img.bytes,
+                          mimeType: img.mimeType,
+                          fileName:
+                              'mayra_ai_${img.createdAt.millisecondsSinceEpoch}.png',
+                        );
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: PosColors.espresso,
+                      ),
+                      icon: const Icon(Icons.download_rounded, size: 17),
+                      label: const Text('Unduh Gambar'),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          InkWell(
-            key: const ValueKey('ai_toggle_live_kpi_btn'),
-            borderRadius: BorderRadius.circular(999),
-            onTap: () => setState(() => _showLiveDataBar = !_showLiveDataBar),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: _showLiveDataBar ? PosColors.softCream : Colors.white,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: _showLiveDataBar ? PosColors.caramel : PosColors.border,
-                ),
-              ),
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // GEMINI-STYLE LEFT SIDEBAR (Matches Foto 3)
+  // ---------------------------------------------------------------------------
+
+  Widget _buildGeminiSidebarExpanded({
+    required bool isMobileOverlay,
+    required int stockIssueCount,
+  }) {
+    final filtered = _filteredThreads;
+    final generatedImgCount = _allGeneratedImages.length;
+
+    return Container(
+      key: const ValueKey('ai_history_sidebar'),
+      width: isMobileOverlay ? 286 : 268,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(right: BorderSide(color: PosColors.border)),
+      ),
+      child: SafeArea(
+        right: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Top Row: ✦ Mayra AI     [🔍] [| ] (exact match to Foto 3)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
               child: Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [PosColors.caramel, PosColors.espresso],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 16,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  const Expanded(
+                    child: Text(
+                      'Mayra AI',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w800,
+                        color: PosColors.espresso,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('ai_sidebar_search_btn'),
+                    tooltip: 'Cari percakapan',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      setState(() {
+                        _showSidebarSearch = !_showSidebarSearch;
+                        if (!_showSidebarSearch) {
+                          _sidebarSearchCtrl.clear();
+                          _sidebarSearchQuery = '';
+                        }
+                      });
+                    },
+                    icon: Icon(
+                      _showSidebarSearch
+                          ? Icons.search_off_rounded
+                          : Icons.search_rounded,
+                      size: 20,
+                      color: _showSidebarSearch
+                          ? PosColors.caramel
+                          : PosColors.espresso,
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('ai_toggle_history_btn'),
+                    tooltip:
+                        isMobileOverlay ? 'Tutup sidebar' : 'Ciutkan sidebar',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      setState(() {
+                        if (isMobileOverlay) {
+                          _mobileDrawerOpen = false;
+                        } else {
+                          _sidebarExpanded = false;
+                        }
+                      });
+                    },
+                    icon: const Icon(
+                      Icons.view_sidebar_outlined,
+                      size: 20,
+                      color: PosColors.espresso,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Inline Search Box (toggled by 🔍 in sidebar header)
+            if (_showSidebarSearch)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: TextField(
+                  key: const ValueKey('ai_sidebar_search_input'),
+                  controller: _sidebarSearchCtrl,
+                  autofocus: true,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: PosColors.espresso,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'Cari riwayat chat...',
+                    hintStyle: const TextStyle(
+                      fontSize: 12.5,
+                      color: PosColors.mutedText,
+                    ),
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      size: 17,
+                      color: PosColors.mutedText,
+                    ),
+                    suffixIcon: _sidebarSearchQuery.isNotEmpty
+                        ? IconButton(
+                            onPressed: () => _sidebarSearchCtrl.clear(),
+                            icon: const Icon(Icons.close_rounded, size: 16),
+                          )
+                        : null,
+                    isDense: true,
+                    filled: true,
+                    fillColor: PosColors.canvas,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: const BorderSide(color: PosColors.border),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: const BorderSide(color: PosColors.border),
+                    ),
+                  ),
+                ),
+              ),
+
+            // Primary Gemini Navigation Rows (Matches Foto 3: Percakapan baru, Koleksi, Gambar, Data Live)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              child: Column(
+                children: [
+                  _buildSidebarNavItem(
+                    key: const ValueKey('ai_new_chat_btn'),
+                    icon: Icons.edit_square,
+                    label: 'Percakapan baru',
+                    selected: _activeSection == _AiSidebarSection.chat &&
+                        _messages.isEmpty,
+                    onTap: _isSending ? null : _startNewChat,
+                  ),
+                  _buildSidebarNavItem(
+                    key: const ValueKey('ai_nav_koleksi'),
+                    icon: Icons.grid_view_rounded,
+                    label: 'Koleksi',
+                    selected: _activeSection == _AiSidebarSection.koleksi,
+                    onTap: () => setState(() {
+                      _activeSection = _AiSidebarSection.koleksi;
+                      _mobileDrawerOpen = false;
+                    }),
+                  ),
+                  _buildSidebarNavItem(
+                    key: const ValueKey('ai_nav_gambar'),
+                    icon: Icons.photo_library_outlined,
+                    label: 'Gambar',
+                    selected: _activeSection == _AiSidebarSection.gambar,
+                    trailing: generatedImgCount > 0
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: PosColors.softCream,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '$generatedImgCount',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: PosColors.espresso,
+                              ),
+                            ),
+                          )
+                        : null,
+                    onTap: () => setState(() {
+                      _activeSection = _AiSidebarSection.gambar;
+                      _mobileDrawerOpen = false;
+                    }),
+                  ),
+                  _buildSidebarNavItem(
+                    key: const ValueKey('ai_toggle_live_kpi_btn'),
+                    icon: Icons.insights_rounded,
+                    label: 'Data Live Kafe',
+                    selected: _showLiveDataBar,
+                    trailing: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: stockIssueCount > 0
+                            ? PosColors.danger
+                            : PosColors.sage,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    onTap: () => setState(() {
+                      _showLiveDataBar = !_showLiveDataBar;
+                      if (_activeSection != _AiSidebarSection.chat) {
+                        _activeSection = _AiSidebarSection.chat;
+                      }
+                      if (isMobileOverlay) _mobileDrawerOpen = false;
+                    }),
+                  ),
+                ],
+              ),
+            ),
+
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Divider(height: 1, color: PosColors.border),
+            ),
+
+            // "Terbaru" History Section Header
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Riwayat Chat (${_threads.length})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: PosColors.mutedText,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ),
+                  if (_threads.isNotEmpty)
+                    Tooltip(
+                      message: 'Hapus semua riwayat',
+                      child: IconButton(
+                        key: const ValueKey('ai_clear_all_history_btn'),
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.all(4),
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                        onPressed: _isSending ? null : _clearAllThreads,
+                        icon: const Icon(
+                          Icons.delete_sweep_outlined,
+                          size: 17,
+                          color: PosColors.mutedText,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
+            // Recent Threads List
+            Expanded(
+              child: filtered.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Text(
+                          _sidebarSearchQuery.isNotEmpty
+                              ? 'Tidak ada chat cocok dengan "$_sidebarSearchQuery".'
+                              : 'Percakapan otomatis tersimpan di sini.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: PosColors.mutedText,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(8, 2, 8, 12),
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 2),
+                      itemBuilder: (_, idx) {
+                        final thread = filtered[idx];
+                        final isSelected =
+                            _activeSection == _AiSidebarSection.chat &&
+                                thread.threadId == _activeThreadId;
+                        return Material(
+                          color: isSelected
+                              ? PosColors.softCream
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(12),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: ValueKey('ai_history_item_${thread.threadId}'),
+                            onTap:
+                                _isSending ? null : () => _selectThread(thread),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    size: 14,
+                                    color: isSelected
+                                        ? PosColors.caramel
+                                        : PosColors.mutedText,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          thread.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: isSelected
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            color: PosColors.espresso,
+                                          ),
+                                        ),
+                                        Text(
+                                          _formatThreadTime(thread.updatedAt),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 10.5,
+                                            color: PosColors.mutedText,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    key: ValueKey(
+                                      'ai_history_delete_${thread.threadId}',
+                                    ),
+                                    tooltip: 'Hapus riwayat ini',
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.all(4),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 26,
+                                      minHeight: 26,
+                                    ),
+                                    onPressed: _isSending
+                                        ? null
+                                        : () => _deleteThread(thread.threadId),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 15,
+                                      color: PosColors.mutedText,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+
+            // Footer Branch Pill
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+              decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: PosColors.border)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.storefront_outlined,
+                    size: 15,
+                    color: PosColors.caramel,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      _snapshot.branchName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: PosColors.espresso,
+                      ),
+                    ),
+                  ),
+                  Tooltip(
+                    message: 'Sinkron Data Kafe',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: _refreshContext,
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(
+                          Icons.refresh_rounded,
+                          size: 16,
+                          color: PosColors.mutedText,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSidebarNavItem({
+    Key? key,
+    required IconData icon,
+    required String label,
+    required bool selected,
+    Widget? trailing,
+    VoidCallback? onTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 1.5),
+      child: Material(
+        color: selected ? PosColors.softCream : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: key,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9.5),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 19,
+                  color: selected ? PosColors.caramel : PosColors.espresso,
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                      color: PosColors.espresso,
+                    ),
+                  ),
+                ),
+                ?trailing,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Slim collapsed Gemini icon rail on desktop when sidebar is minimized.
+  Widget _buildCollapsedSidebarRail({required int stockIssueCount}) {
+    return Container(
+      key: const ValueKey('ai_collapsed_rail'),
+      width: 58,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(right: BorderSide(color: PosColors.border)),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 10),
+          IconButton(
+            key: const ValueKey('ai_toggle_history_btn'),
+            tooltip: 'Buka sidebar',
+            onPressed: () => setState(() => _sidebarExpanded = true),
+            icon: const Icon(
+              Icons.view_sidebar_outlined,
+              size: 20,
+              color: PosColors.espresso,
+            ),
+          ),
+          const SizedBox(height: 6),
+          IconButton(
+            key: const ValueKey('ai_new_chat_btn'),
+            tooltip: 'Percakapan baru',
+            onPressed: _isSending ? null : _startNewChat,
+            icon: const Icon(
+              Icons.edit_square,
+              size: 20,
+              color: PosColors.espresso,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Cari percakapan',
+            onPressed: () => setState(() {
+              _sidebarExpanded = true;
+              _showSidebarSearch = true;
+            }),
+            icon: const Icon(
+              Icons.search_rounded,
+              size: 20,
+              color: PosColors.espresso,
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('ai_nav_koleksi'),
+            tooltip: 'Koleksi',
+            onPressed: () =>
+                setState(() => _activeSection = _AiSidebarSection.koleksi),
+            icon: Icon(
+              Icons.grid_view_rounded,
+              size: 20,
+              color: _activeSection == _AiSidebarSection.koleksi
+                  ? PosColors.caramel
+                  : PosColors.espresso,
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('ai_nav_gambar'),
+            tooltip: 'Gambar',
+            onPressed: () =>
+                setState(() => _activeSection = _AiSidebarSection.gambar),
+            icon: Icon(
+              Icons.photo_library_outlined,
+              size: 20,
+              color: _activeSection == _AiSidebarSection.gambar
+                  ? PosColors.caramel
+                  : PosColors.espresso,
+            ),
+          ),
+          const Spacer(),
+          Tooltip(
+            message: 'Data Live Kafe',
+            child: Stack(
+              alignment: Alignment.topRight,
+              children: [
+                IconButton(
+                  key: const ValueKey('ai_toggle_live_kpi_btn'),
+                  onPressed: () =>
+                      setState(() => _showLiveDataBar = !_showLiveDataBar),
+                  icon: Icon(
+                    Icons.insights_rounded,
+                    size: 20,
+                    color: _showLiveDataBar
+                        ? PosColors.caramel
+                        : PosColors.espresso,
+                  ),
+                ),
+                Positioned(
+                  right: 10,
+                  top: 10,
+                  child: Container(
                     width: 7,
                     height: 7,
                     decoration: BoxDecoration(
@@ -812,41 +1359,67 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                       shape: BoxShape.circle,
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    isCompactMobile ? 'Data' : 'Data Live',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: PosColors.espresso,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    _showLiveDataBar
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    size: 15,
-                    color: PosColors.mutedText,
-                  ),
-                ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // MINIMAL TOP BAR (Only for compact mobile; desktop stays ultra-clean)
+  // ---------------------------------------------------------------------------
+
+  Widget _buildMobileMinimalBar() {
+    return Container(
+      key: const ValueKey('ai_mobile_header'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: const BoxDecoration(
+        color: PosColors.canvas,
+        border: Border(bottom: BorderSide(color: PosColors.border)),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            key: const ValueKey('ai_toggle_history_btn'),
+            tooltip: 'Buka menu sidebar',
+            onPressed: () => setState(() => _mobileDrawerOpen = true),
+            icon: const Icon(
+              Icons.view_sidebar_outlined,
+              size: 21,
+              color: PosColors.espresso,
+            ),
+          ),
+          const SizedBox(width: 4),
+          const Icon(
+            Icons.auto_awesome_rounded,
+            size: 18,
+            color: PosColors.caramel,
+          ),
+          const SizedBox(width: 6),
+          const Expanded(
+            child: Text(
+              'Mayra AI',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: PosColors.espresso,
               ),
             ),
           ),
-          const SizedBox(width: 6),
-          Tooltip(
-            message: 'Chat Baru',
-            child: IconButton(
-              key: const ValueKey('ai_new_chat_btn'),
-              visualDensity: VisualDensity.compact,
-              onPressed: _messages.isEmpty ? null : _startNewChat,
-              icon: Icon(
-                Icons.edit_square,
-                size: 19,
-                color: _messages.isEmpty
-                    ? PosColors.mutedText.withValues(alpha: 0.4)
-                    : PosColors.espresso,
-              ),
+          IconButton(
+            key: const ValueKey('ai_mobile_new_chat_btn'),
+            tooltip: 'Percakapan baru',
+            onPressed: _isSending ? null : _startNewChat,
+            icon: const Icon(
+              Icons.edit_square,
+              size: 20,
+              color: PosColors.espresso,
             ),
           ),
         ],
@@ -890,11 +1463,9 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
               const SizedBox(width: 8),
               _buildKpiChip(
                 label: 'Stok Kritis',
-                value:
-                    stockIssueCount == 0 ? 'Aman' : '$stockIssueCount item',
+                value: stockIssueCount == 0 ? 'Aman' : '$stockIssueCount item',
                 icon: Icons.inventory_2_outlined,
-                accent:
-                    stockIssueCount > 0 ? PosColors.danger : PosColors.sage,
+                accent: stockIssueCount > 0 ? PosColors.danger : PosColors.sage,
               ),
               const SizedBox(width: 8),
               _buildKpiChip(
@@ -970,6 +1541,301 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
       ),
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // KOLEKSI & GAMBAR VIEWS (Triggered from Sidebar)
+  // ---------------------------------------------------------------------------
+
+  Widget _buildKoleksiView({required bool isCompact}) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 840),
+        child: ListView(
+          key: const ValueKey('ai_koleksi_view'),
+          padding: EdgeInsets.fromLTRB(
+            isCompact ? 16 : 28,
+            24,
+            isCompact ? 16 : 28,
+            24,
+          ),
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.grid_view_rounded,
+                  size: 22,
+                  color: PosColors.caramel,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Koleksi Prompt Manager',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: PosColors.espresso,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Pilih template siap pakai untuk analisis ${_snapshot.branchName}, riset Google, atau pembuatan visual promo.',
+              style: const TextStyle(
+                fontSize: 13.5,
+                color: PosColors.mutedText,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (final item in _promptLibrary)
+                  SizedBox(
+                    width: isCompact ? double.infinity : 254,
+                    child: Material(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: _isSending
+                            ? null
+                            : () {
+                                setState(() {
+                                  _activeSection = _AiSidebarSection.chat;
+                                  _activeToolMode = item.toolMode;
+                                });
+                                _sendPrompt(
+                                  item.prompt,
+                                  overrideToolMode: item.toolMode,
+                                );
+                              },
+                        child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: PosColors.border),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      color: PosColors.softCream,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Icon(
+                                      item.icon,
+                                      size: 17,
+                                      color: PosColors.caramel,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      item.category,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: PosColors.caramel,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                item.title,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: PosColors.espresso,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                item.subtitle,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: PosColors.mutedText,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGambarGalleryView({required bool isCompact}) {
+    final images = _allGeneratedImages;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 840),
+        child: ListView(
+          key: const ValueKey('ai_gambar_view'),
+          padding: EdgeInsets.fromLTRB(
+            isCompact ? 16 : 28,
+            24,
+            isCompact ? 16 : 28,
+            24,
+          ),
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.photo_library_outlined,
+                  size: 22,
+                  color: PosColors.caramel,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Galeri Gambar AI',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: PosColors.espresso,
+                    ),
+                  ),
+                ),
+                FilledButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      _activeSection = _AiSidebarSection.chat;
+                      _activeToolMode = ManagerAiToolMode.generateImage;
+                    });
+                    _inputFocus.requestFocus();
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: PosColors.espresso,
+                  ),
+                  icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                  label: const Text('Buat Gambar'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Semua poster promo, foto konsep menu, dan ilustrasi yang dibuat lewat alat "Buat gambar" muncul di sini.',
+              style: TextStyle(fontSize: 13.5, color: PosColors.mutedText),
+            ),
+            const SizedBox(height: 20),
+            if (images.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(28),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: PosColors.border),
+                ),
+                child: Column(
+                  children: [
+                    const Icon(
+                      Icons.image_search_rounded,
+                      size: 40,
+                      color: PosColors.caramel,
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Belum ada gambar yang dibuat',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: PosColors.espresso,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Klik tombol "+" di kolom chat lalu pilih "Buat gambar" untuk membuat poster promo atau visual menu Cafe Mayra.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: PosColors.mutedText,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  for (final img in images)
+                    SizedBox(
+                      width: isCompact ? double.infinity : 254,
+                      child: Material(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => _openImagePreviewDialog(img),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: PosColors.border),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                AspectRatio(
+                                  aspectRatio: 4 / 3,
+                                  child: Image.memory(
+                                    img.bytes,
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.all(10),
+                                  child: Text(
+                                    img.prompt.isNotEmpty
+                                        ? img.prompt
+                                        : 'Gambar Mayra AI',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: PosColors.espresso,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // CHAT WELCOME, MESSAGES & FORMATTING
+  // ---------------------------------------------------------------------------
 
   Widget _buildFormattedAiText(String text, {bool isError = false}) {
     final baseColor = isError ? PosColors.danger : PosColors.espresso;
@@ -1077,8 +1943,8 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
   }
 
   Widget _buildGeminiWelcome({required bool isCompact}) {
-    final stockIssueCount =
-        _snapshot.outOfStockCount + _snapshot.lowStockCount;
+    final stockIssueCount = _snapshot.outOfStockCount + _snapshot.lowStockCount;
+    final quick6 = _promptLibrary.take(6).toList();
     return Center(
       child: SingleChildScrollView(
         padding: EdgeInsets.symmetric(
@@ -1139,7 +2005,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (int i = 0; i < _quickPrompts.length; i++)
+                  for (int i = 0; i < quick6.length; i++)
                     Material(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(999),
@@ -1148,7 +2014,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                         key: ValueKey('ai_quick_prompt_$i'),
                         onTap: _isSending
                             ? null
-                            : () => _sendPrompt(_quickPrompts[i].prompt),
+                            : () => _sendPrompt(quick6[i].prompt),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
@@ -1162,14 +2028,14 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                _quickPrompts[i].icon,
+                                quick6[i].icon,
                                 size: 16,
                                 color: PosColors.caramel,
                               ),
                               const SizedBox(width: 7),
                               Flexible(
                                 child: Text(
-                                  _quickPrompts[i].title,
+                                  quick6[i].title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -1215,14 +2081,90 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
               ),
               border: Border.all(color: PosColors.border),
             ),
-            child: Text(
-              msg.text,
-              style: const TextStyle(
-                fontSize: 14,
-                height: 1.48,
-                fontWeight: FontWeight.w500,
-                color: PosColors.espresso,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (msg.toolMode != ManagerAiToolMode.none ||
+                    msg.attachmentNames.isNotEmpty) ...[
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (msg.toolMode != ManagerAiToolMode.none)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: PosColors.caramel.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _toolIcon(msg.toolMode),
+                                size: 12,
+                                color: PosColors.caramel,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                msg.toolMode.label,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: PosColors.espresso,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      for (final fileName in msg.attachmentNames)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: PosColors.border),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.attach_file_rounded,
+                                size: 12,
+                                color: PosColors.mutedText,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                fileName,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: PosColors.espresso,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                Text(
+                  msg.text,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    height: 1.48,
+                    fontWeight: FontWeight.w500,
+                    color: PosColors.espresso,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -1286,7 +2228,10 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                             key: const ValueKey('ai_retry_btn'),
                             onPressed: _isSending
                                 ? null
-                                : () => _sendPrompt(msg.failedPrompt!),
+                                : () => _sendPrompt(
+                                      msg.failedPrompt!,
+                                      overrideToolMode: msg.toolMode,
+                                    ),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: PosColors.danger,
                               side: BorderSide(
@@ -1301,25 +2246,32 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                       ],
                     ),
                   )
-                else if (msg.isStreaming && msg.text.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 6),
+                else if (msg.isStreaming &&
+                    msg.text.isEmpty &&
+                    msg.generatedImages.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        SizedBox(
-                          width: 15,
-                          height: 15,
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
                             color: PosColors.caramel,
                           ),
                         ),
-                        SizedBox(width: 10),
+                        const SizedBox(width: 10),
                         Text(
-                          'Menganalisis data kafe...',
-                          style: TextStyle(
-                            fontSize: 13.5,
+                          msg.toolMode == ManagerAiToolMode.generateImage
+                              ? 'Membuat gambar dengan Nano Banana...'
+                              : msg.toolMode == ManagerAiToolMode.googleSearch
+                                  ? 'Menelusuri Google & menganalisis data...'
+                                  : 'Menganalisis data live Cafe Mayra...',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
                             color: PosColors.mutedText,
                           ),
                         ),
@@ -1327,57 +2279,156 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                     ),
                   )
                 else ...[
-                  _buildFormattedAiText(msg.text),
-                  if (msg.isStreaming) ...[
-                    const SizedBox(height: 8),
-                    const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: PosColors.caramel,
-                      ),
+                  if (msg.generatedImages.isNotEmpty) ...[
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        for (final img in msg.generatedImages)
+                          GestureDetector(
+                            onTap: () => _openImagePreviewDialog(img),
+                            child: Stack(
+                              alignment: Alignment.bottomRight,
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(16),
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 360,
+                                      maxHeight: 320,
+                                    ),
+                                    child: Image.memory(
+                                      img.bytes,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.all(8),
+                                  child: Material(
+                                    color: PosColors.espresso
+                                        .withValues(alpha: 0.8),
+                                    shape: const CircleBorder(),
+                                    child: InkWell(
+                                      customBorder: const CircleBorder(),
+                                      onTap: () => downloadManagerAiImage(
+                                        bytes: img.bytes,
+                                        mimeType: img.mimeType,
+                                        fileName:
+                                            'mayra_ai_${img.createdAt.millisecondsSinceEpoch}.png',
+                                      ),
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(7),
+                                        child: Icon(
+                                          Icons.download_rounded,
+                                          size: 16,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
-                  ] else ...[
+                    const SizedBox(height: 10),
+                  ],
+                  if (msg.text.isNotEmpty) _buildFormattedAiText(msg.text),
+                  if (msg.sources.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final src in msg.sources.take(5))
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: PosColors.border),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.public_rounded,
+                                  size: 12,
+                                  color: PosColors.caramel,
+                                ),
+                                const SizedBox(width: 5),
+                                ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 200),
+                                  child: Text(
+                                    src.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: PosColors.espresso,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  if (!msg.isStreaming) ...[
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        Tooltip(
-                          message: 'Salin jawaban',
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () async {
-                              await Clipboard.setData(
-                                ClipboardData(text: msg.text),
-                              );
-                              if (!mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Jawaban AI disalin ke clipboard.',
-                                  ),
-                                  duration: Duration(seconds: 2),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () {
+                            Clipboard.setData(ClipboardData(text: msg.text));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                backgroundColor: PosColors.espresso,
+                                content: Text('Jawaban AI disalin.'),
+                                duration: Duration(seconds: 2),
+                              ),
+                            );
+                          },
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.copy_rounded,
+                                  size: 14,
+                                  color: PosColors.mutedText,
                                 ),
-                              );
-                            },
-                            child: const Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 4,
-                              ),
-                              child: Icon(
-                                Icons.copy_rounded,
-                                size: 15,
-                                color: PosColors.mutedText,
-                              ),
+                                SizedBox(width: 4),
+                                Text(
+                                  'Salin',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: PosColors.mutedText,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                        if (msg.modelLabel?.isNotEmpty ?? false) ...[
-                          const SizedBox(width: 4),
+                        if (msg.modelLabel != null) ...[
+                          const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              msg.modelLabel!,
+                              '• ${msg.modelLabel!}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -1401,15 +2452,15 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                       ),
                       const SizedBox(height: 6),
                       Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
+                        spacing: 7,
+                        runSpacing: 7,
                         children: [
                           for (int i = 0;
                               i < msg.followUpSuggestions.length;
                               i++)
                             Material(
                               color: Colors.white,
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(999),
                               clipBehavior: Clip.antiAlias,
                               child: InkWell(
                                 key: ValueKey('ai_followup_chip_$i'),
@@ -1421,11 +2472,13 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 12,
-                                    vertical: 8,
+                                    vertical: 7,
                                   ),
                                   decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(color: PosColors.border),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: PosColors.border,
+                                    ),
                                   ),
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
@@ -1435,11 +2488,11 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                                         size: 14,
                                         color: PosColors.caramel,
                                       ),
-                                      const SizedBox(width: 6),
+                                      const SizedBox(width: 5),
                                       Flexible(
                                         child: Text(
                                           msg.followUpSuggestions[i],
-                                          maxLines: 2,
+                                          maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
                                             fontSize: 12.5,
@@ -1466,8 +2519,296 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     );
   }
 
+  IconData _toolIcon(ManagerAiToolMode mode) {
+    switch (mode) {
+      case ManagerAiToolMode.none:
+        return Icons.auto_awesome_rounded;
+      case ManagerAiToolMode.googleSearch:
+        return Icons.search_rounded;
+      case ManagerAiToolMode.generateImage:
+        return Icons.image_outlined;
+      case ManagerAiToolMode.businessAnalysis:
+        return Icons.analytics_outlined;
+      case ManagerAiToolMode.promoCreator:
+        return Icons.campaign_outlined;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // GEMINI "+" FLOATING TOOL & ATTACHMENT MENU (Matches Foto 2)
+  // ---------------------------------------------------------------------------
+
+  Widget _buildGeminiPlusMenuCard() {
+    return Material(
+      key: const ValueKey('ai_plus_menu_card'),
+      color: Colors.white,
+      elevation: 10,
+      shadowColor: PosColors.espresso.withValues(alpha: 0.16),
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        width: 274,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: PosColors.border, width: 1.1),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Section 1: Attachments (Upload file, Upload foto, Lampirkan laporan)
+              _buildPlusMenuRow(
+                key: const ValueKey('ai_tool_upload_file'),
+                icon: Icons.attach_file_rounded,
+                label: 'Upload file',
+                subtitle: 'PDF, CSV, TXT, atau gambar',
+                onTap: () => _pickAttachment(
+                  accept: '.pdf,.csv,.txt,.json,image/*',
+                ),
+              ),
+              _buildPlusMenuRow(
+                key: const ValueKey('ai_tool_upload_photo'),
+                icon: Icons.add_photo_alternate_outlined,
+                label: 'Upload foto',
+                subtitle: 'Struk, stok, atau foto menu',
+                onTap: () => _pickAttachment(accept: 'image/*'),
+              ),
+              _buildPlusMenuRow(
+                key: const ValueKey('ai_tool_attach_report'),
+                icon: Icons.description_outlined,
+                label: 'Lampirkan laporan kafe',
+                trailingIcon: _showReportSubmenu
+                    ? Icons.keyboard_arrow_down_rounded
+                    : Icons.chevron_right_rounded,
+                onTap: () => setState(() {
+                  _showReportSubmenu = !_showReportSubmenu;
+                  _showMoreToolsSubmenu = false;
+                }),
+              ),
+              if (_showReportSubmenu)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  decoration: BoxDecoration(
+                    color: PosColors.canvas,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: PosColors.border),
+                  ),
+                  child: Column(
+                    children: [
+                      _buildSubmenuItem(
+                        label: 'Snapshot Omzet & HPP',
+                        onTap: () => _attachCafeReportSnapshot(
+                          'Omzet_HPP_${_snapshot.branchName}',
+                          _snapshot.systemPrompt,
+                        ),
+                      ),
+                      _buildSubmenuItem(
+                        label: 'Daftar Stok Kritis',
+                        onTap: () => _attachCafeReportSnapshot(
+                          'Stok_Kritis_${_snapshot.branchName}',
+                          'Stok habis: ${_snapshot.outOfStockCount}, menipis: ${_snapshot.lowStockCount}\n${_snapshot.systemPrompt}',
+                        ),
+                      ),
+                      _buildSubmenuItem(
+                        label: 'Performa Menu 30 Hari',
+                        onTap: () => _attachCafeReportSnapshot(
+                          'Performa_Menu_${_snapshot.branchName}',
+                          'Menu terlaris: ${_snapshot.topMenuName} (${_snapshot.topMenuQty}x)\n${_snapshot.systemPrompt}',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                child: Divider(height: 1, color: PosColors.border),
+              ),
+
+              // Section 2: Gemini AI Tools (Telusuri Google, Buat gambar, Analisis bisnis, Buat promo, Alat lainnya)
+              _buildPlusMenuRow(
+                key: const ValueKey('ai_tool_google_search'),
+                icon: Icons.search_rounded,
+                label: 'Telusuri Google',
+                isActive: _activeToolMode == ManagerAiToolMode.googleSearch,
+                onTap: () => _setToolMode(ManagerAiToolMode.googleSearch),
+              ),
+              _buildPlusMenuRow(
+                key: const ValueKey('ai_tool_generate_image'),
+                icon: Icons.image_outlined,
+                label: 'Buat gambar',
+                isActive: _activeToolMode == ManagerAiToolMode.generateImage,
+                onTap: () => _setToolMode(ManagerAiToolMode.generateImage),
+              ),
+              _buildPlusMenuRow(
+                key: const ValueKey('ai_tool_business_analysis'),
+                icon: Icons.analytics_outlined,
+                label: 'Analisis bisnis',
+                isActive: _activeToolMode == ManagerAiToolMode.businessAnalysis,
+                onTap: () => _setToolMode(ManagerAiToolMode.businessAnalysis),
+              ),
+              _buildPlusMenuRow(
+                key: const ValueKey('ai_tool_promo_creator'),
+                icon: Icons.campaign_outlined,
+                label: 'Buat copy promo',
+                isActive: _activeToolMode == ManagerAiToolMode.promoCreator,
+                onTap: () => _setToolMode(ManagerAiToolMode.promoCreator),
+              ),
+              _buildPlusMenuRow(
+                key: const ValueKey('ai_tool_more'),
+                icon: Icons.more_horiz_rounded,
+                label: 'Alat lainnya',
+                trailingIcon: _showMoreToolsSubmenu
+                    ? Icons.keyboard_arrow_down_rounded
+                    : Icons.chevron_right_rounded,
+                onTap: () => setState(() {
+                  _showMoreToolsSubmenu = !_showMoreToolsSubmenu;
+                  _showReportSubmenu = false;
+                }),
+              ),
+              if (_showMoreToolsSubmenu)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  decoration: BoxDecoration(
+                    color: PosColors.canvas,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: PosColors.border),
+                  ),
+                  child: Column(
+                    children: [
+                      _buildSubmenuItem(
+                        label: 'Sinkron Data Kafe',
+                        onTap: _refreshContext,
+                      ),
+                      _buildSubmenuItem(
+                        label: _showLiveDataBar
+                            ? 'Sembunyikan Data Live'
+                            : 'Tampilkan Data Live',
+                        onTap: () {
+                          _closePlusMenu();
+                          setState(() => _showLiveDataBar = !_showLiveDataBar);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPlusMenuRow({
+    Key? key,
+    required IconData icon,
+    required String label,
+    String? subtitle,
+    bool isActive = false,
+    IconData? trailingIcon,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      key: key,
+      onTap: onTap,
+      child: Container(
+        color: isActive ? PosColors.softCream : Colors.transparent,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 19,
+              color: isActive ? PosColors.caramel : PosColors.espresso,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
+                      color: PosColors.espresso,
+                    ),
+                  ),
+                  if (subtitle != null)
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: PosColors.mutedText,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (isActive)
+              const Icon(
+                Icons.check_rounded,
+                size: 17,
+                color: PosColors.caramel,
+              )
+            else if (trailingIcon != null)
+              Icon(trailingIcon, size: 18, color: PosColors.mutedText),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSubmenuItem({
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.subdirectory_arrow_right_rounded,
+              size: 14,
+              color: PosColors.caramel,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: PosColors.espresso,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // FLOATING PILL COMPOSER (Matches Foto 2 + previous Gemini Pill Bar)
+  // ---------------------------------------------------------------------------
+
   Widget _buildGeminiPillComposer({required bool isCompact}) {
-    final hasText = _inputCtrl.text.trim().isNotEmpty;
+    final canSend = !_isSending &&
+        (_inputCtrl.text.trim().isNotEmpty || _pendingAttachments.isNotEmpty);
+
     return SafeArea(
       top: false,
       child: Center(
@@ -1485,7 +2826,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Inline next-word / sentence autocomplete chips while typing
-                if (_typingSuggestions.isNotEmpty) ...[
+                if (_typingSuggestions.isNotEmpty && !_showPlusMenu) ...[
                   SizedBox(
                     height: 36,
                     child: ListView.separated(
@@ -1543,14 +2884,133 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                   const SizedBox(height: 8),
                 ],
 
-                // Gemini-inspired Floating Pill Bar: [ + ]  Input...  [Otomatis v] [ ^ ]
+                // Pending attachments & active tool pills above the composer
+                if (_pendingAttachments.isNotEmpty ||
+                    _activeToolMode != ManagerAiToolMode.none) ...[
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (_activeToolMode != ManagerAiToolMode.none)
+                        Container(
+                          key: const ValueKey('ai_active_tool_chip'),
+                          padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
+                          decoration: BoxDecoration(
+                            color: PosColors.caramel.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: PosColors.caramel.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _toolIcon(_activeToolMode),
+                                size: 14,
+                                color: PosColors.caramel,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                _activeToolMode.label,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: PosColors.espresso,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              InkWell(
+                                key: const ValueKey('ai_clear_tool_btn'),
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () => setState(
+                                  () => _activeToolMode = ManagerAiToolMode.none,
+                                ),
+                                child: const Icon(
+                                  Icons.close_rounded,
+                                  size: 15,
+                                  color: PosColors.espresso,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      for (int i = 0; i < _pendingAttachments.length; i++)
+                        Container(
+                          key: ValueKey('ai_attachment_chip_$i'),
+                          padding: const EdgeInsets.fromLTRB(8, 4, 6, 4),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: PosColors.border),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_pendingAttachments[i].isImage)
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Image.memory(
+                                    _pendingAttachments[i].bytes,
+                                    width: 24,
+                                    height: 24,
+                                    fit: BoxFit.cover,
+                                  ),
+                                )
+                              else
+                                const Icon(
+                                  Icons.insert_drive_file_outlined,
+                                  size: 16,
+                                  color: PosColors.caramel,
+                                ),
+                              const SizedBox(width: 6),
+                              ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 140),
+                                child: Text(
+                                  '${_pendingAttachments[i].name} (${_pendingAttachments[i].sizeLabel})',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: PosColors.espresso,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: () => setState(
+                                  () => _pendingAttachments.removeAt(i),
+                                ),
+                                child: const Icon(
+                                  Icons.close_rounded,
+                                  size: 15,
+                                  color: PosColors.mutedText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                ],
+
+                // Floating Pill Bar: [ + / x ]  Input...  [Otomatis v] [ ^ ]
                 Container(
                   key: const ValueKey('ai_gemini_composer_pill'),
                   padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(28),
-                    border: Border.all(color: PosColors.border, width: 1.2),
+                    border: Border.all(
+                      color: _showPlusMenu
+                          ? PosColors.caramel
+                          : PosColors.border,
+                      width: 1.2,
+                    ),
                     boxShadow: [
                       BoxShadow(
                         color: PosColors.espresso.withValues(alpha: 0.08),
@@ -1562,70 +3022,38 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      // Left "+" Quick Actions Menu (like Gemini's "+" button)
-                      PopupMenuButton<String>(
-                        key: const ValueKey('ai_composer_plus_menu'),
-                        tooltip: 'Opsi cepat',
-                        enabled: !_isSending,
-                        onSelected: (action) {
-                          switch (action) {
-                            case 'new':
-                              _startNewChat();
-                            case 'sync':
-                              _refreshContext();
-                            case 'kpi':
-                              setState(
-                                () => _showLiveDataBar = !_showLiveDataBar,
-                              );
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(
-                            value: 'new',
-                            child: Row(
-                              children: [
-                                Icon(Icons.add_comment_outlined, size: 17),
-                                SizedBox(width: 8),
-                                Text('Percakapan Baru'),
-                              ],
+                      // Left "+" button that toggles into "x" when menu is open (exact match to Foto 2)
+                      Material(
+                        color: _showPlusMenu
+                            ? PosColors.softCream
+                            : PosColors.canvas,
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const ValueKey('ai_composer_plus_menu'),
+                          onTap: _isSending
+                              ? null
+                              : () => setState(() {
+                                    _showPlusMenu = !_showPlusMenu;
+                                    if (!_showPlusMenu) {
+                                      _showReportSubmenu = false;
+                                      _showMoreToolsSubmenu = false;
+                                    }
+                                  }),
+                          child: SizedBox(
+                            width: 38,
+                            height: 38,
+                            child: AnimatedRotation(
+                              duration: const Duration(milliseconds: 180),
+                              turns: _showPlusMenu ? 0.125 : 0,
+                              child: Icon(
+                                Icons.add_rounded,
+                                size: 21,
+                                color: _showPlusMenu
+                                    ? PosColors.caramel
+                                    : PosColors.espresso,
+                              ),
                             ),
-                          ),
-                          const PopupMenuItem(
-                            value: 'sync',
-                            child: Row(
-                              children: [
-                                Icon(Icons.refresh_rounded, size: 17),
-                                SizedBox(width: 8),
-                                Text('Sinkron Data Kafe'),
-                              ],
-                            ),
-                          ),
-                          PopupMenuItem(
-                            value: 'kpi',
-                            child: Row(
-                              children: [
-                                const Icon(Icons.insights_rounded, size: 17),
-                                const SizedBox(width: 8),
-                                Text(
-                                  _showLiveDataBar
-                                      ? 'Sembunyikan Data Live'
-                                      : 'Tampilkan Data Live',
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        child: Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: PosColors.canvas,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.add_rounded,
-                            size: 21,
-                            color: PosColors.espresso,
                           ),
                         ),
                       ),
@@ -1634,17 +3062,19 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                         child: TextField(
                           key: const ValueKey('ai_chat_input'),
                           controller: _inputCtrl,
+                          focusNode: _inputFocus,
                           minLines: 1,
                           maxLines: 4,
                           textInputAction: TextInputAction.send,
+                          onTap: _closePlusMenu,
                           onSubmitted: (_) => _sendPrompt(_inputCtrl.text),
                           style: const TextStyle(
                             fontSize: 14,
                             color: PosColors.espresso,
                           ),
-                          decoration: const InputDecoration(
-                            hintText: 'Tanya Mayra AI...',
-                            hintStyle: TextStyle(
+                          decoration: InputDecoration(
+                            hintText: _activeToolMode.composerHint,
+                            hintStyle: const TextStyle(
                               fontSize: 14,
                               color: PosColors.mutedText,
                             ),
@@ -1653,7 +3083,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                             focusedBorder: InputBorder.none,
                             filled: false,
                             isDense: true,
-                            contentPadding: EdgeInsets.symmetric(
+                            contentPadding: const EdgeInsets.symmetric(
                               horizontal: 4,
                               vertical: 10,
                             ),
@@ -1661,7 +3091,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      // Inline Model Selector Pill (like Gemini's "Otomatis v")
+                      // Inline Model Selector Pill ("Otomatis v")
                       PopupMenuButton<String>(
                         key: const ValueKey('ai_model_dropdown'),
                         enabled: !_isSending,
@@ -1744,16 +3174,16 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                         ),
                       ),
                       const SizedBox(width: 6),
-                      // Circular Send Button (like Gemini's circular up-arrow)
+                      // Circular Send Button ("^")
                       SizedBox(
                         width: 38,
                         height: 38,
                         child: IconButton.filled(
                           key: const ValueKey('ai_chat_send_btn'),
                           tooltip: 'Kirim',
-                          onPressed: _isSending || !hasText
-                              ? null
-                              : () => _sendPrompt(_inputCtrl.text),
+                          onPressed: canSend
+                              ? () => _sendPrompt(_inputCtrl.text)
+                              : null,
                           style: IconButton.styleFrom(
                             backgroundColor: PosColors.espresso,
                             foregroundColor: Colors.white,
@@ -1783,7 +3213,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                 if (!isCompact) ...[
                   const SizedBox(height: 6),
                   Text(
-                    'Mayra AI (${_activeModelOption.label}) dapat menganalisis data live ${_snapshot.branchName}. Selalu verifikasi keputusan keuangan penting.',
+                    'Mayra AI (${_activeModelOption.label}) terhubung ke data live ${_snapshot.branchName}. Selalu verifikasi keputusan keuangan penting.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 11,
@@ -1801,13 +3231,12 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
 
   @override
   Widget build(BuildContext context) {
-    final stockIssueCount =
-        _snapshot.outOfStockCount + _snapshot.lowStockCount;
+    final stockIssueCount = _snapshot.outOfStockCount + _snapshot.lowStockCount;
 
     return LayoutBuilder(
       builder: (context, outerConstraints) {
-        final isCompactMobile = outerConstraints.maxWidth < 680;
-        final isWide = outerConstraints.maxWidth >= 960;
+        final isCompactMobile = outerConstraints.maxWidth < 760;
+        final isDesktop = !isCompactMobile;
 
         int latestAiIndex = -1;
         for (int i = _messages.length - 1; i >= 0; i--) {
@@ -1817,63 +3246,120 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
           }
         }
 
-        final mainChatColumn = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildGeminiTopBar(
-              isWide: isWide,
-              isCompactMobile: isCompactMobile,
-              stockIssueCount: stockIssueCount,
-            ),
-            _buildCollapsibleKpiStrip(stockIssueCount),
-            Expanded(
-              child: _messages.isEmpty
-                  ? _buildGeminiWelcome(isCompact: isCompactMobile)
-                  : Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 820),
-                        child: ListView.builder(
-                          controller: _scrollCtrl,
-                          padding: EdgeInsets.fromLTRB(
-                            isCompactMobile ? 14 : 24,
-                            18,
-                            isCompactMobile ? 14 : 24,
-                            12,
-                          ),
-                          itemCount: _messages.length,
-                          itemBuilder: (_, idx) => _buildMessageItem(
-                            _messages[idx],
-                            isLatestAi: idx == latestAiIndex,
-                          ),
+        Widget bodyContent;
+        switch (_activeSection) {
+          case _AiSidebarSection.koleksi:
+            bodyContent = _buildKoleksiView(isCompact: isCompactMobile);
+          case _AiSidebarSection.gambar:
+            bodyContent = _buildGambarGalleryView(isCompact: isCompactMobile);
+          case _AiSidebarSection.chat:
+            bodyContent = _messages.isEmpty
+                ? _buildGeminiWelcome(isCompact: isCompactMobile)
+                : Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 820),
+                      child: ListView.builder(
+                        controller: _scrollCtrl,
+                        padding: EdgeInsets.fromLTRB(
+                          isCompactMobile ? 14 : 24,
+                          18,
+                          isCompactMobile ? 14 : 24,
+                          12,
+                        ),
+                        itemCount: _messages.length,
+                        itemBuilder: (_, idx) => _buildMessageItem(
+                          _messages[idx],
+                          isLatestAi: idx == latestAiIndex,
                         ),
                       ),
                     ),
+                  );
+        }
+
+        final mainWorkspace = Stack(
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (isCompactMobile) _buildMobileMinimalBar(),
+                _buildCollapsibleKpiStrip(stockIssueCount),
+                Expanded(child: bodyContent),
+                _buildGeminiPillComposer(isCompact: isCompactMobile),
+              ],
             ),
-            _buildGeminiPillComposer(isCompact: isCompactMobile),
+
+            // Dismiss backdrop + Gemini "+" Tool Menu anchored cleanly above the pill bar
+            if (_showPlusMenu) ...[
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: _closePlusMenu,
+                  child: const SizedBox.expand(),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: isCompactMobile ? 74 : 92,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 820),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: isCompactMobile ? 10 : 20,
+                      ),
+                      child: Align(
+                        alignment: Alignment.bottomLeft,
+                        child: _buildGeminiPlusMenuCard(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
         );
 
         return ColoredBox(
           color: PosColors.canvas,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          child: Stack(
             children: [
-              if (isWide && _showHistoryPanel)
-                Container(
-                  key: const ValueKey('ai_history_sidebar'),
-                  width: 264,
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    border: Border(right: BorderSide(color: PosColors.border)),
-                  ),
-                  child: _buildHistoryPanelContent(
-                    onSelectThread: _selectThread,
-                    onNewChat: _startNewChat,
-                    onDeleteThread: _deleteThread,
-                    onClearAll: _clearAllThreads,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (isDesktop)
+                    _sidebarExpanded
+                        ? _buildGeminiSidebarExpanded(
+                            isMobileOverlay: false,
+                            stockIssueCount: stockIssueCount,
+                          )
+                        : _buildCollapsedSidebarRail(
+                            stockIssueCount: stockIssueCount,
+                          ),
+                  Expanded(child: mainWorkspace),
+                ],
+              ),
+
+              // Mobile slide-in Gemini sidebar drawer
+              if (isCompactMobile && _mobileDrawerOpen) ...[
+                Positioned.fill(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _mobileDrawerOpen = false),
+                    child: ColoredBox(
+                      color: Colors.black.withValues(alpha: 0.36),
+                    ),
                   ),
                 ),
-              Expanded(child: mainChatColumn),
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: _buildGeminiSidebarExpanded(
+                    isMobileOverlay: true,
+                    stockIssueCount: stockIssueCount,
+                  ),
+                ),
+              ],
             ],
           ),
         );

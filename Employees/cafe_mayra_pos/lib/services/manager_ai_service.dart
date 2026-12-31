@@ -1,10 +1,166 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:firebase_ai/firebase_ai.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'ai_file_picker_stub.dart' show PickedAiFile;
+import 'ai_file_picker_stub.dart'
+    if (dart.library.js_interop) 'ai_file_picker_web.dart' as file_io;
 import 'ai_history_store_stub.dart'
     if (dart.library.js_interop) 'ai_history_store_web.dart' as history_io;
+
+export 'ai_file_picker_stub.dart' show PickedAiFile;
+
+Future<PickedAiFile?> pickManagerAiFile({
+  required String accept,
+  int maxBytes = 15 * 1024 * 1024,
+}) =>
+    file_io.pickAiAttachmentFile(accept: accept, maxBytes: maxBytes);
+
+void downloadManagerAiImage({
+  required Uint8List bytes,
+  required String mimeType,
+  required String fileName,
+}) =>
+    file_io.triggerImageDownload(
+      bytes: bytes,
+      mimeType: mimeType,
+      fileName: fileName,
+    );
+
+/// Active Gemini tool mode selected from the "+" composer menu.
+enum ManagerAiToolMode {
+  none,
+  googleSearch,
+  generateImage,
+  businessAnalysis,
+  promoCreator;
+
+  String get label {
+    switch (this) {
+      case ManagerAiToolMode.none:
+        return '';
+      case ManagerAiToolMode.googleSearch:
+        return 'Telusuri Google';
+      case ManagerAiToolMode.generateImage:
+        return 'Buat gambar';
+      case ManagerAiToolMode.businessAnalysis:
+        return 'Analisis bisnis';
+      case ManagerAiToolMode.promoCreator:
+        return 'Buat copy promo';
+    }
+  }
+
+  String get composerHint {
+    switch (this) {
+      case ManagerAiToolMode.none:
+        return 'Tanya Mayra AI...';
+      case ManagerAiToolMode.googleSearch:
+        return 'Cari tren kopi, harga pasar, atau info terbaru di Google...';
+      case ManagerAiToolMode.generateImage:
+        return 'Jelaskan gambar poster/menu kafe yang ingin dibuat...';
+      case ManagerAiToolMode.businessAnalysis:
+        return 'Tanyakan audit mendalam omzet, HPP, atau margin cabang...';
+      case ManagerAiToolMode.promoCreator:
+        return 'Tulis ide promo, caption IG/WA, atau bundling menu...';
+    }
+  }
+
+  static ManagerAiToolMode fromName(String? raw) {
+    for (final v in values) {
+      if (v.name == raw) return v;
+    }
+    return ManagerAiToolMode.none;
+  }
+}
+
+/// Multimodal file attachment picked from the manager's device.
+class ManagerAiAttachment {
+  const ManagerAiAttachment({
+    required this.name,
+    required this.mimeType,
+    required this.bytes,
+  });
+
+  final String name;
+  final String mimeType;
+  final Uint8List bytes;
+
+  bool get isImage => mimeType.toLowerCase().startsWith('image/');
+
+  String get sizeLabel {
+    final kb = bytes.length / 1024;
+    if (kb < 1024) return '${kb.toStringAsFixed(0)} KB';
+    return '${(kb / 1024).toStringAsFixed(1)} MB';
+  }
+}
+
+/// AI-generated image returned by Nano Banana / Gemini image models.
+class ManagerAiGeneratedImage {
+  const ManagerAiGeneratedImage({
+    required this.mimeType,
+    required this.bytes,
+    required this.prompt,
+    required this.createdAt,
+  });
+
+  final String mimeType;
+  final Uint8List bytes;
+  final String prompt;
+  final DateTime createdAt;
+
+  Map<String, dynamic> toMap() => {
+        'mimeType': mimeType,
+        'base64': base64Encode(bytes),
+        'prompt': prompt,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory ManagerAiGeneratedImage.fromMap(Map<String, dynamic> map) {
+    final rawB64 = (map['base64'] as String?) ?? '';
+    return ManagerAiGeneratedImage(
+      mimeType: (map['mimeType'] as String?) ?? 'image/png',
+      bytes: rawB64.isEmpty ? Uint8List(0) : base64Decode(rawB64),
+      prompt: (map['prompt'] as String?) ?? '',
+      createdAt: DateTime.tryParse((map['createdAt'] as String?) ?? '') ??
+          DateTime.now(),
+    );
+  }
+}
+
+/// Web source returned by Google Search grounding.
+class ManagerAiGroundingSource {
+  const ManagerAiGroundingSource({
+    required this.title,
+    required this.uri,
+  });
+
+  final String title;
+  final String uri;
+
+  Map<String, dynamic> toMap() => {'title': title, 'uri': uri};
+
+  factory ManagerAiGroundingSource.fromMap(Map<String, dynamic> map) {
+    return ManagerAiGroundingSource(
+      title: (map['title'] as String?) ?? '',
+      uri: (map['uri'] as String?) ?? '',
+    );
+  }
+}
+
+/// Event yielded during streaming AI responses (text, images, web sources).
+class ManagerAiStreamEvent {
+  const ManagerAiStreamEvent({
+    this.textDelta = '',
+    this.generatedImages = const [],
+    this.sources = const [],
+  });
+
+  final String textDelta;
+  final List<ManagerAiGeneratedImage> generatedImages;
+  final List<ManagerAiGroundingSource> sources;
+}
 
 /// Available Firebase AI Logic (Gemini Developer API) models for Manager chat.
 class ManagerAiModelOption {
@@ -191,6 +347,10 @@ class ManagerAiMessageRecord {
     this.failedPrompt,
     this.modelLabel,
     this.followUpSuggestions = const [],
+    this.attachmentNames = const [],
+    this.toolMode = ManagerAiToolMode.none,
+    this.sources = const [],
+    this.generatedImages = const [],
   });
 
   final String id;
@@ -202,6 +362,10 @@ class ManagerAiMessageRecord {
   final String? failedPrompt;
   final String? modelLabel;
   final List<String> followUpSuggestions;
+  final List<String> attachmentNames;
+  final ManagerAiToolMode toolMode;
+  final List<ManagerAiGroundingSource> sources;
+  final List<ManagerAiGeneratedImage> generatedImages;
 
   ManagerAiMessageRecord copyWith({
     String? text,
@@ -209,6 +373,10 @@ class ManagerAiMessageRecord {
     bool? isError,
     String? failedPrompt,
     List<String>? followUpSuggestions,
+    List<String>? attachmentNames,
+    ManagerAiToolMode? toolMode,
+    List<ManagerAiGroundingSource>? sources,
+    List<ManagerAiGeneratedImage>? generatedImages,
   }) {
     return ManagerAiMessageRecord(
       id: id,
@@ -220,6 +388,10 @@ class ManagerAiMessageRecord {
       failedPrompt: failedPrompt ?? this.failedPrompt,
       modelLabel: modelLabel,
       followUpSuggestions: followUpSuggestions ?? this.followUpSuggestions,
+      attachmentNames: attachmentNames ?? this.attachmentNames,
+      toolMode: toolMode ?? this.toolMode,
+      sources: sources ?? this.sources,
+      generatedImages: generatedImages ?? this.generatedImages,
     );
   }
 
@@ -233,10 +405,21 @@ class ManagerAiMessageRecord {
         if (modelLabel != null) 'modelLabel': modelLabel,
         if (followUpSuggestions.isNotEmpty)
           'followUpSuggestions': followUpSuggestions,
+        if (attachmentNames.isNotEmpty) 'attachmentNames': attachmentNames,
+        if (toolMode != ManagerAiToolMode.none) 'toolMode': toolMode.name,
+        if (sources.isNotEmpty)
+          'sources': sources.map((s) => s.toMap()).toList(),
+        // Keep persisted images capped so browser localStorage never overflows.
+        if (generatedImages.isNotEmpty &&
+            generatedImages.first.bytes.length <= 450 * 1024)
+          'generatedImages': [generatedImages.first.toMap()],
       };
 
   factory ManagerAiMessageRecord.fromMap(Map<String, dynamic> map) {
     final rawFollowUps = (map['followUpSuggestions'] as List?) ?? const [];
+    final rawAttach = (map['attachmentNames'] as List?) ?? const [];
+    final rawSources = (map['sources'] as List?) ?? const [];
+    final rawImgs = (map['generatedImages'] as List?) ?? const [];
     return ManagerAiMessageRecord(
       id: (map['id'] as String?) ?? '',
       isUser: (map['isUser'] as bool?) ?? false,
@@ -247,6 +430,26 @@ class ManagerAiMessageRecord {
       failedPrompt: map['failedPrompt'] as String?,
       modelLabel: map['modelLabel'] as String?,
       followUpSuggestions: rawFollowUps.whereType<String>().toList(),
+      attachmentNames: rawAttach.whereType<String>().toList(),
+      toolMode: ManagerAiToolMode.fromName(map['toolMode'] as String?),
+      sources: rawSources
+          .whereType<Map>()
+          .map(
+            (s) => ManagerAiGroundingSource.fromMap(
+              Map<String, dynamic>.from(s),
+            ),
+          )
+          .where((s) => s.uri.isNotEmpty)
+          .toList(),
+      generatedImages: rawImgs
+          .whereType<Map>()
+          .map(
+            (i) => ManagerAiGeneratedImage.fromMap(
+              Map<String, dynamic>.from(i),
+            ),
+          )
+          .where((i) => i.bytes.isNotEmpty)
+          .toList(),
     );
   }
 }
@@ -393,28 +596,54 @@ abstract class ManagerAiChatBackend {
     List<ManagerAiMessageRecord> history = const [],
   });
 
+  /// Rich multimodal stream supporting attachments, Google Search grounding,
+  /// and Nano Banana image generation. Defaults to wrapping [sendMessageStream].
+  Stream<ManagerAiStreamEvent> sendRichStream({
+    required String prompt,
+    required String systemInstruction,
+    required String modelName,
+    List<ManagerAiMessageRecord> history = const [],
+    List<ManagerAiAttachment> attachments = const [],
+    ManagerAiToolMode toolMode = ManagerAiToolMode.none,
+  }) async* {
+    await for (final delta in sendMessageStream(
+      prompt: prompt,
+      systemInstruction: systemInstruction,
+      modelName: modelName,
+      history: history,
+    )) {
+      yield ManagerAiStreamEvent(textDelta: delta);
+    }
+  }
+
   void resetSession();
 }
 
 /// Production backend backed by Firebase AI Logic (`FirebaseAI.googleAI()`).
 class FirebaseManagerAiBackend implements ManagerAiChatBackend {
+  static const String imageGenerationModelId = 'gemini-3.1-flash-image';
+
   ChatSession? _chatSession;
   String? _activeModelName;
   String? _activeSystemInstruction;
+  bool _activeGoogleSearch = false;
 
   ChatSession _ensureSession({
     required String modelName,
     required String systemInstruction,
     required List<ManagerAiMessageRecord> history,
+    required bool useGoogleSearch,
   }) {
     if (_chatSession != null &&
         _activeModelName == modelName &&
-        _activeSystemInstruction == systemInstruction) {
+        _activeSystemInstruction == systemInstruction &&
+        _activeGoogleSearch == useGoogleSearch) {
       return _chatSession!;
     }
     final model = FirebaseAI.googleAI().generativeModel(
       model: modelName,
       systemInstruction: Content.system(systemInstruction),
+      tools: useGoogleSearch ? [Tool.googleSearch()] : null,
       generationConfig: GenerationConfig(
         temperature: 0.4,
         maxOutputTokens: 2048,
@@ -431,50 +660,97 @@ class FirebaseManagerAiBackend implements ManagerAiChatBackend {
     }
     _activeModelName = modelName;
     _activeSystemInstruction = systemInstruction;
+    _activeGoogleSearch = useGoogleSearch;
     _chatSession = model.startChat(
       history: seedHistory.isEmpty ? null : seedHistory,
     );
     return _chatSession!;
   }
 
-  @override
-  Stream<String> sendMessageStream({
-    required String prompt,
-    required String systemInstruction,
-    required String modelName,
-    List<ManagerAiMessageRecord> history = const [],
-  }) async* {
-    try {
-      final session = _ensureSession(
-        modelName: modelName,
-        systemInstruction: systemInstruction,
-        history: history,
-      );
-      await for (final chunk in session.sendMessageStream(Content.text(prompt))) {
-        final text = chunk.text;
-        if (text != null && text.isNotEmpty) {
-          yield text;
-        }
+  String _decoratePromptForMode(String prompt, ManagerAiToolMode toolMode) {
+    switch (toolMode) {
+      case ManagerAiToolMode.businessAnalysis:
+        return '[MODE ANALISIS BISNIS MENDALAM]\n'
+            'Susun jawaban sebagai laporan eksekutif terstruktur dengan ringkasan angka, akar masalah, estimasi dampak Rupiah/margin, dan rencana aksi bertahap.\n\n'
+            '$prompt';
+      case ManagerAiToolMode.promoCreator:
+        return '[MODE BUAT COPY PROMO CAFE MAYRA]\n'
+            'Buatkan materi promosi siap pakai (judul menarik, opsi caption Instagram & WhatsApp broadcast, CTA, serta rekomendasi jam posting) sesuai karakter hangat Cafe Mayra.\n\n'
+            '$prompt';
+      case ManagerAiToolMode.none:
+      case ManagerAiToolMode.googleSearch:
+      case ManagerAiToolMode.generateImage:
+        return prompt;
+    }
+  }
+
+  Content _buildUserContent(
+    String prompt,
+    List<ManagerAiAttachment> attachments,
+  ) {
+    if (attachments.isEmpty) {
+      return Content.text(prompt);
+    }
+    return Content.multi([
+      TextPart(prompt),
+      for (final a in attachments) InlineDataPart(a.mimeType, a.bytes),
+    ]);
+  }
+
+  List<ManagerAiGroundingSource> _extractSources(
+    GenerateContentResponse chunk,
+  ) {
+    final sources = <ManagerAiGroundingSource>[];
+    for (final cand in chunk.candidates) {
+      final meta = cand.groundingMetadata;
+      if (meta == null) continue;
+      for (final gc in meta.groundingChunks) {
+        final web = gc.web;
+        final uri = web?.uri?.trim() ?? '';
+        if (uri.isEmpty) continue;
+        final title = (web?.title?.trim().isNotEmpty ?? false)
+            ? web!.title!.trim()
+            : uri;
+        sources.add(ManagerAiGroundingSource(title: title, uri: uri));
       }
-    } on ServiceApiNotEnabled {
+    }
+    return sources;
+  }
+
+  Never _rethrowFriendlyError(Object error, {bool isImageMode = false}) {
+    if (error is ServiceApiNotEnabled) {
       throw const ManagerAiException(
         'Firebase AI Logic belum diaktifkan di Firebase Console.\n'
         'Langkah aktifkan: buka Firebase Console → proyek db-cafe-mayra → Build → AI Logic → Get started → pilih Gemini Developer API.',
       );
-    } on QuotaExceeded {
-      throw const ManagerAiException(
-        'Kuota permintaan Gemini sedang penuh sementara. Tunggu beberapa saat atau ganti ke model Gemini 3.5 Flash-Lite.',
+    }
+    if (error is QuotaExceeded) {
+      throw ManagerAiException(
+        isImageMode
+            ? 'Kuota generate gambar Gemini sedang penuh atau membutuhkan paket Blaze (pay-as-you-go) di Firebase Console.'
+            : 'Kuota permintaan Gemini sedang penuh sementara. Tunggu beberapa saat atau ganti ke model Gemini 3.5 Flash-Lite.',
       );
-    } on InvalidApiKey {
+    }
+    if (error is InvalidApiKey) {
       throw const ManagerAiException(
         'Konfigurasi API Key Firebase tidak valid atau belum diizinkan untuk Firebase AI Logic.',
       );
-    } on FirebaseAIException catch (e) {
-      final lower = e.message.toLowerCase();
+    }
+    if (error is FirebaseAIException) {
+      final lower = error.message.toLowerCase();
       if (lower.contains('app check')) {
         throw const ManagerAiException(
           'Token Firebase App Check belum valid.\n'
-          'Pastikan Secret Key reCAPTCHA v3 sudah disimpan di Firebase Console → App Check → Apps → Cafe Mayra POS Web, dan domain saat ini (localhost / rajaantawijaya.my.id) sudah terdaftar di Google reCAPTCHA.',
+          'Pastikan site key reCAPTCHA Enterprise sudah sesuai di Firebase Console → App Check → Apps → Cafe Mayra POS Web.',
+        );
+      }
+      if (isImageMode &&
+          (lower.contains('billing') ||
+              lower.contains('not found') ||
+              lower.contains('not supported') ||
+              lower.contains('permission_denied'))) {
+        throw ManagerAiException(
+          'Fitur Buat Gambar ($imageGenerationModelId) memerlukan billing/Blaze aktif di Firebase AI Logic.\nDetail: ${error.message}',
         );
       }
       if (lower.contains('permission_denied') ||
@@ -485,13 +761,106 @@ class FirebaseManagerAiBackend implements ManagerAiChatBackend {
           'Aktifkan dulu di Firebase Console → AI Logic → Get started → Gemini Developer API.',
         );
       }
-      throw ManagerAiException('Gagal memproses AI: ${e.message}');
-    } on FirebaseException catch (e) {
+      throw ManagerAiException('Gagal memproses AI: ${error.message}');
+    }
+    if (error is FirebaseException) {
       throw ManagerAiException(
-        'Terjadi kendala koneksi Firebase (${e.code}): ${e.message ?? 'periksa koneksi internet Anda.'}',
+        'Terjadi kendala koneksi Firebase (${error.code}): ${error.message ?? 'periksa koneksi internet Anda.'}',
       );
+    }
+    throw ManagerAiException('Gagal menghubungi Asisten AI: $error');
+  }
+
+  @override
+  Stream<String> sendMessageStream({
+    required String prompt,
+    required String systemInstruction,
+    required String modelName,
+    List<ManagerAiMessageRecord> history = const [],
+  }) async* {
+    await for (final ev in sendRichStream(
+      prompt: prompt,
+      systemInstruction: systemInstruction,
+      modelName: modelName,
+      history: history,
+    )) {
+      if (ev.textDelta.isNotEmpty) yield ev.textDelta;
+    }
+  }
+
+  @override
+  Stream<ManagerAiStreamEvent> sendRichStream({
+    required String prompt,
+    required String systemInstruction,
+    required String modelName,
+    List<ManagerAiMessageRecord> history = const [],
+    List<ManagerAiAttachment> attachments = const [],
+    ManagerAiToolMode toolMode = ManagerAiToolMode.none,
+  }) async* {
+    if (toolMode == ManagerAiToolMode.generateImage) {
+      try {
+        final imageModel = FirebaseAI.googleAI().generativeModel(
+          model: imageGenerationModelId,
+          generationConfig: GenerationConfig(
+            responseModalities: const [
+              ResponseModalities.text,
+              ResponseModalities.image,
+            ],
+          ),
+        );
+        final imagePrompt =
+            'Buatkan gambar profesional bergaya modern warm cafe aesthetic untuk Cafe Mayra: $prompt';
+        final response = await imageModel.generateContent([
+          _buildUserContent(imagePrompt, attachments),
+        ]);
+        final now = DateTime.now();
+        final imgs = response.inlineDataParts
+            .where((p) => p.mimeType.startsWith('image/') && p.bytes.isNotEmpty)
+            .map(
+              (p) => ManagerAiGeneratedImage(
+                mimeType: p.mimeType,
+                bytes: p.bytes,
+                prompt: prompt,
+                createdAt: now,
+              ),
+            )
+            .toList();
+        final caption = (response.text?.trim().isNotEmpty ?? false)
+            ? response.text!.trim()
+            : (imgs.isNotEmpty
+                ? 'Gambar berhasil dibuat untuk "$prompt". Kamu bisa klik gambar untuk memperbesar atau mengunduhnya.'
+                : 'Model tidak menghasilkan gambar untuk prompt tersebut. Coba jelaskan detail visual lebih spesifik.');
+        yield ManagerAiStreamEvent(
+          textDelta: caption,
+          generatedImages: imgs,
+        );
+      } catch (e) {
+        _rethrowFriendlyError(e, isImageMode: true);
+      }
+      return;
+    }
+
+    try {
+      final useGoogleSearch = toolMode == ManagerAiToolMode.googleSearch;
+      final session = _ensureSession(
+        modelName: modelName,
+        systemInstruction: systemInstruction,
+        history: history,
+        useGoogleSearch: useGoogleSearch,
+      );
+      final finalPrompt = _decoratePromptForMode(prompt, toolMode);
+      final content = _buildUserContent(finalPrompt, attachments);
+      await for (final chunk in session.sendMessageStream(content)) {
+        final text = chunk.text ?? '';
+        final sources = useGoogleSearch
+            ? _extractSources(chunk)
+            : const <ManagerAiGroundingSource>[];
+        if (text.isNotEmpty || sources.isNotEmpty) {
+          yield ManagerAiStreamEvent(textDelta: text, sources: sources);
+        }
+      }
     } catch (e) {
-      throw ManagerAiException('Gagal menghubungi Asisten AI: $e');
+      _rethrowFriendlyError(e);
     }
   }
 
@@ -500,6 +869,7 @@ class FirebaseManagerAiBackend implements ManagerAiChatBackend {
     _chatSession = null;
     _activeModelName = null;
     _activeSystemInstruction = null;
+    _activeGoogleSearch = false;
   }
 }
 

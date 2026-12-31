@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:cafe_mayra_pos/screens/addon_management_page.dart';
 import 'package:cafe_mayra_pos/screens/barista_queue_page.dart';
@@ -7097,18 +7098,64 @@ void main() {
             settings: const CafeSettings(),
             backend: fakeBackend,
             historyStore: fakeHistoryStore,
+            onPickFile: (_) async => PickedAiFile(
+              name: 'laporan_mingguan.csv',
+              mimeType: 'text/csv',
+              bytes: Uint8List.fromList('menu,qty\nAmericano,42'.codeUnits),
+            ),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Asisten AI Manager'), findsOneWidget);
+    // Gemini Sidebar (Foto 3): Mayra AI, Search, Collapse, Percakapan baru, Koleksi, Gambar, Data Live
+    expect(find.text('Mayra AI'), findsOneWidget);
     expect(find.byKey(const ValueKey('ai_gemini_composer_pill')), findsOneWidget);
     expect(find.text('Otomatis'), findsOneWidget);
     expect(find.byKey(const ValueKey('ai_quick_prompt_0')), findsOneWidget);
     expect(find.byKey(const ValueKey('ai_history_sidebar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_sidebar_search_btn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_nav_koleksi')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_nav_gambar')), findsOneWidget);
     expect(find.text('Riwayat Chat (0)'), findsOneWidget);
+
+    // Collapsing sidebar shrinks to slim Gemini rail, expanding brings it back
+    await tester.tap(find.byKey(const ValueKey('ai_toggle_history_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_collapsed_rail')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ai_toggle_history_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_history_sidebar')), findsOneWidget);
+
+    // Sidebar navigation: Koleksi & Gambar views switch cleanly
+    await tester.tap(find.byKey(const ValueKey('ai_nav_koleksi')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_koleksi_view')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ai_nav_gambar')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_gambar_view')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ai_new_chat_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_quick_prompt_0')), findsOneWidget);
+
+    // Gemini "+" Tool & Attachment Menu (Foto 2): Upload file + Telusuri Google
+    await tester.tap(find.byKey(const ValueKey('ai_composer_plus_menu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_plus_menu_card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_tool_upload_file')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_tool_google_search')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_tool_generate_image')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('ai_tool_upload_file')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_attachment_chip_0')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('ai_composer_plus_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ai_tool_google_search')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_active_tool_chip')), findsOneWidget);
 
     // Inline typing autocomplete suggestions appear while typing
     await tester.enterText(
@@ -7120,11 +7167,13 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('ai_chat_input')), '');
     await tester.pumpAndSettle();
 
-    // 2) Tap quick prompt -> streams reply, strips <<SARAN>> tags & shows follow-up chips
+    // 2) Tap quick prompt -> streams reply with attachment & Google Search mode, strips <<SARAN>> tags & shows follow-up chips
     await tester.tap(find.byKey(const ValueKey('ai_quick_prompt_0')));
     await tester.pumpAndSettle();
 
     expect(fakeBackend.lastModelName, ManagerAiModelOption.defaultModelId);
+    expect(fakeBackend.lastToolMode, ManagerAiToolMode.googleSearch);
+    expect(fakeBackend.lastAttachmentCount, 1);
     expect(fakeBackend.lastSystemInstruction, contains('Beans Espresso Arabica'));
     expect(fakeBackend.lastSystemInstruction, contains('Oat Milk Barista'));
     expect(fakeBackend.lastSystemInstruction, contains('Iced Americano'));
@@ -7154,10 +7203,10 @@ void main() {
 
     expect(fakeBackend.callCount, 3);
 
-    // 4) Chat Baru resets conversation back to welcome screen while keeping saved history
+    // 4) Percakapan baru resets conversation back to welcome screen while keeping saved history
     await tester.tap(find.byKey(const ValueKey('ai_new_chat_btn')));
     await tester.pumpAndSettle();
-    expect(fakeBackend.resetCount, 1);
+    expect(fakeBackend.resetCount, 2);
     expect(find.byKey(const ValueKey('ai_quick_prompt_0')), findsOneWidget);
     expect(find.text('Riwayat Chat (1)'), findsOneWidget);
 
@@ -7182,7 +7231,7 @@ void main() {
     expect(find.text('Riwayat Chat (0)'), findsOneWidget);
     expect(fakeHistoryStore.loadThreads(manager.uid), isEmpty);
 
-    // 7) Mobile layout (390x844) renders Gemini pill composer, prompts & history sheet without overflow
+    // 7) Mobile layout (390x844) renders Gemini pill composer, prompts & slide-in sidebar drawer without overflow
     tester.view.physicalSize = const Size(390, 844);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('ai_mobile_header')), findsOneWidget);
@@ -7191,12 +7240,13 @@ void main() {
     expect(find.byKey(const ValueKey('ai_quick_prompt_0')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // Tapping quick prompt on mobile renders follow-up suggestions & opens history sheet cleanly
+    // Tapping quick prompt on mobile renders follow-up suggestions & opens Gemini sidebar drawer cleanly
     await tester.tap(find.byKey(const ValueKey('ai_quick_prompt_0')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('ai_followup_chip_0')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('ai_toggle_history_btn')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_history_sidebar')), findsOneWidget);
     expect(find.text('Riwayat Chat (1)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -7220,14 +7270,47 @@ class _InMemoryAiHistoryStore implements ManagerAiHistoryStore {
   }
 }
 
-class _FakeManagerAiBackend implements ManagerAiChatBackend {
+class _FakeManagerAiBackend extends ManagerAiChatBackend {
   int callCount = 0;
   int resetCount = 0;
   int lastHistoryLength = 0;
+  int lastAttachmentCount = 0;
+  ManagerAiToolMode lastToolMode = ManagerAiToolMode.none;
   bool failNext = false;
   String lastPrompt = '';
   String lastSystemInstruction = '';
   String lastModelName = '';
+
+  @override
+  Stream<ManagerAiStreamEvent> sendRichStream({
+    required String prompt,
+    required String systemInstruction,
+    required String modelName,
+    List<ManagerAiMessageRecord> history = const [],
+    List<ManagerAiAttachment> attachments = const [],
+    ManagerAiToolMode toolMode = ManagerAiToolMode.none,
+  }) async* {
+    lastAttachmentCount = attachments.length;
+    lastToolMode = toolMode;
+    await for (final delta in sendMessageStream(
+      prompt: prompt,
+      systemInstruction: systemInstruction,
+      modelName: modelName,
+      history: history,
+    )) {
+      yield ManagerAiStreamEvent(
+        textDelta: delta,
+        sources: toolMode == ManagerAiToolMode.googleSearch
+            ? const [
+                ManagerAiGroundingSource(
+                  title: 'Tren Kopi Indonesia 2026',
+                  uri: 'https://example.com/tren-kopi',
+                ),
+              ]
+            : const [],
+      );
+    }
+  }
 
   @override
   Stream<String> sendMessageStream({
