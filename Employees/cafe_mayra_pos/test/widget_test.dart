@@ -6905,6 +6905,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Switch to Spam / Timeout mode as Barista: sees 15 & 30 Menit, not 24 Jam
+    await tester.tap(find.byKey(const ValueKey('cancel_mode_timeout')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('timeout_dur_15m')), findsOneWidget);
+    expect(find.byKey(const ValueKey('timeout_dur_30m')), findsOneWidget);
+    expect(find.byKey(const ValueKey('timeout_dur_1440m')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('timeout_dur_30m')));
+    await tester.pumpAndSettle();
+
     await tester.tap(
       find.byKey(const ValueKey('confirm_cancel_waiting_order_btn')),
     );
@@ -6912,7 +6921,8 @@ void main() {
 
     expect(orderRepo.canceledOrderIds, ['ord_wait_spam']);
     expect(orderRepo.lastCancelAuthorizedBy, 'Barista Mayra');
-    expect(orderRepo.lastCancelReason, isNotEmpty);
+    expect(orderRepo.lastCancelReason, contains('Timeout 30 Menit'));
+    expect(orderRepo.lastCancelTimeout, const Duration(minutes: 30));
   });
 
   testWidgets(
@@ -7094,13 +7104,23 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Asisten AI Manager'), findsOneWidget);
-    expect(find.text('2 item'), findsOneWidget); // 1 habis + 1 menipis
-    expect(find.text('Iced Americano'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_gemini_composer_pill')), findsOneWidget);
+    expect(find.text('Otomatis'), findsOneWidget);
     expect(find.byKey(const ValueKey('ai_quick_prompt_0')), findsOneWidget);
     expect(find.byKey(const ValueKey('ai_history_sidebar')), findsOneWidget);
     expect(find.text('Riwayat Chat (0)'), findsOneWidget);
 
-    // 2) Tap quick prompt -> streams reply, receives live cafe context, and saves thread
+    // Inline typing autocomplete suggestions appear while typing
+    await tester.enterText(
+      find.byKey(const ValueKey('ai_chat_input')),
+      'omz',
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('ai_typing_suggestion_0')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('ai_chat_input')), '');
+    await tester.pumpAndSettle();
+
+    // 2) Tap quick prompt -> streams reply, strips <<SARAN>> tags & shows follow-up chips
     await tester.tap(find.byKey(const ValueKey('ai_quick_prompt_0')));
     await tester.pumpAndSettle();
 
@@ -7109,15 +7129,19 @@ void main() {
     expect(fakeBackend.lastSystemInstruction, contains('Oat Milk Barista'));
     expect(fakeBackend.lastSystemInstruction, contains('Iced Americano'));
     expect(find.textContaining('Ringkasan cabang'), findsOneWidget);
+    expect(find.textContaining('<<SARAN>>'), findsNothing);
+    expect(find.byKey(const ValueKey('ai_followup_chip_0')), findsOneWidget);
     expect(find.text('Riwayat Chat (1)'), findsOneWidget);
     expect(fakeHistoryStore.loadThreads(manager.uid).length, 1);
 
-    // 3) Simulate Firebase AI Logic not enabled error -> shows error + retry works
+    // 3) Simulate Firebase AI Logic not enabled error -> shows typing suggestions, error + retry works
     fakeBackend.failNext = true;
     await tester.enterText(
       find.byKey(const ValueKey('ai_chat_input')),
-      'Cek stok kritis',
+      'Cek stok',
     );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('ai_typing_suggestion_0')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('ai_chat_send_btn')));
     await tester.pumpAndSettle();
 
@@ -7147,6 +7171,7 @@ void main() {
       find.byKey(const ValueKey('ai_chat_input')),
       'Lanjut saran promo',
     );
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('ai_chat_send_btn')));
     await tester.pumpAndSettle();
     expect(fakeBackend.lastHistoryLength, greaterThan(0));
@@ -7157,19 +7182,19 @@ void main() {
     expect(find.text('Riwayat Chat (0)'), findsOneWidget);
     expect(fakeHistoryStore.loadThreads(manager.uid), isEmpty);
 
-    // 7) Mobile layout (390x844) renders compact top bar, horizontal KPI strip, prompts, and composer without overflow
+    // 7) Mobile layout (390x844) renders Gemini pill composer, prompts & history sheet without overflow
     tester.view.physicalSize = const Size(390, 844);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('ai_mobile_header')), findsOneWidget);
-    expect(find.byKey(const ValueKey('ai_mobile_kpi_strip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_gemini_composer_pill')), findsOneWidget);
     expect(find.byKey(const ValueKey('ai_history_sidebar')), findsNothing);
     expect(find.byKey(const ValueKey('ai_quick_prompt_0')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // Tapping quick prompt on mobile collapses KPI strip into slim summary & opens history bottom sheet cleanly
+    // Tapping quick prompt on mobile renders follow-up suggestions & opens history sheet cleanly
     await tester.tap(find.byKey(const ValueKey('ai_quick_prompt_0')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Data live: Omzet'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_followup_chip_0')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('ai_toggle_history_btn')));
     await tester.pumpAndSettle();
     expect(find.text('Riwayat Chat (1)'), findsOneWidget);
@@ -7223,7 +7248,8 @@ class _FakeManagerAiBackend implements ManagerAiChatBackend {
     }
     yield '### Ringkasan cabang\n';
     yield '- **Omzet hari ini** terpantau stabil.\n';
-    yield '- Segera restock **Oat Milk Barista**.';
+    yield '- Segera restock **Oat Milk Barista**.\n';
+    yield '<<SARAN>>\n- Buat daftar belanja restock prioritas\n- Cek margin menu terendah\n- Rekomendasi promo bundling minggu ini\n<<END_SARAN>>';
   }
 
   @override
@@ -7280,6 +7306,7 @@ class _FakePosOrderRepository implements OrderRepository {
   final List<String> canceledOrderIds = [];
   String lastCancelAuthorizedBy = '';
   String lastCancelReason = '';
+  Duration lastCancelTimeout = Duration.zero;
 
   @override
   Future<String> generateNextOrderNumber([DateTime? now]) async =>
@@ -7290,10 +7317,12 @@ class _FakePosOrderRepository implements OrderRepository {
     required OrderModel order,
     required String authorizedBy,
     required String reason,
+    Duration timeoutDuration = Duration.zero,
   }) async {
     canceledOrderIds.add(order.orderId);
     lastCancelAuthorizedBy = authorizedBy;
     lastCancelReason = reason;
+    lastCancelTimeout = timeoutDuration;
     return true;
   }
 

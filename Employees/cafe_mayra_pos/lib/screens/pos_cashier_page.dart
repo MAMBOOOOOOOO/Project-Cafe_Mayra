@@ -4081,15 +4081,25 @@ class _PosCashierPageState extends State<PosCashierPage>
   Future<void> _cancelAndroidWaitingOrder(OrderModel order) async {
     if (_cancelingOrderIds.contains(order.orderId)) return;
 
-    const presetReasons = [
-      'Pelanggan batal / tidak datang ke kasir',
-      'Pesanan terindikasi spam / iseng',
-      'Pesanan duplikat / salah pesan',
+    const normalReasons = [
+      'Salah pesan / ingin ganti menu',
+      'Pelanggan batal / tidak jadi pesan',
+      'Pesanan duplikat',
     ];
-    String selectedReason = presetReasons.first;
+    final timeoutOptions = OrderRepository.allowedCashTimeoutOptionsForRole(
+      widget.currentUser.role,
+    );
+    final isManagerOrAdmin = widget.currentUser.role == UserRole.manager ||
+        widget.currentUser.role == UserRole.admin;
+
+    bool applyTimeout = false;
+    String selectedNormalReason = normalReasons.first;
+    Duration selectedTimeout = timeoutOptions.isNotEmpty
+        ? timeoutOptions.first
+        : const Duration(minutes: 15);
     final customNoteCtrl = TextEditingController();
 
-    final confirmedReason = await showDialog<String>(
+    final confirmed = await showDialog<({String reason, Duration timeout})>(
       context: context,
       builder: (ctx) => _OwnedControllersHost(
         controllers: [customNoteCtrl],
@@ -4099,11 +4109,11 @@ class _PosCashierPageState extends State<PosCashierPage>
               children: [
                 Icon(Icons.cancel_outlined, color: PosColors.danger),
                 SizedBox(width: 8),
-                Expanded(child: Text('Batalkan Pesanan Bayar di Kasir?')),
+                Expanded(child: Text('Batalkan Pesanan Bayar di Kasir')),
               ],
             ),
             content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
+              constraints: const BoxConstraints(maxWidth: 460),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -4140,7 +4150,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      'Pilih alasan pembatalan:',
+                      'Pilih jenis pembatalan:',
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
@@ -4148,22 +4158,190 @@ class _PosCashierPageState extends State<PosCashierPage>
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: presetReasons.map((reason) {
-                        final isSelected = selectedReason == reason;
-                        return ChoiceChip(
-                          label: Text(
-                            reason,
-                            style: const TextStyle(fontSize: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            key: const ValueKey('cancel_mode_normal'),
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => setDlg(() => applyTimeout = false),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 140),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: !applyTimeout
+                                    ? PosColors.espresso.withValues(alpha: 0.08)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: !applyTimeout
+                                      ? PosColors.espresso
+                                      : PosColors.border,
+                                  width: !applyTimeout ? 1.6 : 1,
+                                ),
+                              ),
+                              child: const Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.edit_note_rounded,
+                                        size: 16,
+                                        color: PosColors.espresso,
+                                      ),
+                                      SizedBox(width: 5),
+                                      Expanded(
+                                        child: Text(
+                                          'Salah Pesan',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: PosColors.espresso,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  SizedBox(height: 3),
+                                  Text(
+                                    'Tanpa timeout • boleh langsung pesan ulang',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: PosColors.mutedText,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                          selected: isSelected,
-                          onSelected: (_) =>
-                              setDlg(() => selectedReason = reason),
-                        );
-                      }).toList(),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: InkWell(
+                            key: const ValueKey('cancel_mode_timeout'),
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: timeoutOptions.isEmpty
+                                ? null
+                                : () => setDlg(() => applyTimeout = true),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 140),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: applyTimeout
+                                    ? PosColors.danger.withValues(alpha: 0.08)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: applyTimeout
+                                      ? PosColors.danger
+                                      : PosColors.border,
+                                  width: applyTimeout ? 1.6 : 1,
+                                ),
+                              ),
+                              child: const Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.timer_off_outlined,
+                                        size: 16,
+                                        color: PosColors.danger,
+                                      ),
+                                      SizedBox(width: 5),
+                                      Expanded(
+                                        child: Text(
+                                          'Spam / Timeout',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: PosColors.danger,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  SizedBox(height: 3),
+                                  Text(
+                                    'Kunci Bayar di Kasir sementara pada akun ini',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: PosColors.mutedText,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 12),
+                    if (!applyTimeout) ...[
+                      const Text(
+                        'Alasan pembatalan:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: PosColors.espresso,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: normalReasons.map((reason) {
+                          final isSelected = selectedNormalReason == reason;
+                          return ChoiceChip(
+                            label: Text(
+                              reason,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            selected: isSelected,
+                            onSelected: (_) =>
+                                setDlg(() => selectedNormalReason = reason),
+                          );
+                        }).toList(),
+                      ),
+                    ] else ...[
+                      const Text(
+                        'Durasi Timeout Bayar di Kasir:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: PosColors.danger,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: timeoutOptions.map((dur) {
+                          final isSelected = selectedTimeout == dur;
+                          return ChoiceChip(
+                            key: ValueKey('timeout_dur_${dur.inMinutes}m'),
+                            label: Text(
+                              OrderRepository.formatTimeoutOptionLabel(dur),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            selected: isSelected,
+                            onSelected: (_) =>
+                                setDlg(() => selectedTimeout = dur),
+                          );
+                        }).toList(),
+                      ),
+                      if (!isManagerOrAdmin) ...[
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Barista dapat memberi timeout cepat 15–30 menit. Timeout panjang (1–24 jam) khusus Manager / Admin.',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: PosColors.mutedText,
+                          ),
+                        ),
+                      ],
+                    ],
                     const SizedBox(height: 10),
                     TextField(
                       controller: customNoteCtrl,
@@ -4175,9 +4353,11 @@ class _PosCashierPageState extends State<PosCashierPage>
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
-                      'Stok bahan baku tidak terpotong karena pesanan belum dibayar. Akun pelanggan akan dikenai jeda 3 menit sebelum bisa memesan "Bayar di Kasir" lagi.',
-                      style: TextStyle(
+                    Text(
+                      applyTimeout
+                          ? 'Stok tidak terpotong. Akun pelanggan akan dibatasi dari Bayar di Kasir selama ${OrderRepository.formatTimeoutOptionLabel(selectedTimeout)} (tetap boleh bayar QRIS).'
+                          : 'Stok tidak terpotong. Pelanggan tidak terkena timeout dan bisa langsung memesan ulang.',
+                      style: const TextStyle(
                         fontSize: 11.5,
                         color: PosColors.mutedText,
                       ),
@@ -4194,24 +4374,43 @@ class _PosCashierPageState extends State<PosCashierPage>
               FilledButton.icon(
                 key: const ValueKey('confirm_cancel_waiting_order_btn'),
                 style: FilledButton.styleFrom(
-                  backgroundColor: PosColors.danger,
+                  backgroundColor:
+                      applyTimeout ? PosColors.danger : PosColors.espresso,
                   foregroundColor: Colors.white,
                 ),
                 onPressed: () {
                   final extra = customNoteCtrl.text.trim();
+                  final baseReason = applyTimeout
+                      ? 'Indikasi spam / iseng (Timeout ${OrderRepository.formatTimeoutOptionLabel(selectedTimeout)})'
+                      : selectedNormalReason;
                   final finalReason =
-                      extra.isEmpty ? selectedReason : '$selectedReason ($extra)';
-                  Navigator.pop(ctx, finalReason);
+                      extra.isEmpty ? baseReason : '$baseReason ($extra)';
+                  Navigator.pop(
+                    ctx,
+                    (
+                      reason: finalReason,
+                      timeout: applyTimeout ? selectedTimeout : Duration.zero,
+                    ),
+                  );
                 },
-                icon: const Icon(Icons.cancel_outlined, size: 17),
-                label: const Text('Ya, Batalkan Pesanan'),
+                icon: Icon(
+                  applyTimeout
+                      ? Icons.timer_off_outlined
+                      : Icons.cancel_outlined,
+                  size: 17,
+                ),
+                label: Text(
+                  applyTimeout
+                      ? 'Batalkan & Timeout (${OrderRepository.formatTimeoutOptionLabel(selectedTimeout)})'
+                      : 'Batalkan Tanpa Timeout',
+                ),
               ),
             ],
           ),
         ),
       ),
     );
-    if (!mounted || confirmedReason == null) return;
+    if (!mounted || confirmed == null) return;
 
     setState(() => _cancelingOrderIds.add(order.orderId));
     try {
@@ -4220,15 +4419,23 @@ class _PosCashierPageState extends State<PosCashierPage>
         authorizedBy: widget.currentUser.nama.trim().isNotEmpty
             ? widget.currentUser.nama.trim()
             : widget.currentUser.uid,
-        reason: confirmedReason,
+        reason: confirmed.reason,
+        timeoutDuration: confirmed.timeout,
       );
       if (!mounted) return;
+      final timeoutNote = confirmed.timeout > Duration.zero
+          ? ' + Timeout ${OrderRepository.formatTimeoutOptionLabel(confirmed.timeout)}'
+          : ' (tanpa timeout)';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: canceled ? PosColors.espresso : PosColors.amber,
+          backgroundColor: canceled
+              ? (confirmed.timeout > Duration.zero
+                  ? PosColors.danger
+                  : PosColors.espresso)
+              : PosColors.amber,
           content: Text(
             canceled
-                ? 'Pesanan ${order.orderNumber} berhasil dibatalkan.'
+                ? 'Pesanan ${order.orderNumber} dibatalkan$timeoutNote.'
                 : 'Pesanan ${order.orderNumber} sudah diproses atau dibatalkan sebelumnya.',
           ),
         ),

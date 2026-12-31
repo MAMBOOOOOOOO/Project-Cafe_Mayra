@@ -11,32 +11,172 @@ class ManagerAiModelOption {
   const ManagerAiModelOption({
     required this.id,
     required this.label,
+    required this.shortLabel,
     required this.subtitle,
   });
 
   final String id;
   final String label;
+  final String shortLabel;
   final String subtitle;
 
   static const List<ManagerAiModelOption> options = [
     ManagerAiModelOption(
       id: 'gemini-3.6-flash',
       label: 'Gemini 3.6 Flash',
+      shortLabel: 'Otomatis',
       subtitle: 'Cepat & stabil untuk analisis operasional',
     ),
     ManagerAiModelOption(
       id: 'gemini-3.8-flash',
       label: 'Gemini 3.8 Flash',
+      shortLabel: 'Pro 3.8',
       subtitle: 'Penalaran lebih mendalam untuk strategi bisnis',
     ),
     ManagerAiModelOption(
       id: 'gemini-3.5-flash-lite',
       label: 'Gemini 3.5 Flash-Lite',
+      shortLabel: 'Cepat',
       subtitle: 'Super ringan & respons paling cepat',
     ),
   ];
 
   static const String defaultModelId = 'gemini-3.6-flash';
+}
+
+/// Parses Gemini follow-up suggestions and provides inline next-word /
+/// prompt autocomplete suggestions while the manager types.
+class ManagerAiSuggestionHelper {
+  const ManagerAiSuggestionHelper._();
+
+  static const String startMarker = '<<SARAN>>';
+  static const String endMarker = '<<END_SARAN>>';
+
+  /// Strips `<<SARAN>>...<<END_SARAN>>` (including partial streaming tags)
+  /// from [rawText] and extracts up to 3 clean follow-up questions.
+  static ({String body, List<String> suggestions}) parseResponse(
+    String rawText,
+  ) {
+    final startIdx = rawText.indexOf(startMarker);
+    if (startIdx < 0) {
+      // Hide partial trailing marker while streaming (e.g. "<<SAR")
+      final partialIdx = rawText.lastIndexOf('<<');
+      if (partialIdx >= 0 && rawText.length - partialIdx <= 12) {
+        final tail = rawText.substring(partialIdx);
+        if (startMarker.startsWith(tail)) {
+          return (
+            body: rawText.substring(0, partialIdx).trimRight(),
+            suggestions: const [],
+          );
+        }
+      }
+      return (body: rawText.trim(), suggestions: const []);
+    }
+
+    final body = rawText.substring(0, startIdx).trimRight();
+    final afterStart = rawText.substring(startIdx + startMarker.length);
+    final endIdx = afterStart.indexOf(endMarker);
+    final block = endIdx >= 0 ? afterStart.substring(0, endIdx) : afterStart;
+
+    final parsed = <String>[];
+    for (final line in block.split('\n')) {
+      final clean = line
+          .trim()
+          .replaceFirst(RegExp(r'^([-*•]|\d+[.)])\s*'), '')
+          .replaceAll('**', '')
+          .trim();
+      if (clean.length >= 6 && clean.length <= 120) {
+        parsed.add(clean);
+      }
+      if (parsed.length >= 3) break;
+    }
+    return (body: body, suggestions: parsed);
+  }
+
+  /// Generates 3 contextual follow-up prompts when the AI omits `<<SARAN>>`.
+  static List<String> fallbackFollowUps({
+    required String lastResponse,
+    required ManagerCafeContextSnapshot snapshot,
+  }) {
+    final lower = lastResponse.toLowerCase();
+    final list = <String>[];
+    if (!lower.contains('restock') &&
+        (snapshot.outOfStockCount + snapshot.lowStockCount) > 0) {
+      list.add('Buat daftar belanja restock prioritas minggu ini');
+    }
+    if (!lower.contains('promo') && !lower.contains('bundling')) {
+      list.add('Rekomendasikan paket promo bundling untuk menu sepi');
+    }
+    if (!lower.contains('margin') && !lower.contains('hpp')) {
+      list.add('Cek menu mana yang margin HPP-nya perlu dievaluasi');
+    }
+    if (!lower.contains('briefing') && !lower.contains('barista')) {
+      list.add('Buatkan poin briefing singkat untuk tim shift hari ini');
+    }
+    if (list.length < 3) {
+      list.add('Bandingkan performa Walk-in vs Aplikasi HP bulan ini');
+    }
+    if (list.length < 3) {
+      list.add('Strategi tingkatkan repeat order member aplikasi');
+    }
+    return list.take(3).toList(growable: false);
+  }
+
+  /// Returns up to 4 smart sentence/word suggestions as the manager types
+  /// inside the Gemini-style composer.
+  static List<String> typingSuggestions(
+    String rawQuery,
+    ManagerCafeContextSnapshot snapshot,
+  ) {
+    final q = rawQuery.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+
+    final topMenu =
+        snapshot.topMenuName != '-' ? snapshot.topMenuName : 'menu terlaris';
+    final catalog = <String>[
+      'Analisis omzet dan laba kotor hari ini di ${snapshot.branchName}',
+      'Audit margin HPP menu terendah dan saran penyesuaian harga',
+      'Apa saja stok bahan baku yang kritis dan harus segera di-restock?',
+      'Bandingkan performa penjualan 7 hari vs 30 hari terakhir',
+      'Buatkan ide promo bundling untuk mendongkrak menu yang sepi',
+      'Buatkan briefing harian singkat untuk tim kasir dan barista',
+      'Cek stok bahan baku yang menipis dan prioritas restock',
+      'Cek menu yang stok bahannya habis atau belum punya resep HPP',
+      'Evaluasi transaksi Walk-in dibanding pesanan dari Aplikasi HP',
+      'Kenapa $topMenu paling laris dan bagaimana cara upsell-nya?',
+      'Lihat ringkasan top pelanggan dan strategi repeat order',
+      'Omzet hari ini berapa dan apa target yang realistis sampai tutup?',
+      'Prioritas belanja bahan baku dan kemasan minggu ini',
+      'Rekomendasi diskon per ukuran cup untuk menaikkan omzet',
+      'Ringkasan performa cabang ${snapshot.branchName} bulan ini',
+      'Stok apa yang hampir habis dan menu apa yang terdampak?',
+      'Strategi mengurangi pesanan batal atau void di kasir',
+    ];
+
+    final starts = <String>[];
+    final wordStarts = <String>[];
+    final contains = <String>[];
+    final allTokens = <String>[];
+    final wordBoundary = RegExp(r'(?:^|\s)' + RegExp.escape(q));
+    final tokens = q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+
+    for (final s in catalog) {
+      final lower = s.toLowerCase();
+      if (lower == q) continue;
+      if (lower.startsWith(q)) {
+        starts.add(s);
+      } else if (wordBoundary.hasMatch(lower)) {
+        wordStarts.add(s);
+      } else if (lower.contains(q)) {
+        contains.add(s);
+      } else if (tokens.length > 1 && tokens.every(lower.contains)) {
+        allTokens.add(s);
+      }
+    }
+    return [...starts, ...wordStarts, ...contains, ...allTokens]
+        .take(4)
+        .toList();
+  }
 }
 
 /// Serializable chat message inside a [ManagerAiChatThread].
@@ -50,6 +190,7 @@ class ManagerAiMessageRecord {
     this.isError = false,
     this.failedPrompt,
     this.modelLabel,
+    this.followUpSuggestions = const [],
   });
 
   final String id;
@@ -60,12 +201,14 @@ class ManagerAiMessageRecord {
   final bool isError;
   final String? failedPrompt;
   final String? modelLabel;
+  final List<String> followUpSuggestions;
 
   ManagerAiMessageRecord copyWith({
     String? text,
     bool? isStreaming,
     bool? isError,
     String? failedPrompt,
+    List<String>? followUpSuggestions,
   }) {
     return ManagerAiMessageRecord(
       id: id,
@@ -76,6 +219,7 @@ class ManagerAiMessageRecord {
       isError: isError ?? this.isError,
       failedPrompt: failedPrompt ?? this.failedPrompt,
       modelLabel: modelLabel,
+      followUpSuggestions: followUpSuggestions ?? this.followUpSuggestions,
     );
   }
 
@@ -87,9 +231,12 @@ class ManagerAiMessageRecord {
         'isError': isError,
         if (failedPrompt != null) 'failedPrompt': failedPrompt,
         if (modelLabel != null) 'modelLabel': modelLabel,
+        if (followUpSuggestions.isNotEmpty)
+          'followUpSuggestions': followUpSuggestions,
       };
 
   factory ManagerAiMessageRecord.fromMap(Map<String, dynamic> map) {
+    final rawFollowUps = (map['followUpSuggestions'] as List?) ?? const [];
     return ManagerAiMessageRecord(
       id: (map['id'] as String?) ?? '',
       isUser: (map['isUser'] as bool?) ?? false,
@@ -99,6 +246,7 @@ class ManagerAiMessageRecord {
       isError: (map['isError'] as bool?) ?? false,
       failedPrompt: map['failedPrompt'] as String?,
       modelLabel: map['modelLabel'] as String?,
+      followUpSuggestions: rawFollowUps.whereType<String>().toList(),
     );
   }
 }
@@ -625,6 +773,12 @@ class ManagerCafeContextSnapshot {
       ..writeln('- Jawab dalam Bahasa Indonesia yang profesional, ringkas, langsung ke inti, dan berbasis angka nyata dari data di bawah.')
       ..writeln('- Jangan mengarang angka yang tidak ada di data. Jika data kosong (mis. belum ada transaksi hari ini), sampaikan jujur dan beri rekomendasi praktis.')
       ..writeln('- Gunakan poin-poin terstruktur, angka Rupiah rapi, dan sertakan 2-3 langkah aksi konkret untuk Manager/Barista bila relevan.')
+      ..writeln('- WAJIB akhiri setiap jawaban dengan tepat 3 saran pertanyaan lanjutan yang singkat (maks. 9 kata per saran) dalam format persis berikut di baris paling akhir:')
+      ..writeln('<<SARAN>>')
+      ..writeln('- Pertanyaan lanjutan 1')
+      ..writeln('- Pertanyaan lanjutan 2')
+      ..writeln('- Pertanyaan lanjutan 3')
+      ..writeln('<<END_SARAN>>')
       ..writeln('')
       ..writeln('=== RINGKASAN PENJUALAN & LABA (${branch.nama}) ===')
       ..writeln('- Hari ini: $todayCount transaksi lunas | Omzet: ${fmtRp(todayRevenue)} | Estimasi HPP: ${fmtRp(todayHpp)} | Laba Kotor: ${fmtRp(todayProfit)}')

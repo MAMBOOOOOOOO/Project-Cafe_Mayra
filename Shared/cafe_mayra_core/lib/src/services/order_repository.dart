@@ -11,13 +11,26 @@ class CashAtCashierEligibility {
   const CashAtCashierEligibility({
     this.activeUnpaidOrder,
     this.cooldownSecondsRemaining = 0,
+    this.timeoutReason,
   });
 
   final OrderModel? activeUnpaidOrder;
   final int cooldownSecondsRemaining;
+  final String? timeoutReason;
 
   bool get isAllowed =>
       activeUnpaidOrder == null && cooldownSecondsRemaining <= 0;
+
+  String formatRemainingDuration() {
+    if (cooldownSecondsRemaining <= 0) return '0 menit';
+    final totalMinutes = (cooldownSecondsRemaining / 60).ceil();
+    if (totalMinutes >= 60) {
+      final hours = totalMinutes ~/ 60;
+      final mins = totalMinutes % 60;
+      return mins > 0 ? '$hours jam $mins menit' : '$hours jam';
+    }
+    return '$totalMinutes menit';
+  }
 }
 
 class OrderRepository {
@@ -26,6 +39,36 @@ class OrderRepository {
 
   static const Duration unpaidCashCancelCooldown = Duration(minutes: 3);
   static const Duration unpaidCashExpiryWarning = Duration(minutes: 15);
+
+  /// Role-tiered spam timeout durations:
+  /// - Barista (frontline): short tactical timeouts (15m / 30m)
+  /// - Manager & Admin: short + extended timeouts (15m / 30m / 1h / 24h)
+  static List<Duration> allowedCashTimeoutOptionsForRole(UserRole role) {
+    switch (role) {
+      case UserRole.barista:
+        return const [
+          Duration(minutes: 15),
+          Duration(minutes: 30),
+        ];
+      case UserRole.manager:
+      case UserRole.admin:
+        return const [
+          Duration(minutes: 15),
+          Duration(minutes: 30),
+          Duration(hours: 1),
+          Duration(hours: 24),
+        ];
+      case UserRole.customer:
+        return const [];
+    }
+  }
+
+  static String formatTimeoutOptionLabel(Duration d) {
+    if (d.inHours >= 1) {
+      return '${d.inHours} Jam';
+    }
+    return '${d.inMinutes} Menit';
+  }
 
   final FirebaseFirestore _firestore;
 
@@ -291,6 +334,13 @@ class OrderRepository {
   }
 
   /// Pure helper for evaluating anti-spam rules on a customer's recent orders.
+  ///
+  /// - Active unpaid `Bayar di Kasir` order -> blocks new unpaid order.
+  /// - Voided order WITH explicit `cashTimeoutUntil` in the future -> blocks
+  ///   until that exact timestamp.
+  /// - Voided order WITHOUT `cashTimeoutUntil` ("Salah pesan / batal biasa") ->
+  ///   no timeout, EXCEPT legacy voided orders whose reason mentions spam/iseng
+  ///   still respect [cancelCooldown].
   static CashAtCashierEligibility evaluateCashAtCashierEligibility(
     Iterable<OrderModel> customerOrders, {
     Duration cancelCooldown = unpaidCashCancelCooldown,
@@ -298,7 +348,8 @@ class OrderRepository {
   }) {
     final refNow = now ?? DateTime.now();
     OrderModel? latestUnpaid;
-    DateTime? latestVoidedAt;
+    DateTime? latestTimeoutUntil;
+    String? latestTimeoutReason;
 
     for (final o in customerOrders) {
       if (o.tipeOrder != OrderType.appAndroid) continue;
@@ -308,9 +359,23 @@ class OrderRepository {
         }
       } else if (o.statusBayar == PaymentStatus.voided &&
           o.uangDiterima <= 0) {
-        final ts = o.updatedAt ?? o.createdAt;
-        if (latestVoidedAt == null || ts.isAfter(latestVoidedAt)) {
-          latestVoidedAt = ts;
+        DateTime? candidateUntil = o.cashTimeoutUntil;
+        if (candidateUntil == null && cancelCooldown > Duration.zero) {
+          final reasonLower = (o.voidReason ?? '').toLowerCase();
+          final isLegacySpamOrUnlabeled = reasonLower.isEmpty ||
+              reasonLower.contains('spam') ||
+              reasonLower.contains('iseng');
+          if (isLegacySpamOrUnlabeled) {
+            final ts = o.updatedAt ?? o.createdAt;
+            candidateUntil = ts.add(cancelCooldown);
+          }
+        }
+        if (candidateUntil != null && candidateUntil.isAfter(refNow)) {
+          if (latestTimeoutUntil == null ||
+              candidateUntil.isAfter(latestTimeoutUntil)) {
+            latestTimeoutUntil = candidateUntil;
+            latestTimeoutReason = o.voidReason;
+          }
         }
       }
     }
@@ -319,12 +384,15 @@ class OrderRepository {
       return CashAtCashierEligibility(activeUnpaidOrder: latestUnpaid);
     }
 
-    if (latestVoidedAt != null && cancelCooldown > Duration.zero) {
-      final elapsed = refNow.difference(latestVoidedAt);
-      if (elapsed < cancelCooldown) {
-        final remaining = (cancelCooldown - elapsed).inSeconds.clamp(1, 3600);
-        return CashAtCashierEligibility(cooldownSecondsRemaining: remaining);
-      }
+    if (latestTimeoutUntil != null) {
+      final remaining = latestTimeoutUntil
+          .difference(refNow)
+          .inSeconds
+          .clamp(1, 86400 * 7);
+      return CashAtCashierEligibility(
+        cooldownSecondsRemaining: remaining,
+        timeoutReason: latestTimeoutReason,
+      );
     }
 
     return const CashAtCashierEligibility();
@@ -332,10 +400,15 @@ class OrderRepository {
 
   /// Cancels (voids) an unpaid "Bayar di Kasir" order so it leaves the cashier
   /// queue without deducting or mutating inventory.
+  ///
+  /// When [timeoutDuration] > [Duration.zero], sets `cash_timeout_until` on the
+  /// voided order so the customer cannot create another unpaid cash order until
+  /// the timeout expires.
   Future<bool> cancelWaitingOrder({
     required OrderModel order,
     required String authorizedBy,
     required String reason,
+    Duration timeoutDuration = Duration.zero,
   }) async {
     final orderRef = _ordersRef.doc(order.orderId);
     final cleanReason = reason.trim().isEmpty
@@ -353,11 +426,14 @@ class OrderRepository {
           data['status_bayar'] != PaymentStatus.belumBayar.value) {
         return false;
       }
+      final now = DateTime.now();
       tx.update(orderRef, {
         'status_bayar': PaymentStatus.voided.value,
         'void_reason': cleanReason,
         'void_authorized_by': cleanAuthor,
-        'updated_at': Timestamp.fromDate(DateTime.now()),
+        if (timeoutDuration > Duration.zero)
+          'cash_timeout_until': Timestamp.fromDate(now.add(timeoutDuration)),
+        'updated_at': Timestamp.fromDate(now),
       });
       return true;
     });

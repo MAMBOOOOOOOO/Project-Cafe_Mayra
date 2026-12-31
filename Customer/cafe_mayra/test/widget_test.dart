@@ -2892,6 +2892,13 @@ void main() {
   testWidgets(
       'CheckoutSheet blocks duplicate unpaid Bayar di Kasir order via anti-spam check',
       (tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
     final user = AppUser(
       uid: 'cust_antispam',
       nama: 'Raka',
@@ -2977,6 +2984,104 @@ void main() {
 
     expect(orderRepo.createdOrders, isEmpty);
     expect(find.textContaining('TRX-3012-2026-055'), findsOneWidget);
+  });
+
+  testWidgets(
+      'CheckoutSheet blocks Bayar di Kasir with formatted duration during active spam timeout',
+      (tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final user = AppUser(
+      uid: 'cust_timeout',
+      nama: 'Bima',
+      email: 'bima@test.com',
+      role: UserRole.customer,
+      emailVerified: true,
+      createdAt: DateTime(2026, 12, 1),
+    );
+    const menu = MenuItemModel(
+      menuId: 'm_ame',
+      nama: 'Iced Americano',
+      kategori: 'Kopi Klasik',
+      harga: 19000,
+      deskripsi: 'Kopi hitam dingin',
+      gambarUrl: '',
+      isAvailable: true,
+    );
+    final cart = CartController()
+      ..addItem(
+        const OrderItem(
+          menuId: 'm_ame',
+          namaMenu: 'Iced Americano',
+          hargaSatuan: 19000,
+          qty: 1,
+        ),
+      );
+    final timedOutOrder = OrderModel(
+      orderId: 'ord_timeout_1',
+      orderNumber: 'TRX-3112-2026-088',
+      customerId: 'cust_timeout',
+      customerName: 'Bima',
+      kasirId: '',
+      tipeOrder: OrderType.appAndroid,
+      tipeLayanan: ServiceType.takeaway,
+      items: const [
+        OrderItem(
+          menuId: 'm_ame',
+          namaMenu: 'Iced Americano',
+          hargaSatuan: 19000,
+          qty: 1,
+        ),
+      ],
+      subtotal: 19000,
+      diskon: 0,
+      pajak: 1900,
+      biayaLayanan: 0,
+      totalHarga: 20900,
+      metodeBayar: PaymentMethod.tunai,
+      uangDiterima: 0,
+      kembalian: 0,
+      statusBayar: PaymentStatus.voided,
+      statusPesanan: OrderStatus.selesai,
+      voidReason: 'Terindikasi spam / iseng',
+      cashTimeoutUntil: DateTime.now().add(const Duration(minutes: 25)),
+      createdAt: DateTime.now().subtract(const Duration(minutes: 5)),
+      updatedAt: DateTime.now(),
+    );
+    final orderRepo = _FakeCustomerOrderRepository(
+      watchedOrders: [timedOutOrder],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildCustomerTheme(),
+        home: Scaffold(
+          body: CheckoutSheet(
+            user: user,
+            cart: cart,
+            orderRepo: orderRepo,
+            settings: const CafeSettings(qrisEnabled: true),
+            menuCatalog: const [menu],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Bayar di Kasir'));
+    await tester.tap(find.text('Bayar di Kasir'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('Kirim ke Kasir'));
+    await tester.pumpAndSettle();
+
+    expect(orderRepo.createdOrders, isEmpty);
+    expect(find.textContaining('menit'), findsAtLeastNWidgets(1));
   });
 }
 

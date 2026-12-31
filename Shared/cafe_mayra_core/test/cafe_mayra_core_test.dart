@@ -4041,6 +4041,79 @@ void main() {
         now: now,
       );
       expect(oldVoid.isAllowed, isTrue);
+
+      // 5) Normal cancel ("Salah pesan" without cashTimeoutUntil) -> NO timeout, allowed immediately
+      final normalCancel = OrderRepository.evaluateCashAtCashierEligibility(
+        [
+          OrderModel(
+            orderId: '005',
+            orderNumber: 'TRX-3012-2026-005',
+            customerId: 'cust_1',
+            customerName: 'Test',
+            kasirId: '',
+            tipeOrder: OrderType.appAndroid,
+            tipeLayanan: ServiceType.takeaway,
+            items: const [
+              OrderItem(
+                menuId: 'm1',
+                namaMenu: 'Iced Americano',
+                hargaSatuan: 19000,
+                qty: 1,
+              ),
+            ],
+            subtotal: 19000,
+            diskon: 0,
+            pajak: 1900,
+            biayaLayanan: 0,
+            totalHarga: 20900,
+            metodeBayar: PaymentMethod.tunai,
+            uangDiterima: 0,
+            kembalian: 0,
+            statusBayar: PaymentStatus.voided,
+            statusPesanan: OrderStatus.menunggu,
+            voidReason: 'Salah pesan / ingin ganti menu',
+            createdAt: now.subtract(const Duration(minutes: 1)),
+            updatedAt: now.subtract(const Duration(seconds: 10)),
+          ),
+        ],
+        now: now,
+      );
+      expect(normalCancel.isAllowed, isTrue);
+
+      // 6) Explicit spam timeout (cashTimeoutUntil 30m ahead) -> blocked with 30 menit label
+      final spamTimeout = OrderRepository.evaluateCashAtCashierEligibility(
+        [
+          makeMobileOrder(
+            id: '006',
+            statusBayar: PaymentStatus.voided,
+            createdAt: now.subtract(const Duration(minutes: 2)),
+            updatedAt: now,
+          ).copyWith(cashTimeoutUntil: now.add(const Duration(minutes: 30))),
+        ],
+        now: now,
+      );
+      expect(spamTimeout.isAllowed, isFalse);
+      expect(spamTimeout.cooldownSecondsRemaining, 1800);
+      expect(spamTimeout.formatRemainingDuration(), '30 menit');
+
+      // 7) Role-tiered timeout options: Barista 15-30m, Manager/Admin 15m-24h
+      expect(
+        OrderRepository.allowedCashTimeoutOptionsForRole(UserRole.barista),
+        const [Duration(minutes: 15), Duration(minutes: 30)],
+      );
+      expect(
+        OrderRepository.allowedCashTimeoutOptionsForRole(UserRole.manager),
+        const [
+          Duration(minutes: 15),
+          Duration(minutes: 30),
+          Duration(hours: 1),
+          Duration(hours: 24),
+        ],
+      );
+      expect(
+        OrderRepository.allowedCashTimeoutOptionsForRole(UserRole.admin),
+        hasLength(4),
+      );
     });
   });
 }

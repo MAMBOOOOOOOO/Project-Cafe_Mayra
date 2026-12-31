@@ -153,6 +153,7 @@ class OrderModel {
     this.orderChannel = 'Direct',
     this.voidReason,
     this.voidAuthorizedBy,
+    this.cashTimeoutUntil,
     this.inventoryDeducted = true,
     this.updatedAt,
   });
@@ -195,6 +196,9 @@ class OrderModel {
   final String orderChannel;
   final String? voidReason;
   final String? voidAuthorizedBy;
+  /// When set on a voided unpaid "Bayar di Kasir" order, restricts the customer
+  /// from submitting another unpaid cash order until this timestamp.
+  final DateTime? cashTimeoutUntil;
   /// Whether raw materials & packaging stock have been atomically deducted for
   /// this order. Customer-created orders start with `false` so staff POS /
   /// Barista sessions deduct stock exactly once (and never double-deduct).
@@ -250,6 +254,7 @@ class OrderModel {
   OrderModel copyWith({
     List<OrderItem>? items,
     OrderStatus? statusPesanan,
+    DateTime? cashTimeoutUntil,
     bool? inventoryDeducted,
     DateTime? updatedAt,
   }) {
@@ -281,6 +286,7 @@ class OrderModel {
       orderChannel: orderChannel,
       voidReason: voidReason,
       voidAuthorizedBy: voidAuthorizedBy,
+      cashTimeoutUntil: cashTimeoutUntil ?? this.cashTimeoutUntil,
       inventoryDeducted: inventoryDeducted ?? this.inventoryDeducted,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -321,6 +327,9 @@ class OrderModel {
       orderChannel: (map['order_channel'] as String?) ?? 'Direct',
       voidReason: map['void_reason'] as String?,
       voidAuthorizedBy: map['void_authorized_by'] as String?,
+      cashTimeoutUntil: map['cash_timeout_until'] != null
+          ? parseFirestoreDate(map['cash_timeout_until'])
+          : null,
       inventoryDeducted: map.containsKey('inventory_deducted')
           ? ((map['inventory_deducted'] as bool?) ?? true)
           : true,
@@ -360,6 +369,8 @@ class OrderModel {
       'order_channel': orderChannel,
       'void_reason': voidReason,
       'void_authorized_by': voidAuthorizedBy,
+      if (cashTimeoutUntil != null)
+        'cash_timeout_until': Timestamp.fromDate(cashTimeoutUntil!),
       'inventory_deducted': inventoryDeducted,
       'created_at': Timestamp.fromDate(createdAt),
       'updated_at': Timestamp.fromDate(updatedAt ?? createdAt),

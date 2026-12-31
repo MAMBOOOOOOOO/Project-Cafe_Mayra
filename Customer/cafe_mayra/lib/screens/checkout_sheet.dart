@@ -135,9 +135,8 @@ class _CheckoutSheetState extends State<CheckoutSheet> {
             msg =
                 'Anda masih memiliki pesanan Bayar di Kasir yang belum dibayar (${eligibility.activeUnpaidOrder!.orderNumber}). Selesaikan pembayaran di kasir terlebih dahulu atau gunakan QRIS.';
           } else {
-            final mins = (eligibility.cooldownSecondsRemaining / 60).ceil();
             msg =
-                'Pesanan Bayar di Kasir sebelumnya baru saja dibatalkan. Tunggu sekitar $mins menit lagi atau bayar langsung via QRIS.';
+                'Fitur Bayar di Kasir pada akun Anda sedang dibatasi sementara selama ${eligibility.formatRemainingDuration()} lagi. Anda tetap dapat memesan langsung via QRIS.';
           }
           messenger.showSnackBar(
             SnackBar(
