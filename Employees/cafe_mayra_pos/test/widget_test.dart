@@ -7085,28 +7085,30 @@ void main() {
     ];
     final fakeBackend = _FakeManagerAiBackend();
     final fakeHistoryStore = _InMemoryAiHistoryStore();
+    final sessionCache = ManagerAiSessionCache();
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ManagerAiChatPage(
-            currentUser: manager,
-            orders: orders,
-            menus: menus,
-            inventory: stock,
-            users: [manager],
-            settings: const CafeSettings(),
-            backend: fakeBackend,
-            historyStore: fakeHistoryStore,
-            onPickFile: (_) async => PickedAiFile(
-              name: 'laporan_mingguan.csv',
-              mimeType: 'text/csv',
-              bytes: Uint8List.fromList('menu,qty\nAmericano,42'.codeUnits),
+    Widget buildAiPage() => MaterialApp(
+          home: Scaffold(
+            body: ManagerAiChatPage(
+              currentUser: manager,
+              orders: orders,
+              menus: menus,
+              inventory: stock,
+              users: [manager],
+              settings: const CafeSettings(),
+              backend: fakeBackend,
+              historyStore: fakeHistoryStore,
+              sessionCache: sessionCache,
+              onPickFile: (_) async => PickedAiFile(
+                name: 'laporan_mingguan.csv',
+                mimeType: 'text/csv',
+                bytes: Uint8List.fromList('menu,qty\nAmericano,42'.codeUnits),
+              ),
             ),
           ),
-        ),
-      ),
-    );
+        );
+
+    await tester.pumpWidget(buildAiPage());
     await tester.pumpAndSettle();
 
     // Gemini Sidebar (Foto 3): Mayra AI, Search, Collapse, Percakapan baru, Koleksi, Gambar, Data Live
@@ -7183,6 +7185,23 @@ void main() {
     expect(find.text('Riwayat Chat (1)'), findsOneWidget);
     expect(fakeHistoryStore.loadThreads(manager.uid).length, 1);
 
+    // 2b) Navigating away to another POS menu & coming back preserves active chat, draft & tool mode (no reset!)
+    await tester.enterText(
+      find.byKey(const ValueKey('ai_chat_input')),
+      'Draft belum dikirim',
+    );
+    await tester.pump();
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Text('Menu Lain'))));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(buildAiPage());
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Ringkasan cabang'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ai_active_tool_chip')), findsOneWidget);
+    expect(find.text('Draft belum dikirim'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('ai_chat_input')), '');
+    await tester.pump();
+
     // 3) Simulate Firebase AI Logic not enabled error -> shows typing suggestions, error + retry works
     fakeBackend.failNext = true;
     await tester.enterText(
@@ -7249,6 +7268,107 @@ void main() {
     expect(find.byKey(const ValueKey('ai_history_sidebar')), findsOneWidget);
     expect(find.text('Riwayat Chat (1)'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'CustomerAccountsPage blocks Barista from editing customer data while allowing Manager',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final now = DateTime.now();
+    final barista = AppUser(
+      uid: 'barista_1',
+      nama: 'Barista Dina',
+      email: 'dina@mayra.id',
+      role: UserRole.barista,
+      createdAt: now,
+    );
+    final manager = AppUser(
+      uid: 'manager_1',
+      nama: 'Manager Budi',
+      email: 'budi@mayra.id',
+      role: UserRole.manager,
+      createdAt: now,
+    );
+    final customer = AppUser(
+      uid: 'cust_edit_test',
+      nama: 'Pelanggan Sinta',
+      email: 'sinta@test.com',
+      whatsapp: '081234567890',
+      role: UserRole.customer,
+      createdAt: now,
+    );
+    final authService = _FakeStaffAuthService((_, _) async => manager);
+
+    // 1) Barista opens customer detail -> read-only, no edit fields or save button
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomerAccountsPage(
+            orders: const [],
+            users: [customer],
+            currentUser: barista,
+            authService: authService,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Pelanggan Sinta'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('customer_edit_restricted_notice')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('customer_edit_name_field')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('customer_save_profile_btn')),
+      findsNothing,
+    );
+
+    await tester.tap(find.text('Tutup'));
+    await tester.pumpAndSettle();
+
+    // 2) Manager opens same customer detail -> edit fields & save button available
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CustomerAccountsPage(
+            orders: const [],
+            users: [customer],
+            currentUser: manager,
+            authService: authService,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Pelanggan Sinta'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('customer_edit_restricted_notice')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('customer_edit_name_field')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('customer_save_profile_btn')),
+      findsOneWidget,
+    );
   });
 }
 

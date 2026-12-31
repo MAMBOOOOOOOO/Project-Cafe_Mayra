@@ -94,6 +94,7 @@ class CustomerAccountsPage extends StatefulWidget {
     super.key,
     required this.orders,
     this.users = const [],
+    this.currentUser,
     this.authService,
     this.settings = const CafeSettings(),
     this.onExportPdf,
@@ -101,6 +102,7 @@ class CustomerAccountsPage extends StatefulWidget {
 
   final List<OrderModel> orders;
   final List<AppUser> users;
+  final AppUser? currentUser;
   final AuthService? authService;
   final CafeSettings settings;
   final Future<void> Function(
@@ -657,6 +659,10 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
     );
   }
 
+  bool get _canEditCustomer =>
+      widget.currentUser == null ||
+      widget.currentUser!.role != UserRole.barista;
+
   Future<void> _openCustomerDetail(_CustomerSummaryRow row) async {
     final waCtrl = TextEditingController(text: row.whatsapp);
     final emailCtrl = TextEditingController(text: row.email);
@@ -722,9 +728,12 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                       ],
                     ),
                   ),
-                  if (row.uid != null && widget.authService != null) ...[
+                  if (row.uid != null &&
+                      widget.authService != null &&
+                      _canEditCustomer) ...[
                     const SizedBox(height: 14),
                     TextField(
+                      key: const ValueKey('customer_edit_name_field'),
                       controller: nameCtrl,
                       inputFormatters: InputValidators.maxLength(80),
                       decoration: const InputDecoration(labelText: 'Nama'),
@@ -734,6 +743,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                       children: [
                         Expanded(
                           child: TextField(
+                            key: const ValueKey('customer_edit_wa_field'),
                             controller: waCtrl,
                             keyboardType: TextInputType.phone,
                             inputFormatters: InputValidators.phone(),
@@ -746,6 +756,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                     ),
                     const SizedBox(height: 10),
                     TextField(
+                      key: const ValueKey('customer_edit_email_field'),
                       controller: emailCtrl,
                       keyboardType: TextInputType.emailAddress,
                       inputFormatters: InputValidators.maxLength(120),
@@ -765,10 +776,62 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                       ),
                     ],
                   ] else ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      '${row.segment} • WhatsApp: ${row.whatsapp.isEmpty ? 'WA belum ada' : row.whatsapp}',
-                      style: const TextStyle(color: PosColors.mutedText),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: PosColors.canvas,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: PosColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${row.segment} • WhatsApp: ${row.whatsapp.isEmpty ? 'WA belum ada' : row.whatsapp}',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: PosColors.espresso,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (row.email.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Email: ${row.email}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: PosColors.mutedText,
+                              ),
+                            ),
+                          ],
+                          if (row.uid != null && !_canEditCustomer) ...[
+                            const SizedBox(height: 8),
+                            Row(
+                              key: const ValueKey(
+                                'customer_edit_restricted_notice',
+                              ),
+                              children: const [
+                                Icon(
+                                  Icons.lock_outline_rounded,
+                                  size: 14,
+                                  color: PosColors.mutedText,
+                                ),
+                                SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Mode lihat saja — hanya Manager/Admin yang dapat mengedit data customer.',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: PosColors.mutedText,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ],
                   const SizedBox(height: 14),
@@ -818,11 +881,15 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
             ),
           ),
           actions: [
-            if (row.uid != null && widget.authService != null)
+            if (row.uid != null &&
+                widget.authService != null &&
+                _canEditCustomer)
               FilledButton(
+                key: const ValueKey('customer_save_profile_btn'),
                 onPressed: saving
                     ? null
                     : () async {
+                        if (!_canEditCustomer) return;
                         final nameErr = InputValidators.validateText(
                           nameCtrl.text,
                           label: 'Nama pelanggan',

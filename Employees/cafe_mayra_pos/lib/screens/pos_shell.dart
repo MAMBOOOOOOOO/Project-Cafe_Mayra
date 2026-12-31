@@ -1275,6 +1275,7 @@ class _PosShellState extends State<PosShell> {
         return CustomerAccountsPage(
           orders: _orders,
           users: _allUsers,
+          currentUser: widget.currentUser,
           authService: widget.authService,
           settings: _settings,
         );

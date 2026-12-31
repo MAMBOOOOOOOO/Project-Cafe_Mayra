@@ -39,6 +39,7 @@ class ManagerAiChatPage extends StatefulWidget {
     this.activeBranchId = '',
     this.backend,
     this.historyStore,
+    this.sessionCache,
     this.onPickFile,
   });
 
@@ -51,6 +52,7 @@ class ManagerAiChatPage extends StatefulWidget {
   final String activeBranchId;
   final ManagerAiChatBackend? backend;
   final ManagerAiHistoryStore? historyStore;
+  final ManagerAiSessionCache? sessionCache;
   final Future<PickedAiFile?> Function(String accept)? onPickFile;
 
   @override
@@ -132,8 +134,12 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     ),
   ];
 
-  late final ManagerAiChatBackend _backend =
-      widget.backend ?? FirebaseManagerAiBackend();
+  late final ManagerAiSessionCache _sessionCache =
+      widget.sessionCache ?? ManagerAiSessionCache.instance;
+  late ManagerAiSessionState _session =
+      _sessionCache.sessionFor(widget.currentUser.uid);
+  late ManagerAiChatBackend _backend =
+      widget.backend ?? (_session.sharedBackend ??= FirebaseManagerAiBackend());
   late final ManagerAiHistoryStore _historyStore =
       widget.historyStore ?? const LocalManagerAiHistoryStore();
 
@@ -165,7 +171,6 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
   late ManagerCafeContextSnapshot _snapshot;
   String _selectedModelId = ManagerAiModelOption.defaultModelId;
   bool _isSending = false;
-  StreamSubscription<ManagerAiStreamEvent>? _activeSub;
 
   @override
   void initState() {
@@ -174,6 +179,8 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     _threads = List<ManagerAiChatThread>.from(
       _historyStore.loadThreads(widget.currentUser.uid),
     );
+    _restoreFromSession();
+    _session.listener = _onSessionChanged;
     _inputCtrl.addListener(_onInputChanged);
     _sidebarSearchCtrl.addListener(() {
       final q = _sidebarSearchCtrl.text.trim();
@@ -181,9 +188,64 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
         setState(() => _sidebarSearchQuery = q);
       }
     });
+    if (_messages.isNotEmpty) {
+      _scrollToBottom();
+    }
+  }
+
+  void _restoreFromSession() {
+    _activeThreadId = _session.activeThreadId;
+    _messages
+      ..clear()
+      ..addAll(_session.messages);
+    _selectedModelId = _session.selectedModelId;
+    _activeToolMode = _session.activeToolMode;
+    _inputCtrl.text = _session.draftText;
+    _pendingAttachments
+      ..clear()
+      ..addAll(_session.pendingAttachments);
+    final idx = _session.activeSectionIndex.clamp(
+      0,
+      _AiSidebarSection.values.length - 1,
+    );
+    _activeSection = _AiSidebarSection.values[idx];
+    _showLiveDataBar = _session.showLiveDataBar;
+    _sidebarExpanded = _session.sidebarExpanded;
+    _isSending = _session.isSending;
+  }
+
+  void _saveToSession() {
+    _session.activeThreadId = _activeThreadId;
+    _session.messages = List<ManagerAiMessageRecord>.from(_messages);
+    _session.selectedModelId = _selectedModelId;
+    _session.activeToolMode = _activeToolMode;
+    _session.draftText = _inputCtrl.text;
+    _session.pendingAttachments = List<ManagerAiAttachment>.from(
+      _pendingAttachments,
+    );
+    _session.activeSectionIndex = _activeSection.index;
+    _session.showLiveDataBar = _showLiveDataBar;
+    _session.sidebarExpanded = _sidebarExpanded;
+    _session.isSending = _isSending;
+  }
+
+  void _onSessionChanged() {
+    if (!mounted) return;
+    setState(() {
+      _activeThreadId = _session.activeThreadId;
+      _messages
+        ..clear()
+        ..addAll(_session.messages);
+      _isSending = _session.isSending;
+      _threads = List<ManagerAiChatThread>.from(
+        _historyStore.loadThreads(widget.currentUser.uid),
+      );
+    });
+    _scrollToBottom();
   }
 
   void _onInputChanged() {
+    _session.draftText = _inputCtrl.text;
     final next = _isSending
         ? const <String>[]
         : ManagerAiSuggestionHelper.typingSuggestions(
@@ -218,17 +280,18 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
         !identical(oldWidget.users, widget.users) ||
         oldWidget.settings.namaKafe != widget.settings.namaKafe;
     if (userChanged) {
-      _activeSub?.cancel();
-      _activeSub = null;
-      _backend.resetSession();
-      _isSending = false;
-      _activeThreadId = null;
-      _messages.clear();
-      _pendingAttachments.clear();
-      _activeToolMode = ManagerAiToolMode.none;
+      _saveToSession();
+      if (_session.listener == _onSessionChanged) {
+        _session.listener = null;
+      }
+      _session = _sessionCache.sessionFor(widget.currentUser.uid);
+      _backend = widget.backend ??
+          (_session.sharedBackend ??= FirebaseManagerAiBackend());
       _threads = List<ManagerAiChatThread>.from(
         _historyStore.loadThreads(widget.currentUser.uid),
       );
+      _restoreFromSession();
+      _session.listener = _onSessionChanged;
     }
     if (dataChanged) {
       _snapshot = _buildSnapshot();
@@ -240,7 +303,10 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
 
   @override
   void dispose() {
-    _activeSub?.cancel();
+    _saveToSession();
+    if (_session.listener == _onSessionChanged) {
+      _session.listener = null;
+    }
     _inputCtrl.removeListener(_onInputChanged);
     _inputCtrl.dispose();
     _sidebarSearchCtrl.dispose();
@@ -316,52 +382,64 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     });
   }
 
-  void _persistActiveThread() {
-    if (_messages.isEmpty) return;
+  void _persistSessionThread({
+    required ManagerAiSessionState session,
+    required String userUid,
+    required String branchName,
+    required String modelId,
+  }) {
+    if (session.messages.isEmpty) return;
     final now = DateTime.now();
-    final firstUserPrompt = _messages
+    final firstUserPrompt = session.messages
         .firstWhere(
           (m) => m.isUser && m.text.trim().isNotEmpty,
-          orElse: () => _messages.first,
+          orElse: () => session.messages.first,
         )
         .text;
-    final threadId = _activeThreadId ?? 'chat_${now.microsecondsSinceEpoch}';
-    _activeThreadId = threadId;
+    final threadId =
+        session.activeThreadId ?? 'chat_${now.microsecondsSinceEpoch}';
+    session.activeThreadId = threadId;
 
-    final existingIdx = _threads.indexWhere((t) => t.threadId == threadId);
-    final savedMessages = _messages
+    final savedMessages = session.messages
         .where((m) => !m.isStreaming)
         .toList(growable: false);
     if (savedMessages.isEmpty) return;
 
+    final threads = List<ManagerAiChatThread>.from(
+      _historyStore.loadThreads(userUid),
+    );
+    final existingIdx = threads.indexWhere((t) => t.threadId == threadId);
     final updatedThread = existingIdx >= 0
-        ? _threads[existingIdx].copyWith(
-            branchName: _snapshot.branchName,
-            modelId: _selectedModelId,
+        ? threads[existingIdx].copyWith(
+            branchName: branchName,
+            modelId: modelId,
             messages: savedMessages,
             updatedAt: now,
           )
         : ManagerAiChatThread(
             threadId: threadId,
             title: ManagerAiChatThread.deriveTitle(firstUserPrompt),
-            branchName: _snapshot.branchName,
-            modelId: _selectedModelId,
+            branchName: branchName,
+            modelId: modelId,
             messages: savedMessages,
             createdAt: now,
             updatedAt: now,
           );
 
     if (existingIdx >= 0) {
-      _threads.removeAt(existingIdx);
+      threads.removeAt(existingIdx);
     }
-    _threads.insert(0, updatedThread);
-    _historyStore.saveThreads(widget.currentUser.uid, _threads);
+    threads.insert(0, updatedThread);
+    _historyStore.saveThreads(userUid, threads);
+    if (mounted) {
+      _activeThreadId = threadId;
+      _threads = threads;
+    }
   }
 
   void _selectThread(ManagerAiChatThread thread) {
     if (_isSending) return;
-    _activeSub?.cancel();
-    _activeSub = null;
+    _sessionCache.cancelActiveStream(widget.currentUser.uid);
     _backend.resetSession();
     setState(() {
       _activeSection = _AiSidebarSection.chat;
@@ -374,6 +452,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
       if (ManagerAiModelOption.options.any((o) => o.id == thread.modelId)) {
         _selectedModelId = thread.modelId;
       }
+      _saveToSession();
     });
     _scrollToBottom();
   }
@@ -387,26 +466,26 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
         _messages.clear();
         _backend.resetSession();
       }
+      _saveToSession();
     });
     _historyStore.saveThreads(widget.currentUser.uid, _threads);
   }
 
   void _clearAllThreads() {
     if (_isSending) return;
-    _activeSub?.cancel();
-    _activeSub = null;
+    _sessionCache.cancelActiveStream(widget.currentUser.uid);
     _backend.resetSession();
     setState(() {
       _threads.clear();
       _activeThreadId = null;
       _messages.clear();
+      _saveToSession();
     });
     _historyStore.clearThreads(widget.currentUser.uid);
   }
 
   void _startNewChat({ManagerAiToolMode toolMode = ManagerAiToolMode.none}) {
-    _activeSub?.cancel();
-    _activeSub = null;
+    _sessionCache.cancelActiveStream(widget.currentUser.uid);
     _backend.resetSession();
     setState(() {
       _isSending = false;
@@ -421,6 +500,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
       _messages.clear();
       _typingSuggestions = const [];
       _snapshot = _buildSnapshot();
+      _saveToSession();
     });
   }
 
@@ -560,6 +640,12 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
       toolMode: effectiveTool,
     );
 
+    final targetSession = _session;
+    final targetUserUid = widget.currentUser.uid;
+    final targetBranchName = _snapshot.branchName;
+    final targetModelId = _selectedModelId;
+    final targetSnapshot = _snapshot;
+
     setState(() {
       _activeSection = _AiSidebarSection.chat;
       _showPlusMenu = false;
@@ -571,6 +657,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
       _messages
         ..add(userMsg)
         ..add(aiPlaceholder);
+      _saveToSession();
     });
     _scrollToBottom();
 
@@ -581,38 +668,38 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
     final completer = Completer<void>();
 
     void finishWithError(Object err) {
-      if (!mounted) {
-        if (!completer.isCompleted) completer.complete();
-        return;
+      targetSession.isSending = false;
+      targetSession.activeSub = null;
+      final idx = targetSession.messages.indexWhere((m) => m.id == aiMsgId);
+      if (idx >= 0) {
+        targetSession.messages[idx] = targetSession.messages[idx].copyWith(
+          text: err.toString(),
+          isStreaming: false,
+          isError: true,
+          failedPrompt: effectivePrompt,
+          followUpSuggestions: const [],
+        );
       }
-      final idx = _messages.indexWhere((m) => m.id == aiMsgId);
-      setState(() {
-        _isSending = false;
-        if (idx >= 0) {
-          _messages[idx] = _messages[idx].copyWith(
-            text: err.toString(),
-            isStreaming: false,
-            isError: true,
-            failedPrompt: effectivePrompt,
-            followUpSuggestions: const [],
-          );
-        }
-        _persistActiveThread();
-      });
-      _scrollToBottom();
+      _persistSessionThread(
+        session: targetSession,
+        userUid: targetUserUid,
+        branchName: targetBranchName,
+        modelId: targetModelId,
+      );
+      targetSession.listener?.call();
       if (!completer.isCompleted) completer.complete();
     }
 
     try {
       final stream = _backend.sendRichStream(
         prompt: effectivePrompt,
-        systemInstruction: _snapshot.systemPrompt,
-        modelName: _selectedModelId,
+        systemInstruction: targetSnapshot.systemPrompt,
+        modelName: targetModelId,
         history: priorHistory,
         attachments: attachmentsToSend,
         toolMode: effectiveTool,
       );
-      _activeSub = stream.listen(
+      targetSession.activeSub = stream.listen(
         (event) {
           if (event.textDelta.isNotEmpty) {
             buffer.write(event.textDelta);
@@ -625,32 +712,27 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
               collectedSources.add(s);
             }
           }
-          if (!mounted) return;
           final parsed = ManagerAiSuggestionHelper.parseResponse(
             buffer.toString(),
           );
-          final idx = _messages.indexWhere((m) => m.id == aiMsgId);
+          final idx = targetSession.messages.indexWhere((m) => m.id == aiMsgId);
           if (idx >= 0) {
-            setState(() {
-              _messages[idx] = _messages[idx].copyWith(
-                text: parsed.body,
-                isStreaming: true,
-                generatedImages: List<ManagerAiGeneratedImage>.from(
-                  collectedImages,
-                ),
-                sources: List<ManagerAiGroundingSource>.from(collectedSources),
-              );
-            });
-            _scrollToBottom();
+            targetSession.messages[idx] = targetSession.messages[idx].copyWith(
+              text: parsed.body,
+              isStreaming: true,
+              generatedImages: List<ManagerAiGeneratedImage>.from(
+                collectedImages,
+              ),
+              sources: List<ManagerAiGroundingSource>.from(collectedSources),
+            );
+            targetSession.listener?.call();
           }
         },
         onError: finishWithError,
         onDone: () {
-          if (!mounted) {
-            if (!completer.isCompleted) completer.complete();
-            return;
-          }
-          final idx = _messages.indexWhere((m) => m.id == aiMsgId);
+          targetSession.isSending = false;
+          targetSession.activeSub = null;
+          final idx = targetSession.messages.indexWhere((m) => m.id == aiMsgId);
           final parsed = ManagerAiSuggestionHelper.parseResponse(
             buffer.toString(),
           );
@@ -662,28 +744,30 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                   ? parsed.suggestions
                   : ManagerAiSuggestionHelper.fallbackFollowUps(
                       lastResponse: finalText,
-                      snapshot: _snapshot,
+                      snapshot: targetSnapshot,
                     ));
-          setState(() {
-            _isSending = false;
-            if (idx >= 0) {
-              _messages[idx] = _messages[idx].copyWith(
-                text: hasOutput
-                    ? finalText
-                    : 'AI tidak mengembalikan teks jawaban. Coba ulangi pertanyaan dengan lebih spesifik.',
-                isStreaming: false,
-                isError: !hasOutput,
-                failedPrompt: hasOutput ? null : effectivePrompt,
-                followUpSuggestions: followUps,
-                generatedImages: List<ManagerAiGeneratedImage>.from(
-                  collectedImages,
-                ),
-                sources: List<ManagerAiGroundingSource>.from(collectedSources),
-              );
-            }
-            _persistActiveThread();
-          });
-          _scrollToBottom();
+          if (idx >= 0) {
+            targetSession.messages[idx] = targetSession.messages[idx].copyWith(
+              text: hasOutput
+                  ? finalText
+                  : 'AI tidak mengembalikan teks jawaban. Coba ulangi pertanyaan dengan lebih spesifik.',
+              isStreaming: false,
+              isError: !hasOutput,
+              failedPrompt: hasOutput ? null : effectivePrompt,
+              followUpSuggestions: followUps,
+              generatedImages: List<ManagerAiGeneratedImage>.from(
+                collectedImages,
+              ),
+              sources: List<ManagerAiGroundingSource>.from(collectedSources),
+            );
+          }
+          _persistSessionThread(
+            session: targetSession,
+            userUid: targetUserUid,
+            branchName: targetBranchName,
+            modelId: targetModelId,
+          );
+          targetSession.listener?.call();
           if (!completer.isCompleted) completer.complete();
         },
         cancelOnError: true,

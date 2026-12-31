@@ -535,6 +535,58 @@ class ManagerAiChatThread {
   }
 }
 
+/// In-memory active chat session state so switching away from the AI menu
+/// in [PosShell] never resets the live conversation, draft text, or in-flight stream.
+class ManagerAiSessionState {
+  String? activeThreadId;
+  List<ManagerAiMessageRecord> messages = [];
+  String selectedModelId = ManagerAiModelOption.defaultModelId;
+  ManagerAiToolMode activeToolMode = ManagerAiToolMode.none;
+  String draftText = '';
+  List<ManagerAiAttachment> pendingAttachments = [];
+  int activeSectionIndex = 0;
+  bool showLiveDataBar = false;
+  bool sidebarExpanded = true;
+  bool isSending = false;
+  StreamSubscription<ManagerAiStreamEvent>? activeSub;
+  ManagerAiChatBackend? sharedBackend;
+  void Function()? listener;
+}
+
+/// Process-wide cache of active Manager AI sessions keyed by staff UID.
+class ManagerAiSessionCache {
+  static final ManagerAiSessionCache instance = ManagerAiSessionCache();
+
+  final Map<String, ManagerAiSessionState> _byUid = {};
+
+  String _key(String userUid) =>
+      userUid.trim().isEmpty ? 'default' : userUid.trim();
+
+  ManagerAiSessionState sessionFor(String userUid) =>
+      _byUid.putIfAbsent(_key(userUid), ManagerAiSessionState.new);
+
+  void cancelActiveStream(String userUid) {
+    final s = _byUid[_key(userUid)];
+    if (s == null) return;
+    s.activeSub?.cancel();
+    s.activeSub = null;
+    s.isSending = false;
+  }
+
+  void clearUser(String userUid) {
+    final k = _key(userUid);
+    _byUid[k]?.activeSub?.cancel();
+    _byUid.remove(k);
+  }
+
+  void clearAll() {
+    for (final s in _byUid.values) {
+      s.activeSub?.cancel();
+    }
+    _byUid.clear();
+  }
+}
+
 /// Persistence interface for Manager AI chat threads (backed by localStorage on Web).
 abstract class ManagerAiHistoryStore {
   List<ManagerAiChatThread> loadThreads(String userUid);
