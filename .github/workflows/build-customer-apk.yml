@@ -1,0 +1,82 @@
+name: Build Customer Release APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - NEW_UI
+      - main
+    paths:
+      - 'Customer/cafe_mayra/**'
+      - 'Shared/cafe_mayra_core/**'
+      - '.github/workflows/build-customer-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-customer-apk:
+    name: Build Cafe Mayra Customer APK (Release)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter 3.47.7
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies (Shared & Customer)
+        run: |
+          cd Shared/cafe_mayra_core
+          flutter pub get
+          cd ../../Customer/cafe_mayra
+          flutter pub get
+
+      - name: Run Flutter Analyze
+        working-directory: Customer/cafe_mayra
+        run: flutter analyze
+
+      - name: Build Android Release APK
+        working-directory: Customer/cafe_mayra
+        run: flutter build apk --release
+
+      - name: Prepare Release APK file
+        run: |
+          mkdir -p release-apk
+          cp Customer/cafe_mayra/build/app/outputs/flutter-apk/app-release.apk release-apk/Cafe-Mayra-Customer.apk
+          ls -lh release-apk/Cafe-Mayra-Customer.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cafe-Mayra-Customer-APK
+          path: release-apk/Cafe-Mayra-Customer.apk
+          retention-days: 30
+
+      - name: Publish Direct Download APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="customer-apk-latest"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          NOTES="Build otomatis APK Release **Cafe Mayra Customer** dari branch \`${GITHUB_REF_NAME}\` (commit \`${SHORT_SHA}\`).\n\nDownload langsung file **Cafe-Mayra-Customer.apk** di bawah ini lalu install di HP Android."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-apk/Cafe-Mayra-Customer.apk --clobber
+            gh release edit "$TAG" --notes "$(printf '%b' "$NOTES")"
+          else
+            gh release create "$TAG" release-apk/Cafe-Mayra-Customer.apk \
+              --target "${GITHUB_REF_NAME}" \
+              --title "Cafe Mayra Customer APK (Latest)" \
+              --notes "$(printf '%b' "$NOTES")"
+          fi
