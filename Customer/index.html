@@ -51,7 +51,79 @@
         for (var i = 0; i < regs.length; i++) { regs[i].unregister(); }
       });
     }
+    if ('caches' in window) {
+      caches.keys().then(function(names) {
+        for (var i = 0; i < names.length; i++) { caches.delete(names[i]); }
+      });
+    }
+    // Global Flutter Web IME guard: prevents Windows Emoji Picker (Win+.) and
+    // mobile keyboards from leaving CompositionAwareMixin.composingText stuck
+    // (which causes an undeletable 2-character underline at indices 0..2).
+    (function() {
+      var isFlutterInput = function(el) {
+        return el && el.classList && el.classList.contains('flt-text-editing');
+      };
+      var resetEngineComposition = function(el) {
+        if (!el || !el._cmInComposition) return;
+        el._cmInComposition = false;
+        try {
+          el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: false, data: '' }));
+        } catch (_) {}
+      };
+      document.addEventListener('compositionstart', function(e) {
+        if (isFlutterInput(e.target)) {
+          e.target._cmInComposition = true;
+        }
+      }, true);
+      document.addEventListener('compositionupdate', function(e) {
+        if (!isFlutterInput(e.target)) return;
+        e.target._cmInComposition = true;
+        var data = e.data || '';
+        if (/[\uD800-\uDFFF\u2600-\u27BF\uFE0E\uFE0F\u200D]/.test(data)) {
+          var target = e.target;
+          setTimeout(function() { resetEngineComposition(target); }, 0);
+        }
+      }, true);
+      document.addEventListener('compositionend', function(e) {
+        if (isFlutterInput(e.target)) {
+          e.target._cmInComposition = false;
+        }
+      }, true);
+      document.addEventListener('input', function(e) {
+        if (isFlutterInput(e.target) && !e.isComposing && e.target._cmInComposition) {
+          resetEngineComposition(e.target);
+        }
+      }, true);
+      document.addEventListener('keydown', function(e) {
+        if (isFlutterInput(e.target) &&
+            (e.key === 'Backspace' || e.key === 'Delete') &&
+            e.target._cmInComposition) {
+          resetEngineComposition(e.target);
+        }
+      }, true);
+      var patchInput = function(el) {
+        if (!isFlutterInput(el)) return;
+        el.setAttribute('autocomplete', 'off');
+        el.setAttribute('autocorrect', 'off');
+        el.setAttribute('autocapitalize', 'off');
+        el.setAttribute('spellcheck', 'false');
+      };
+      new MutationObserver(function(mutations) {
+        for (var i = 0; i < mutations.length; i++) {
+          var nodes = mutations[i].addedNodes;
+          for (var j = 0; j < nodes.length; j++) {
+            var n = nodes[j];
+            if (n.nodeType !== 1) continue;
+            patchInput(n);
+            if (n.querySelectorAll) {
+              var list = n.querySelectorAll('.flt-text-editing');
+              for (var k = 0; k < list.length; k++) patchInput(list[k]);
+            }
+          }
+        }
+      }).observe(document.documentElement, { childList: true, subtree: true });
+    })();
   </script>
-  <script src="flutter_bootstrap.js" async></script>
+  <script src="flutter_bootstrap.js?v=28b83ca" async></script>
 </body>
 </html>
