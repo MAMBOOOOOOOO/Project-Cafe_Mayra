@@ -89,6 +89,13 @@ ThemeData buildCustomerTheme() {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: CustomerColors.surface,
+      errorMaxLines: 2,
+      errorStyle: const TextStyle(
+        fontSize: 12,
+        height: 1.3,
+        color: CustomerColors.danger,
+        fontWeight: FontWeight.w500,
+      ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),

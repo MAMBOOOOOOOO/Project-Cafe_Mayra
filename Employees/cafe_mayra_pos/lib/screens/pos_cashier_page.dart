@@ -1778,6 +1778,8 @@ class _PosCashierPageState extends State<PosCashierPage>
                               const SizedBox(height: 10),
                               TextField(
                                 controller: noteCtrl,
+                                inputFormatters:
+                                    InputValidators.maxLength(150),
                                 onChanged: (_) => setDialogState(() {}),
                                 decoration: const InputDecoration(
                                   isDense: true,
@@ -2442,6 +2444,7 @@ class _PosCashierPageState extends State<PosCashierPage>
                           TextField(
                             key: const ValueKey('payment_customer_search'),
                             controller: customerCtrl,
+                            inputFormatters: InputValidators.searchQuery(maxLength: 80),
                             onTap: () => setDialogState(
                               () => showCustomerSuggestions = true,
                             ),
@@ -3359,7 +3362,8 @@ class _PosCashierPageState extends State<PosCashierPage>
                 child: TextField(
                   focusNode: _searchFocusNode,
                   controller: _searchCtrl,
-                  onChanged: (v) => setState(() => _search = v),
+                  inputFormatters: InputValidators.searchQuery(maxLength: 80),
+                  onChanged: (v) => setState(() => _search = v.trim()),
                   decoration: InputDecoration(
                     hintText: 'Cari menu cepat... (Tekan / atau Ctrl+F)',
                     prefixIcon: const Icon(Icons.search),

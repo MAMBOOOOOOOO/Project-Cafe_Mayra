@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
 import '../theme/pos_theme.dart';
 import 'pos_action_button.dart';
@@ -263,6 +264,7 @@ class _SearchableKeywordDropdownState<T>
           controller: controller,
           focusNode: focusNode,
           enabled: widget.enabled,
+          inputFormatters: InputValidators.maxLength(80),
           style: TextStyle(
             fontSize: 13.5,
             color: isPlaceholderSelected

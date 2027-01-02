@@ -683,20 +683,27 @@ class _CreateStaffDialogState extends State<_CreateStaffDialog> {
               children: [
                 TextField(
                   controller: _nameCtrl,
-                  inputFormatters: InputValidators.maxLength(80),
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  inputFormatters: InputValidators.personName(maxLength: 50),
                   decoration: const InputDecoration(labelText: 'Nama Lengkap'),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _emailCtrl,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   keyboardType: TextInputType.emailAddress,
-                  inputFormatters: InputValidators.maxLength(120),
+                  inputFormatters: InputValidators.maxLength(50),
                   decoration: const InputDecoration(labelText: 'Email Staf'),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _passCtrl,
                   obscureText: _obscurePassword,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  inputFormatters: InputValidators.maxLength(255),
                   decoration: InputDecoration(
                     labelText: 'Password Awal (min. 6 karakter)',
                     suffixIcon: IconButton(

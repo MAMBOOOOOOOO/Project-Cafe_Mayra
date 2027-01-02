@@ -438,6 +438,8 @@ class _TransactionsPageState extends State<TransactionsPage> {
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 320),
                             child: TextField(
+                              inputFormatters:
+                                  InputValidators.searchQuery(maxLength: 80),
                               onChanged: _onSearchChanged,
                               decoration: const InputDecoration(
                                 hintText: 'Cari No. Order atau Nama...',

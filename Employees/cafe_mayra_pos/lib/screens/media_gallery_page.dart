@@ -345,6 +345,7 @@ class _MediaGalleryPageState extends State<MediaGalleryPage> {
               Expanded(
                 child: TextField(
                   controller: _searchCtrl,
+                  inputFormatters: InputValidators.searchQuery(maxLength: 80),
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     hintText: 'Cari nama foto...',

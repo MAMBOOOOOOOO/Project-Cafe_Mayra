@@ -7324,6 +7324,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
+      find.byKey(const ValueKey('customer_detail_uid_box')),
+      findsOneWidget,
+    );
+    expect(find.text('cust_edit_test'), findsOneWidget);
+    expect(
       find.byKey(const ValueKey('customer_edit_restricted_notice')),
       findsOneWidget,
     );

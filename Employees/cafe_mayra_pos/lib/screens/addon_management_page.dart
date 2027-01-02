@@ -224,7 +224,8 @@ class _AddonManagementPageState extends State<AddonManagementPage> {
           ),
           const SizedBox(height: 14),
           TextField(
-            onChanged: (v) => setState(() => _search = v),
+            inputFormatters: InputValidators.searchQuery(maxLength: 80),
+            onChanged: (v) => setState(() => _search = v.trim()),
             decoration: const InputDecoration(
               hintText: 'Cari judul template, pilihan, atau bahan baku...',
               prefixIcon: Icon(Icons.search_rounded),
@@ -1398,6 +1399,7 @@ class _QuickNotesEditorDialogState extends State<_QuickNotesEditorDialog> {
                 Expanded(
                   child: TextField(
                     controller: _ctrl,
+                    inputFormatters: InputValidators.maxLength(150),
                     onSubmitted: (_) => _addNote(),
                     decoration: const InputDecoration(
                       labelText: 'Tambah Catatan Cepat',

@@ -733,7 +733,9 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
                           height: 36,
                           child: TextField(
                             controller: _searchCtrl,
-                            onChanged: (v) => setState(() => _search = v),
+                            inputFormatters: InputValidators.searchQuery(maxLength: 80),
+                            onChanged: (v) =>
+                                setState(() => _search = v.trim()),
                             style: const TextStyle(fontSize: 13),
                             decoration: InputDecoration(
                               hintText: 'Cari nama menu atau kategori...',
@@ -1928,6 +1930,8 @@ class _CategoryManagerDialogState extends State<_CategoryManagerDialog> {
                                 Expanded(
                                   child: TextField(
                                     controller: entry.controller,
+                                    inputFormatters:
+                                        InputValidators.maxLength(60),
                                     onChanged: (v) {
                                       entry.nama = v;
                                       if (_errorMsg != null) {
@@ -2130,6 +2134,8 @@ class _CategoryManagerDialogState extends State<_CategoryManagerDialog> {
                                 Expanded(
                                   child: TextField(
                                     controller: _newCatCtrl,
+                                    inputFormatters:
+                                        InputValidators.maxLength(60),
                                     onSubmitted: (_) => _addCategory(),
                                     decoration: const InputDecoration(
                                       labelText: 'Nama Kategori',

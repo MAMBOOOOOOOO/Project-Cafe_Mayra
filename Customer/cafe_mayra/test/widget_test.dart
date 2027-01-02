@@ -208,7 +208,7 @@ void main() {
 
     await tester.tap(find.text('Daftar'));
     await tester.pumpAndSettle();
-    expect(find.text('Nickname'), findsOneWidget);
+    expect(find.text('Username'), findsOneWidget);
     expect(find.byKey(const ValueKey('register_email')), findsOneWidget);
     expect(find.byKey(const ValueKey('login_identifier')), findsNothing);
     expect(find.text('No. Telpon'), findsNothing);

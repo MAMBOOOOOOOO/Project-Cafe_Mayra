@@ -200,39 +200,55 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                     TextFormField(
                       key: const ValueKey('register_name'),
                       controller: _nameCtrl,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       keyboardType: TextInputType.name,
                       textCapitalization: TextCapitalization.words,
-                      inputFormatters: InputValidators.maxLength(80),
+                      inputFormatters: InputValidators.personName(maxLength: 50),
                       textInputAction: TextInputAction.next,
-                      autofillHints: const [AutofillHints.name],
+                      autofillHints: const [AutofillHints.username],
                       decoration: const InputDecoration(
-                        labelText: 'Nickname',
-                        hintText: 'Nama panggilan (mis. Budi)',
+                        labelText: 'Username',
+                        hintText: 'Nama pengguna (mis. Budi)',
                         prefixIcon: Icon(Icons.person_outline),
                       ),
-                      validator: (v) => InputValidators.validateText(
+                      validator: (v) => InputValidators.validatePersonName(
                         v ?? '',
-                        label: 'Nickname',
+                        label: 'Username',
                         minLength: 2,
-                        maxLength: 80,
+                        maxLength: 50,
                       ),
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
                       key: const ValueKey('register_email'),
                       controller: _emailCtrl,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       keyboardType: TextInputType.emailAddress,
-                      inputFormatters: InputValidators.maxLength(120),
+                      inputFormatters: InputValidators.loginEmail(maxLength: 50),
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.email],
-                      decoration: const InputDecoration(
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
                         labelText: 'Email',
                         hintText: 'contoh@email.com',
-                        prefixIcon: Icon(Icons.email_outlined),
+                        prefixIcon: const Icon(Icons.email_outlined),
+                        suffixIcon: _emailCtrl.text.isNotEmpty
+                            ? IconButton(
+                                tooltip: 'Hapus email',
+                                onPressed: () {
+                                  _emailCtrl.clear();
+                                  setState(() {});
+                                },
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                              )
+                            : null,
                       ),
-                      validator: (v) => InputValidators.validateEmail(
+                      validator: (v) => InputValidators.validateLoginEmail(
                         v ?? '',
                         required: true,
+                        maxLength: 50,
                         label: 'Email',
                       ),
                     ),
@@ -241,18 +257,32 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                     TextFormField(
                       key: const ValueKey('login_identifier'),
                       controller: _loginCtrl,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       keyboardType: TextInputType.emailAddress,
-                      inputFormatters: InputValidators.maxLength(120),
+                      inputFormatters: InputValidators.loginEmail(maxLength: 50),
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.email],
-                      decoration: const InputDecoration(
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
                         labelText: 'Email',
                         hintText: 'contoh@email.com',
-                        prefixIcon: Icon(Icons.email_outlined),
+                        prefixIcon: const Icon(Icons.email_outlined),
+                        suffixIcon: _loginCtrl.text.isNotEmpty
+                            ? IconButton(
+                                tooltip: 'Hapus email',
+                                onPressed: () {
+                                  _loginCtrl.clear();
+                                  setState(() {});
+                                },
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                              )
+                            : null,
                       ),
-                      validator: (v) => InputValidators.validateEmail(
+                      validator: (v) => InputValidators.validateLoginEmail(
                         v ?? '',
                         required: true,
+                        maxLength: 50,
                         label: 'Email',
                       ),
                     ),
@@ -261,6 +291,10 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                   TextFormField(
                     controller: _passwordCtrl,
                     obscureText: _obscurePassword,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    inputFormatters:
+                        InputValidators.loginPassword(maxLength: 255),
                     textInputAction: TextInputAction.done,
                     autofillHints: const [AutofillHints.password],
                     onFieldSubmitted: (_) => _submitAuth(),
@@ -278,9 +312,12 @@ class _CustomerAuthScreenState extends State<CustomerAuthScreen> {
                         ),
                       ),
                     ),
-                    validator: (v) => (v == null || v.length < 6)
-                        ? 'Minimal 6 karakter'
-                        : null,
+                    validator: (v) => InputValidators.validateLoginPassword(
+                      v ?? '',
+                      minLength: 6,
+                      maxLength: 255,
+                      label: 'Kata Sandi',
+                    ),
                   ),
                   if (_isRegister) ...[
                     const SizedBox(height: 10),

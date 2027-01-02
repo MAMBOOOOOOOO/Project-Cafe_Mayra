@@ -68,6 +68,7 @@ class _PhotoNamePromptDialogState extends State<_PhotoNamePromptDialog> {
           TextField(
             controller: _nameCtrl,
             autofocus: true,
+            inputFormatters: InputValidators.maxLength(60),
             decoration: const InputDecoration(
               labelText: 'Nama Foto',
               hintText: 'Mis. Es Kopi Susu Mayra',
@@ -476,6 +477,7 @@ class _MediaGalleryDialogState extends State<MediaGalleryDialog> {
               const SizedBox(height: 12),
               TextField(
                 controller: _searchCtrl,
+                inputFormatters: InputValidators.searchQuery(maxLength: 80),
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   hintText: 'Cari nama foto...',

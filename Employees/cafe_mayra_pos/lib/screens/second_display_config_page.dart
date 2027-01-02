@@ -539,6 +539,7 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                 const SizedBox(height: 14),
                 TextField(
                   controller: _titleCtrl,
+                  inputFormatters: InputValidators.maxLength(160),
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'Subjudul Showcase',
@@ -548,6 +549,7 @@ class _SecondDisplayConfigPageState extends State<SecondDisplayConfigPage> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: _welcomeCtrl,
+                  inputFormatters: InputValidators.maxLength(160),
                   maxLines: 2,
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
@@ -899,6 +901,7 @@ class _SlideEditorDialogState extends State<_SlideEditorDialog> {
               children: [
                 TextField(
                   controller: _badgeCtrl,
+                  inputFormatters: InputValidators.maxLength(30),
                   decoration: const InputDecoration(
                     labelText: 'Label / Badge',
                     hintText: 'Contoh: SPESIAL, BARU, INFO',
@@ -907,6 +910,7 @@ class _SlideEditorDialogState extends State<_SlideEditorDialog> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: _titleCtrl,
+                  inputFormatters: InputValidators.maxLength(80),
                   decoration: const InputDecoration(
                     labelText: 'Judul Tulisan di Layar',
                     hintText: 'Contoh: Es Kopi Susu Gula Aren',
@@ -915,6 +919,7 @@ class _SlideEditorDialogState extends State<_SlideEditorDialog> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: _subtitleCtrl,
+                  inputFormatters: InputValidators.maxLength(160),
                   maxLines: 2,
                   decoration: const InputDecoration(
                     labelText: 'Subjudul / Deskripsi Tulisan',

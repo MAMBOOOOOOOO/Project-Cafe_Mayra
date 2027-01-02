@@ -612,8 +612,11 @@ class _MenuTabState extends State<MenuTab> {
                                     'desktop_menu_search_field',
                                   ),
                                   controller: _desktopSearchCtrl,
+                                  inputFormatters: InputValidators.searchQuery(
+                                    maxLength: 80,
+                                  ),
                                   onChanged: (v) =>
-                                      setState(() => _searchQuery = v),
+                                      setState(() => _searchQuery = v.trim()),
                                   style: const TextStyle(fontSize: 13.5),
                                   decoration: InputDecoration(
                                     hintText: 'Cari menu...',
@@ -661,8 +664,12 @@ class _MenuTabState extends State<MenuTab> {
                                       'mobile_menu_search_field',
                                     ),
                                     controller: _desktopSearchCtrl,
+                                    inputFormatters:
+                                        InputValidators.searchQuery(
+                                      maxLength: 80,
+                                    ),
                                     onChanged: (v) =>
-                                        setState(() => _searchQuery = v),
+                                        setState(() => _searchQuery = v.trim()),
                                     style: const TextStyle(fontSize: 13),
                                     decoration: InputDecoration(
                                       hintText: 'Cari menu...',

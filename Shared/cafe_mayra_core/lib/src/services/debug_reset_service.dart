@@ -252,7 +252,7 @@ class DebugResetService {
     final now = nowOverride ?? DateTime.now();
     final rng = math.Random(20261129 + orderNumberOffset);
     const guestNames = [
-      'Pelanggan Umum',
+      'Bagas Mahendra',
       'Andi Pratama',
       'Ratu Salsabila',
       'Dimas Wijaya',
@@ -631,22 +631,6 @@ class DebugResetService {
       'Fadillah',
       'Salsabila',
     ];
-    const orgNames = [
-      'Kantor Kelurahan',
-      'Studio Desain',
-      'Komunitas Lari',
-      'Tim Event',
-      'PT Karya Maju',
-      'Reseller Kopi',
-    ];
-    const segments = [
-      'Individu',
-      'Individu',
-      'Individu',
-      'Kantor/Instansi',
-      'Bazar/Event',
-      'Reseller',
-    ];
 
     final usedPhones = <String>{
       for (final u in existingUsers)
@@ -665,17 +649,11 @@ class DebugResetService {
     int seq = seedOffset + 1;
 
     for (int i = 0; i < count; i++) {
-      final seg = segments[i % segments.length];
+      const seg = 'Individu';
       final numSuffix = seq;
-      final String name;
-      if (seg == 'Individu') {
-        final fn = firstNames[i % firstNames.length];
-        final ln = lastNames[(i * 7 + rng.nextInt(5)) % lastNames.length];
-        name = '$fn $ln';
-      } else {
-        final prefix = orgNames[i % orgNames.length];
-        name = '$prefix #$numSuffix';
-      }
+      final fn = firstNames[i % firstNames.length];
+      final ln = lastNames[(i * 7 + rng.nextInt(5)) % lastNames.length];
+      final name = '$fn $ln';
 
       final slug = name
           .toLowerCase()

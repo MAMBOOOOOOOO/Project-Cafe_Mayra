@@ -84,12 +84,15 @@ Future<AppUser?> showQuickCreateCustomerDialog({
                       key: const ValueKey('quick_create_customer_name'),
                       controller: nameCtrl,
                       autofocus: true,
-                      inputFormatters: InputValidators.maxLength(80),
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      inputFormatters:
+                          InputValidators.personName(maxLength: 50),
                       onChanged: (_) {
                         if (err != null) setDialogState(() => err = null);
                       },
                       decoration: const InputDecoration(
-                        labelText: 'Nickname / Nama Pelanggan',
+                        labelText: 'Username / Nama Pelanggan',
                         hintText: 'Contoh: Budi Santoso',
                         prefixIcon: Icon(Icons.person_outline_rounded, size: 19),
                       ),
@@ -113,8 +116,10 @@ Future<AppUser?> showQuickCreateCustomerDialog({
                     TextField(
                       key: const ValueKey('quick_create_customer_email'),
                       controller: emailCtrl,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       keyboardType: TextInputType.emailAddress,
-                      inputFormatters: InputValidators.maxLength(120),
+                      inputFormatters: InputValidators.maxLength(50),
                       onChanged: (_) {
                         if (err != null) setDialogState(() => err = null);
                       },

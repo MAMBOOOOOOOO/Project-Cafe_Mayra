@@ -969,6 +969,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                   key: const ValueKey('ai_sidebar_search_input'),
                   controller: _sidebarSearchCtrl,
                   autofocus: true,
+                  inputFormatters: InputValidators.searchQuery(maxLength: 80),
                   style: const TextStyle(
                     fontSize: 13,
                     color: PosColors.espresso,
@@ -3147,6 +3148,7 @@ class _ManagerAiChatPageState extends State<ManagerAiChatPage> {
                           key: const ValueKey('ai_chat_input'),
                           controller: _inputCtrl,
                           focusNode: _inputFocus,
+                          inputFormatters: InputValidators.maxLength(2000),
                           minLines: 1,
                           maxLines: 4,
                           textInputAction: TextInputAction.send,

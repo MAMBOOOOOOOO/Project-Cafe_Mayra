@@ -612,7 +612,10 @@ class _InventoryPageState extends State<InventoryPage> {
                               height: 36,
                               child: TextField(
                                 controller: _searchCtrl,
-                                onChanged: (v) => setState(() => _search = v),
+                                inputFormatters:
+                                    InputValidators.searchQuery(maxLength: 80),
+                                onChanged: (v) =>
+                                    setState(() => _search = v.trim()),
                                 style: const TextStyle(fontSize: 13),
                                 decoration: InputDecoration(
                                   hintText: _activeTab == 2
@@ -2758,6 +2761,7 @@ class _ManageUnitsDialogState extends State<_ManageUnitsDialog> {
                         child: TextField(
                           controller: _ctrl,
                           autofocus: widget.focusAddInput,
+                          inputFormatters: InputValidators.maxLength(20),
                           onChanged: (_) {
                             if (_unitError != null) {
                               setState(() => _unitError = null);

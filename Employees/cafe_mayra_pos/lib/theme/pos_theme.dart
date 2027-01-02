@@ -79,6 +79,13 @@ ThemeData buildPosTheme() {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: PosColors.surface,
+      errorMaxLines: 2,
+      errorStyle: const TextStyle(
+        fontSize: 12,
+        height: 1.3,
+        color: PosColors.danger,
+        fontWeight: FontWeight.w500,
+      ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),

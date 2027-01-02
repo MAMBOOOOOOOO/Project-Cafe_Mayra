@@ -79,25 +79,27 @@ class _StaffAuthScreenState extends State<StaffAuthScreen> {
 
   Future<void> _login() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    await _performLogin(_emailCtrl.text, _passwordCtrl.text);
+    await _performLogin(_emailCtrl.text.trim(), _passwordCtrl.text.trim());
   }
 
   Future<void> _quickLogin(_QuickLoginAccount account) async {
     if (_loading) return;
     _emailCtrl.text = account.email;
     _passwordCtrl.text = account.password;
-    await _performLogin(account.email, account.password);
+    await _performLogin(account.email.trim(), account.password.trim());
   }
 
   Future<void> _performLogin(String email, String password) async {
+    final cleanEmail = email.trim();
+    final cleanPassword = password.trim();
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final profile = await widget.authService.signInWithEmail(
-        email: email,
-        password: password,
+        email: cleanEmail,
+        password: cleanPassword,
       );
       if (!profile.role.isStaff) {
         await widget.authService.signOut();
@@ -177,23 +179,47 @@ class _StaffAuthScreenState extends State<StaffAuthScreen> {
                       ),
                       const SizedBox(height: 24),
                       TextFormField(
+                        key: const ValueKey('staff_login_email_field'),
                         controller: _emailCtrl,
+                        autocorrect: false,
+                        enableSuggestions: false,
                         keyboardType: TextInputType.emailAddress,
-                        inputFormatters: InputValidators.maxLength(120),
-                        decoration: const InputDecoration(
+                        inputFormatters:
+                            InputValidators.loginEmail(maxLength: 50),
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
                           labelText: 'Email Staf',
-                          prefixIcon: Icon(Icons.email_outlined),
+                          prefixIcon: const Icon(Icons.email_outlined),
+                          suffixIcon: _emailCtrl.text.isNotEmpty
+                              ? IconButton(
+                                  tooltip: 'Hapus email',
+                                  onPressed: () {
+                                    _emailCtrl.clear();
+                                    setState(() {});
+                                  },
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                  ),
+                                )
+                              : null,
                         ),
-                        validator: (v) => InputValidators.validateEmail(
+                        validator: (v) => InputValidators.validateLoginEmail(
                           v ?? '',
                           required: true,
+                          maxLength: 50,
                           label: 'Email Staf',
                         ),
                       ),
                       const SizedBox(height: 14),
                       TextFormField(
+                        key: const ValueKey('staff_login_password_field'),
                         controller: _passwordCtrl,
                         obscureText: _obscure,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        inputFormatters:
+                            InputValidators.loginPassword(maxLength: 255),
                         onFieldSubmitted: (_) => _login(),
                         decoration: InputDecoration(
                           labelText: 'Kata Sandi',
@@ -206,9 +232,12 @@ class _StaffAuthScreenState extends State<StaffAuthScreen> {
                                 : Icons.visibility_off_outlined),
                           ),
                         ),
-                        validator: (v) => (v == null || v.length < 6)
-                            ? 'Minimal 6 karakter'
-                            : null,
+                        validator: (v) => InputValidators.validateLoginPassword(
+                          v ?? '',
+                          minLength: 6,
+                          maxLength: 255,
+                          label: 'Kata Sandi',
+                        ),
                       ),
                       if (displayError != null) ...[
                         const SizedBox(height: 14),

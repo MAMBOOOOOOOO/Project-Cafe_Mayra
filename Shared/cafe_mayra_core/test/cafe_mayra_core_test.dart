@@ -1,5 +1,6 @@
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -4114,6 +4115,195 @@ void main() {
         OrderRepository.allowedCashTimeoutOptionsForRole(UserRole.admin),
         hasLength(4),
       );
+    });
+  });
+
+  group('InputValidators global no-emoji, trim & login rules', () {
+    test('detects and strips emoticons/emojis and trims string values', () {
+      expect(InputValidators.containsEmoji('Halo ☕'), isTrue);
+      expect(InputValidators.containsEmoji('Admin 😀'), isTrue);
+      expect(InputValidators.containsEmoji('barista@cafemayra.com'), isFalse);
+      expect(InputValidators.sanitizeText('  Kopi Susu ☕🔥  '), 'Kopi Susu');
+
+      final formatted = InputValidators.noEmojiFormatter.formatEditUpdate(
+        const TextEditingValue(text: 'Halo'),
+        const TextEditingValue(text: 'Halo 😀🔥'),
+      );
+      expect(formatted.text, 'Halo ');
+    });
+
+    test('validates Staff Login Email (max 50, trim, @ & domain.ext, no emoji)', () {
+      expect(
+        InputValidators.validateEmail('  admin@cafemayra.com  ', maxLength: 50),
+        isNull,
+      );
+      expect(
+        InputValidators.validateEmail('admincafemayra.com', maxLength: 50),
+        isNotNull,
+      );
+      expect(
+        InputValidators.validateEmail('admin@cafemayra', maxLength: 50),
+        isNotNull,
+      );
+      expect(
+        InputValidators.validateEmail('admin..1@cafemayra.com', maxLength: 50),
+        isNotNull,
+      );
+      expect(
+        InputValidators.validateEmail('admin😀@cafemayra.com', maxLength: 50),
+        contains('emoji'),
+      );
+      final over50 = '${'a' * 40}@cafemayra.com';
+      expect(over50.length, greaterThan(50));
+      expect(
+        InputValidators.validateEmail(over50, maxLength: 50),
+        contains('50'),
+      );
+    });
+
+    test('validates Password (trim, max 255, min 6, no emoji)', () {
+      expect(InputValidators.validatePassword('  mayra123  '), isNull);
+      expect(InputValidators.validatePassword('   123   '), isNotNull);
+      expect(
+        InputValidators.validatePassword('mayra123😀'),
+        contains('emoji'),
+      );
+      expect(InputValidators.validatePassword('a' * 255), isNull);
+      expect(
+        InputValidators.validatePassword('a' * 256),
+        contains('255'),
+      );
+    });
+
+    test('preserves IME composing region and never blocks backspacing to empty', () {
+      TextEditingValue runAll(
+        List<TextInputFormatter> formatters,
+        TextEditingValue oldVal,
+        TextEditingValue newVal,
+      ) {
+        var cur = newVal;
+        for (final f in formatters) {
+          cur = f.formatEditUpdate(oldVal, cur);
+        }
+        return cur;
+      }
+
+      final textFormatters = InputValidators.maxLength(80);
+      const oldPu = TextEditingValue(
+        text: 'pu',
+        selection: TextSelection.collapsed(offset: 2),
+        composing: TextRange(start: 0, end: 2),
+      );
+      const newP = TextEditingValue(
+        text: 'p',
+        selection: TextSelection.collapsed(offset: 1),
+        composing: TextRange(start: 0, end: 1),
+      );
+      final afterFirstBackspace = runAll(textFormatters, oldPu, newP);
+      expect(afterFirstBackspace.text, 'p');
+      expect(afterFirstBackspace.composing, TextRange.empty);
+
+      const emptyVal = TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      );
+      final afterSecondBackspace = runAll(textFormatters, newP, emptyVal);
+      expect(afterSecondBackspace.text, isEmpty);
+      expect(afterSecondBackspace.composing, TextRange.empty);
+
+      // Numeric formatters also allow deleting down to 1 digit and empty cleanly
+      final intFormatters = InputValidators.integerOnly(maxDigits: 10);
+      const oldNum = TextEditingValue(
+        text: '12',
+        selection: TextSelection.collapsed(offset: 2),
+        composing: TextRange(start: 0, end: 2),
+      );
+      const newNum = TextEditingValue(
+        text: '1',
+        selection: TextSelection.collapsed(offset: 1),
+        composing: TextRange(start: 0, end: 1),
+      );
+      expect(runAll(intFormatters, oldNum, newNum).text, '1');
+      expect(runAll(intFormatters, newNum, emptyVal).text, isEmpty);
+
+      // Search formatter strips ALL symbols & emojis, allowing only letters/digits/spaces
+      final searchFmt = InputValidators.searchQuery().first;
+      final cleanSearch = searchFmt.formatEditUpdate(
+        const TextEditingValue(),
+        const TextEditingValue(text: '@Americano #1! - Iced☕'),
+      );
+      expect(cleanSearch.text, 'Americano 1  Iced');
+
+      // Debug sample customers use real person names only (no # / org placeholders)
+      final sampleCustomers = DebugResetService.buildSampleCustomers(count: 20);
+      expect(sampleCustomers.every((c) => !c.nama.contains('#')), isTrue);
+      expect(
+        sampleCustomers.every((c) => !c.nama.startsWith('PT ') && !c.nama.startsWith('Kantor')),
+        isTrue,
+      );
+    });
+
+    test('enforces personName, QRIS, anti-XSS, normalizeSpaces, phone & percent rules', () {
+      expect(InputValidators.validatePersonName('Budi Santoso'), isNull);
+      expect(InputValidators.validatePersonName("O'Connor-Jr."), isNull);
+      expect(InputValidators.validatePersonName('<script>alert(1)</script>'), isNotNull);
+      expect(InputValidators.validatePersonName('Budi 😀'), isNotNull);
+
+      expect(InputValidators.containsUnsafeMarkup('<b>halo</b>'), isTrue);
+      expect(InputValidators.normalizeSpaces('  Kopi   Susu   Aren  '), 'Kopi Susu Aren');
+      expect(InputValidators.sanitizeText('  <b>Kopi   Susu ☕</b>  '), 'bKopi Susu /b');
+
+      expect(InputValidators.validatePhone('0000000000'), isNotNull);
+      expect(InputValidators.validatePhone('081234567890'), isNull);
+
+      expect(InputValidators.validatePercent('10.25', label: 'Pajak'), isNull);
+      expect(InputValidators.validatePercent('10.255', label: 'Pajak'), isNotNull);
+
+      expect(
+        InputValidators.validateUrl('https://rajaantawijaya.my.id/img', label: 'URL'),
+        isNull,
+      );
+      expect(
+        InputValidators.validateUrl('https://rajaantawijaya.my.id/my img', label: 'URL'),
+        isNotNull,
+      );
+
+      final qrisClean = InputValidators.qrisMerchantId().first.formatEditUpdate(
+        const TextEditingValue(),
+        const TextEditingValue(text: 'ID.CO.MAYRA 123😀'),
+      );
+      expect(qrisClean.text, 'ID.CO.MAYRA123');
+
+      // Login forms allow ONLY letters, digits, @ and .
+      expect(InputValidators.validateLoginEmail('admin@cafemayra.com'), isNull);
+      expect(InputValidators.validateLoginEmail('raja.1@mail.co.id'), isNull);
+      expect(InputValidators.validateLoginEmail('raja_1@mail.com'), isNotNull);
+      expect(InputValidators.validateLoginEmail('raja-1@mail.com'), isNotNull);
+      expect(InputValidators.validateLoginEmail('raja+1@mail.com'), isNotNull);
+
+      expect(InputValidators.validateLoginPassword('mayra.123@'), isNull);
+      expect(InputValidators.validateLoginPassword('mayra_123!'), isNotNull);
+      expect(InputValidators.validateLoginPassword('mayra 123'), isNotNull);
+
+      final loginEmailFmt = InputValidators.loginEmail().first;
+      final strippedLogin = loginEmailFmt.formatEditUpdate(
+        const TextEditingValue(),
+        const TextEditingValue(text: 'raja_!#\$@mayra-cafe.com😀'),
+      );
+      expect(strippedLogin.text, 'raja@mayracafe.com');
+
+      // Clears detached/stale IME composing underline (e.g. "aw" stuck at 0..2 while cursor at 15)
+      const stuckUnderline = TextEditingValue(
+        text: 'awdawdawdawdawd',
+        selection: TextSelection.collapsed(offset: 15),
+        composing: TextRange(start: 0, end: 2),
+      );
+      final cleanedComposing = loginEmailFmt.formatEditUpdate(
+        const TextEditingValue(text: 'awdawdawdawdaw'),
+        stuckUnderline,
+      );
+      expect(cleanedComposing.text, 'awdawdawdawdawd');
+      expect(cleanedComposing.composing, TextRange.empty);
     });
   });
 }

@@ -141,6 +141,9 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
                 controller: _passwordCtrl,
                 autofocus: true,
                 obscureText: _obscurePassword,
+                autocorrect: false,
+                enableSuggestions: false,
+                inputFormatters: InputValidators.maxLength(255),
                 enabled: !_deleting,
                 onChanged: (_) {
                   if (_error != null) setState(() => _error = null);

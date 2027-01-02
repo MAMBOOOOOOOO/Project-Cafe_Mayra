@@ -1290,6 +1290,7 @@ class _ShelfEditorCard extends StatelessWidget {
                 children: [
                   TextField(
                     controller: titleCtrl,
+                    inputFormatters: InputValidators.maxLength(40),
                     decoration: InputDecoration(
                       labelText: 'Judul Rak ${index + 1} di Beranda Customer',
                     ),
@@ -1461,6 +1462,7 @@ class _PickShelfMenusDialogState extends State<_PickShelfMenusDialog> {
           children: [
             TextField(
               controller: _queryCtrl,
+              inputFormatters: InputValidators.searchQuery(maxLength: 80),
               onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
                 hintText: 'Cari menu atau kategori...',
@@ -1841,6 +1843,7 @@ class _CustomerBannerEditorDialogState
             children: [
               TextField(
                 controller: _badgeCtrl,
+                inputFormatters: InputValidators.maxLength(30),
                 decoration: const InputDecoration(
                   labelText: 'Label Badge (Opsional)',
                   hintText: 'Mis. PROMO, BARU, SIGNATURE',
@@ -1849,6 +1852,7 @@ class _CustomerBannerEditorDialogState
               const SizedBox(height: 10),
               TextField(
                 controller: _titleCtrl,
+                inputFormatters: InputValidators.maxLength(80),
                 onChanged: (_) {
                   if (_errorMsg != null) setState(() => _errorMsg = null);
                 },
@@ -1860,6 +1864,7 @@ class _CustomerBannerEditorDialogState
               const SizedBox(height: 10),
               TextField(
                 controller: _subtitleCtrl,
+                inputFormatters: InputValidators.maxLength(160),
                 decoration: const InputDecoration(
                   labelText: 'Subjudul Banner (Opsional)',
                   hintText: 'Mis. Berlaku untuk pemesanan Dine-In & Takeaway',

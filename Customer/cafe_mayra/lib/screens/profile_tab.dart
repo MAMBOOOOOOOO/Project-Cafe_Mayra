@@ -1200,9 +1200,11 @@ class _EditNicknameDialogState extends State<_EditNicknameDialog> {
           TextField(
             controller: _nameCtrl,
             autofocus: true,
+            autocorrect: false,
+            enableSuggestions: false,
             keyboardType: TextInputType.name,
             textCapitalization: TextCapitalization.words,
-            inputFormatters: InputValidators.maxLength(80),
+            inputFormatters: InputValidators.personName(maxLength: 50),
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },
@@ -1307,8 +1309,10 @@ class _EditEmailDialogState extends State<_EditEmailDialog> {
           TextField(
             controller: _emailCtrl,
             autofocus: true,
+            autocorrect: false,
+            enableSuggestions: false,
             keyboardType: TextInputType.emailAddress,
-            inputFormatters: InputValidators.maxLength(120),
+            inputFormatters: InputValidators.maxLength(50),
             onChanged: (_) {
               if (_error != null) setState(() => _error = null);
             },
@@ -1322,6 +1326,9 @@ class _EditEmailDialogState extends State<_EditEmailDialog> {
           TextField(
             controller: _passwordCtrl,
             obscureText: _obscurePassword,
+            autocorrect: false,
+            enableSuggestions: false,
+            inputFormatters: InputValidators.maxLength(255),
             onSubmitted: (_) => _submit(),
             decoration: InputDecoration(
               labelText: 'Kata Sandi Saat Ini',

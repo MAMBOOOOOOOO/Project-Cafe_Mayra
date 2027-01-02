@@ -1111,6 +1111,9 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                     _fieldLabel('NAMA WI-FI (SSID)'),
                     TextField(
                       controller: _wifiNameCtrl,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      inputFormatters: InputValidators.maxLength(32),
                       decoration: const InputDecoration(
                         labelText: 'Nama Wi-Fi (SSID)',
                         floatingLabelBehavior: FloatingLabelBehavior.never,
@@ -1128,6 +1131,9 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                     _fieldLabel('PASSWORD WI-FI'),
                     TextField(
                       controller: _wifiPasswordCtrl,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      inputFormatters: InputValidators.maxLength(63),
                       decoration: const InputDecoration(
                         labelText: 'Password Wi-Fi',
                         floatingLabelBehavior: FloatingLabelBehavior.never,
@@ -2031,6 +2037,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                           flex: 2,
                           child: TextField(
                             controller: _bankCtrls[i].bank,
+                            inputFormatters: InputValidators.maxLength(30),
                             decoration:
                                 const InputDecoration(hintText: 'Bank (BCA)'),
                           ),
@@ -2051,6 +2058,8 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                           flex: 3,
                           child: TextField(
                             controller: _bankCtrls[i].holder,
+                            inputFormatters:
+                                InputValidators.personName(maxLength: 60),
                             decoration:
                                 const InputDecoration(hintText: 'Atas Nama'),
                           ),
@@ -2067,6 +2076,7 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                           Expanded(
                             child: TextField(
                               controller: _bankCtrls[i].bank,
+                              inputFormatters: InputValidators.maxLength(30),
                               decoration:
                                   const InputDecoration(hintText: 'Bank (BCA)'),
                             ),
@@ -2091,6 +2101,8 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                           Expanded(
                             child: TextField(
                               controller: _bankCtrls[i].holder,
+                              inputFormatters:
+                                  InputValidators.personName(maxLength: 60),
                               decoration:
                                   const InputDecoration(hintText: 'Atas Nama'),
                             ),
@@ -2205,6 +2217,9 @@ class _CafeSettingsPageState extends State<CafeSettingsPage> {
                 children: [
                   TextField(
                     controller: _qrisIdCtrl,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    inputFormatters: InputValidators.qrisMerchantId(),
                     decoration: const InputDecoration(
                       labelText: 'Merchant ID QRIS',
                     ),

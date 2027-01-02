@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:cafe_mayra_core/cafe_mayra_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../services/report_downloader_stub.dart'
     if (dart.library.js_interop) '../services/report_downloader_web.dart';
@@ -348,7 +349,8 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
         final matchName = r.name.toLowerCase().contains(q);
         final matchWa = r.whatsapp.toLowerCase().contains(q);
         final matchEmail = r.email.toLowerCase().contains(q);
-        if (!matchName && !matchWa && !matchEmail) return false;
+        final matchUid = (r.uid ?? '').toLowerCase().contains(q);
+        if (!matchName && !matchWa && !matchEmail && !matchUid) return false;
       }
       switch (_filter) {
         case _CustomerFilter.semua:
@@ -539,7 +541,10 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                   children: [
                     TextField(
                       controller: nameCtrl,
-                      inputFormatters: InputValidators.maxLength(80),
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      inputFormatters:
+                          InputValidators.personName(maxLength: 50),
                       decoration: const InputDecoration(
                         labelText: 'Nama Pelanggan / Instansi',
                       ),
@@ -547,6 +552,8 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                     const SizedBox(height: 10),
                     TextField(
                       controller: waCtrl,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       keyboardType: TextInputType.phone,
                       inputFormatters: InputValidators.phone(),
                       decoration: const InputDecoration(
@@ -557,8 +564,10 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                     const SizedBox(height: 10),
                     TextField(
                       controller: emailCtrl,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       keyboardType: TextInputType.emailAddress,
-                      inputFormatters: InputValidators.maxLength(120),
+                      inputFormatters: InputValidators.maxLength(50),
                       decoration: const InputDecoration(
                         labelText: 'Email (opsional)',
                       ),
@@ -728,6 +737,88 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  Builder(
+                    builder: (_) {
+                      final displayUid = (row.uid != null &&
+                              row.uid!.trim().isNotEmpty)
+                          ? row.uid!.trim()
+                          : (row.key.startsWith('uid:')
+                              ? row.key.substring(4)
+                              : 'Guest');
+                      final canCopyUid = displayUid != 'Guest';
+                      return Container(
+                        key: const ValueKey('customer_detail_uid_box'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: PosColors.canvas,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: PosColors.border),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.fingerprint_rounded,
+                              size: 16,
+                              color: PosColors.caramel,
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'UID:',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: PosColors.mutedText,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: SelectableText(
+                                displayUid,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontFamily: 'monospace',
+                                  fontWeight: FontWeight.w600,
+                                  color: PosColors.espresso,
+                                ),
+                              ),
+                            ),
+                            if (canCopyUid)
+                              IconButton(
+                                key: const ValueKey('customer_copy_uid_btn'),
+                                tooltip: 'Salin UID',
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.all(4),
+                                constraints: const BoxConstraints(
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                ),
+                                onPressed: () {
+                                  Clipboard.setData(
+                                    ClipboardData(text: displayUid),
+                                  );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      backgroundColor: PosColors.espresso,
+                                      content: Text('UID customer disalin.'),
+                                      duration: Duration(seconds: 2),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.copy_rounded,
+                                  size: 15,
+                                  color: PosColors.mutedText,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                   if (row.uid != null &&
                       widget.authService != null &&
                       _canEditCustomer) ...[
@@ -735,7 +826,10 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                     TextField(
                       key: const ValueKey('customer_edit_name_field'),
                       controller: nameCtrl,
-                      inputFormatters: InputValidators.maxLength(80),
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      inputFormatters:
+                          InputValidators.personName(maxLength: 50),
                       decoration: const InputDecoration(labelText: 'Nama'),
                     ),
                     const SizedBox(height: 10),
@@ -745,6 +839,8 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                           child: TextField(
                             key: const ValueKey('customer_edit_wa_field'),
                             controller: waCtrl,
+                            autocorrect: false,
+                            enableSuggestions: false,
                             keyboardType: TextInputType.phone,
                             inputFormatters: InputValidators.phone(),
                             decoration: const InputDecoration(
@@ -758,8 +854,10 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                     TextField(
                       key: const ValueKey('customer_edit_email_field'),
                       controller: emailCtrl,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       keyboardType: TextInputType.emailAddress,
-                      inputFormatters: InputValidators.maxLength(120),
+                      inputFormatters: InputValidators.maxLength(50),
                       decoration: const InputDecoration(
                         labelText: 'Email (opsional)',
                       ),
@@ -1294,6 +1392,7 @@ class _CustomerAccountsPageState extends State<CustomerAccountsPage> {
                 width: 225,
                 child: TextField(
                   controller: _searchCtrl,
+                  inputFormatters: InputValidators.searchQuery(maxLength: 80),
                   decoration: const InputDecoration(
                     prefixIcon: Icon(Icons.search_rounded, size: 18),
                     hintText: 'Cari nama / no. WA',
